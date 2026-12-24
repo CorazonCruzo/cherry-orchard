@@ -1,0 +1,276 @@
+// Конвейер кадра: HDR-сцена с MSAA → воздух (контактная тень, лучи сквозь ветви и окна, низовой туман) → половинный сведённый кадр →
+// глубина резкости и мягкий ореол из него → сведение: воздух, боке, ореол, ACESFilmic и цветовая партитура настроения → показ на холсте.
+// Все буферы выделяются один раз, при открытии и при смене размера окна. Если кадру тесно, рисуется не меньший буфер, а меньшая
+// часть прежнего (setShare): ни холст, ни буферы не пересоздаются на ходу — пересозданный холст на кадр остаётся пустым и вспыхивает.
+import * as THREE from 'three';
+import { G } from './shading.js';
+import { U as ROOM, BEAM_GLSL } from '../rooms/light.js';
+import { smooth } from '../core/util.js';
+
+const VERT = /* glsl */`varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }`;
+const GRAIN = .006, v2 = () => ({ value: new THREE.Vector2(1, 1) }), K = { uK: v2(), uLim: v2(), uK2: v2(), uLim2: v2() };
+const pass = (fragmentShader, uniforms, extra = {}) => new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: SHARE + fragmentShader, uniforms: { ...uniforms, ...K }, depthTest: false, depthWrite: false, toneMapped: false, ...extra });
+// uLens — тангенсы половинных углов: точка восстанавливается умножением, без обратной матрицы.
+const DEPTH = /* glsl */`
+  uniform highp sampler2D tDepth; uniform vec2 uLens, uClip;
+  float viewZ(vec2 uv){ float d = texture2D(tDepth, min(uv, uLim)*uK).x*2. - 1.; return 2.*uClip.x*uClip.y / (uClip.y + uClip.x - d*(uClip.y - uClip.x)); }
+  vec3 viewAt(vec2 uv, float z){ return vec3((uv*2. - 1.)*uLens*z, -z); }
+  vec3 viewPos(vec2 uv){ return viewAt(uv, viewZ(uv)); }
+  float ign(vec2 p){ return fract(52.9829189 * fract(dot(p, vec2(.06711056, .00583715)))); }`;
+// uK — какая доля буфера занята кадром, uK2 — то же у половинных и меньших; vUv всегда 0…1 по кадру. За край занятой части не заглядываем: там лежит прошлое.
+// wide разворачивает яркость, сжатую на время сглаживания (shading.js, squeeze).
+const SQUEEZE = .7, SHARE = /* glsl */`uniform vec2 uK, uLim, uK2, uLim2; vec3 wide(vec3 c){ return min(c/max(1. - ${SQUEEZE.toFixed(2)}*max(c.r, max(c.g, c.b)), .02), vec3(24.)); }
+  vec4 F(sampler2D t, vec2 uv){ return texture2D(t, min(uv, uLim)*uK); } vec4 T(sampler2D t, vec2 uv){ return texture2D(t, min(uv, uLim2)*uK2); } vec4 T(sampler2D t, vec2 uv, vec2 px){ return texture2D(t, min(uv, 1. - .5*px)*uK2); }\n`;
+const disc = (n, name) => `const vec2 ${name}[${n}] = vec2[${n}](${[...Array(n)].map((_, i) => { const r = Math.sqrt((i + 1) / n), a = (i + 1) * 2.39996323; return `vec2(${(r * Math.cos(a)).toFixed(5)}, ${(r * Math.sin(a)).toFixed(5)})`; }).join(', ')});`;
+
+// Воздух поверх цвета: контактная тень, туман, лучи. Одна формула для половинного кадра и для финала.
+const AIR = /* glsl */`
+  uniform vec3 uRayCol, uMistCol, uMistSun, uSunDir; uniform mat4 uCamM;
+  vec3 withAir(vec3 c, vec3 a, vec2 uv){
+    float lum = dot(c, vec3(.3,.6,.1)), ao = mix(a.x, 1., clamp(lum*.18, 0., .55)); c *= mix(vec3(ao), vec3(1.), vec3(.10,.03,.0));
+    if (a.z > .001) { vec3 d = normalize((uCamM*vec4(viewAt(uv, 1.), 0.)).xyz); float s = pow(clamp(dot(d, uSunDir)*.5 + .5, 0., 1.), 5.); c = mix(c, mix(uMistCol, uMistSun, s), a.z); }
+    return c + uRayCol*a.y;
+  }`;
+
+/** Объёмный шум для тумана и пыли: одна выборка вместо восьми хешей. */
+function noiseTex() {
+  const n = 32, d = new Uint8Array(n ** 3); let a = 77; for (let i = 0; i < d.length; i++) { a = Math.imul(a ^ a >>> 15, 0x2C1B3C6D) + 0x6D2B79F5 | 0; d[i] = (a ^ a >>> 13) >>> 24; }
+  const t = new THREE.Data3DTexture(d, n, n, n); t.format = THREE.RedFormat; t.minFilter = t.magFilter = THREE.LinearFilter; t.wrapS = t.wrapT = t.wrapR = THREE.RepeatWrapping; t.unpackAlignment = 1; t.needsUpdate = true; return t;
+}
+
+export class Pipeline {
+  constructor(renderer) {
+    this.r = renderer; this.size = new THREE.Vector2(1, 1); this.share = 1; this.full = null; this.cut = null;
+    this.opts = { ao: true, rays: true, dof: true, bloom: true, samples: 4 };
+    this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2)); this.quad.frustumCulled = false;
+    this.qs = new THREE.Scene(); this.qs.add(this.quad); this.qs.matrixWorldAutoUpdate = false;
+    this.qc = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+    this.look = {
+      exposure: 1, rays: .5, raysCol: new THREE.Color(1, .8, .5), bloom: .12, focus: 5, aperture: 0,
+      shadowTint: new THREE.Color(.95, .97, 1.06), lightTint: new THREE.Color(1.03, 1, .95), sat: 1, contrast: 1, vignette: .3, fade: 0, roll: 1,
+      mist: 0, mistCol: new THREE.Color(.7, .75, .85), mistSun: new THREE.Color(1, .9, .85), dust: 5, house: true, beam: false,
+    };
+    // общие для всех проходов: один объект на величину
+    const D = { tDepth: { value: null }, uLens: { value: new THREE.Vector2() }, uClip: { value: new THREE.Vector2() } }, A = { uRayCol: { value: new THREE.Color() }, uMistCol: { value: this.look.mistCol }, uMistSun: { value: this.look.mistSun }, uSunDir: G.uSunDir, uCamM: { value: new THREE.Matrix4() } }, air = { value: null };
+    this.shared = { ...D, ...A, tAir: air };
+
+    this.mAir = pass(/* glsl */`
+      ${DEPTH}
+      varying vec2 vUv; uniform highp sampler2D tShadow, tLow; uniform mediump sampler3D tNoise; uniform mat4 uShadowM, uCamM, uLowM; uniform vec2 uRes; uniform float uAO, uRays, uFar, uMist, uDust, uBeam, uHouse, uLowOn, uTime; uniform vec3 uSunDir, uAltDir; uniform vec4 uWind;
+      ${BEAM_GLSL}
+      ${disc(8, 'AOD')}
+      float mn(vec3 p){ vec3 i = floor(p), f = p - i; return texture(tNoise, (i + f*f*(3. - 2.*f) + .5)/32.).r; }
+      float hg(float c){ float g = .62; return (1. - g*g) / pow(1. + g*g - 2.*g*c, 1.5); }
+      // Туман лежит в низине: высота отсчитывается от склона, слой толще вдали, клочья плывут за ветром. У дома его нет.
+      float mistAt(vec3 p){ float fz = -p.z - 4., side = abs(p.x) - 7., d = max(fz, side + 2.2), g = -.72 - .075*clamp(fz - 1., 0., 45.)*smoothstep(0., 10., fz) - .0012*max(side, 0.)*max(side, 0.), h = p.y - g, top = mix(.34, 1.5, smoothstep(6., 46., d));
+        float n = mn(vec3(p.x*.16 - uWind.w*.05, h*.55 - uTime*.012, p.z*.13 + uTime*.018))*.68 + mn(vec3(p.x*.47 + uTime*.03, h*1.3, p.z*.42 - uWind.w*.07))*.32;
+        return smoothstep(.26, .74, n)*exp(-max(h, 0.)*max(h, 0.)/(top*top))*smoothstep(3., 13., d)*mix(.42, 1., smoothstep(8., 34., d)); }
+      void main(){
+        float z = viewZ(vUv); vec3 p = viewAt(vUv, z);
+        float n = ign(gl_FragCoord.xy), ao = 1.;
+        if (uAO > 0. && z < 60.) {
+          vec2 px = 1./uRes;
+          vec3 l = p - viewPos(vUv - vec2(px.x,0.)), r = viewPos(vUv + vec2(px.x,0.)) - p, d = p - viewPos(vUv - vec2(0.,px.y)), u = viewPos(vUv + vec2(0.,px.y)) - p;
+          vec3 dx = abs(l.z) < abs(r.z) ? l : r, dy = abs(d.z) < abs(u.z) ? d : u;
+          vec3 N = normalize(cross(dx, dy));
+          float occ = 0., R = mix(.16, .9, smoothstep(1., 14., z)), a = n*6.2831853, ca = cos(a), sa = sin(a);
+          float rad = clamp(R / (z * uLens.y) * .5, .004, .12); mat2 rot = mat2(ca, sa, -sa, ca); vec2 asp = vec2(uRes.y/uRes.x, 1.)*rad*(.72 + .28*n);
+          for (int i = 0; i < 8; i++) {
+            vec2 o = rot*AOD[i]*length(AOD[i])*asp;   // гуще у самой точки: контактная тень
+            vec3 q = viewPos(vUv + o) - p; float len = length(q);
+            occ += max(0., dot(q/len, N) - .12) * (1. - smoothstep(R*.2, R, len));
+          }
+          ao = clamp(1. - occ / 8. * 2.3, 0., 1.);
+          ao = mix(ao, 1., smoothstep(30., 60., z));
+        }
+        vec3 eye = uCamM[3].xyz, dir = (uCamM * vec4(p, 0.)).xyz; float far = length(dir); dir /= far;
+        float ray = 0.;
+        if (uRays > 0.) {
+          float len = min(far, uFar), acc = 0., dusty = 0., room = 0.;
+          for (int i = 0; i < 10; i++) {
+            float k = (float(i) + n) * .1, t = k*k*len, seg = k * len * .2 * exp(-t*.045);
+            vec3 q = eye + dir*t; vec4 s = uShadowM * vec4(q, 1.); vec2 e = abs(s.xy - .5);
+            bool home = uHouse > .5 && q.z > 2.62 && q.z < 11.06 && abs(q.x) < 7.36 && q.y < 3.3;
+            if (home && q.x < -1.5 && q.z > 6.68) continue;
+            float lit;
+            if (home && uLowOn > .5 && q.x > -1.34 && q.x < 4.9 && q.z < 7.9) { vec4 l = uLowM * vec4(q, 1.); lit = step(l.z - .0004, texture2D(tLow, l.xy).r); }
+            else lit = max(e.x, e.y) < .499 ? step(s.z - .0004, texture2D(tShadow, s.xy).r) : home ? 0. : 1.;
+            if (home) dusty += lit*seg; else acc += lit*seg;
+          }
+          if (uBeam > .01) { vec2 b = beamSpan(eye, dir, len, uAltDir); if (b.y > b.x) { float st = (b.y - b.x)/7.; for (int i = 0; i < 7; i++) { vec3 q = eye + dir*(b.x + (float(i) + n)*st); room += st*studyBeam(q, uAltDir)*(.55 + .9*mn(q*vec3(2.1, 2.6, 2.1) + vec3(uTime*.03, -uTime*.02, uTime*.017))); } } }
+          float k = hg(dot(dir, uSunDir))*.08 + .018; ray = (acc + dusty*uDust)*k + room*uDust*uBeam*(hg(dot(dir, uAltDir))*.05 + .035);
+        }
+        float mist = 0.;
+        if (uMist > .002) {
+          float len = min(far, 110.), acc = 0.;
+          float t0 = 0.; if (eye.y > .9) t0 = dir.y < -.001 ? min((eye.y - .9)/-dir.y, len) : len; if (dir.z < -.01) t0 = max(t0, (eye.z + 6.)/-dir.z); else if (eye.z > -6.) t0 = len;
+          if (t0 < len) { float span = len - t0; for (int i = 0; i < 8; i++) { float a = (float(i) + n)*.125; acc += mistAt(eye + dir*(t0 + a*a*span))*a*span*.25; } mist = 1. - exp(-acc*uMist*.105); }
+        }
+        gl_FragColor = vec4(ao, ray, z, mist);
+      }`, { ...D, uCamM: A.uCamM, tShadow: G.tSunWide, tNoise: { value: noiseTex() }, uShadowM: { value: new THREE.Matrix4() }, uRes: { value: new THREE.Vector2() }, uAO: { value: 1 }, uRays: { value: 1 }, uFar: { value: 34 }, uSunDir: G.uSunDir, uAltDir: ROOM.uAltDir, tLow: ROOM.tLow, uLowM: ROOM.uLowM, uLowOn: ROOM.uLowOn, uWind: G.uWind, uTime: G.uTime, uMist: { value: 0 }, uDust: { value: 5 }, uBeam: { value: 14 }, uHouse: { value: 1 } });
+
+    this.mBlur = pass(/* glsl */`
+      varying vec2 vUv; uniform sampler2D tA; uniform vec2 uStep;
+      void main(){
+        vec4 c = T(tA, vUv); vec3 s = c.xyw; float w = 1., k0 = 1./(c.z*.03 + .01);
+        for (int i = -3; i <= 3; i++) { if (i == 0) continue;
+          vec4 q = T(tA, vUv + uStep*float(i));
+          float k = exp(-float(i*i)*.12 - abs(q.z - c.z)*k0); s += q.xyw*k; w += k; }
+        s /= w; gl_FragColor = vec4(s.xy, c.z, s.z);
+      }`, { tA: { value: null }, uStep: { value: new THREE.Vector2() } });
+
+    // Половинный кадр: цвет с воздухом и расстояние в альфе. Из него растут боке и ореол.
+    this.mHalf = pass(/* glsl */`
+      varying vec2 vUv; uniform sampler2D tCol, tAir; uniform float uHasAir;
+      ${DEPTH} ${AIR}
+      void main(){
+        vec3 c = wide(F(tCol, vUv).rgb); vec4 a = T(tAir, vUv);
+        gl_FragColor = uHasAir > .5 ? vec4(withAir(c, a.xyw, vUv), a.z) : vec4(c, viewZ(vUv));
+      }`, { ...D, ...A, tCol: { value: null }, tAir: air, uHasAir: { value: 1 } });
+
+    this.mDown = pass(/* glsl */`
+      varying vec2 vUv; uniform sampler2D tA; uniform vec2 uPx; uniform float uKnee;
+      vec3 S(vec2 o){ return T(tA, vUv + o*uPx, uPx).rgb; }
+      void main(){
+        vec3 c = S(vec2(0.))*.25 + (S(vec2(-1.,-1.)) + S(vec2(1.,-1.)) + S(vec2(-1.,1.)) + S(vec2(1.,1.)))*.1875;
+        if (uKnee > 0.) { float l = max(c.r, max(c.g, c.b)); c *= smoothstep(uKnee*.35, uKnee*1.6, l); c = c / (1. + l*.06); }
+        gl_FragColor = vec4(c, 1.);
+      }`, { tA: { value: null }, uPx: { value: new THREE.Vector2() }, uKnee: { value: 0 } });
+    this.mUp = pass(/* glsl */`
+      varying vec2 vUv; uniform sampler2D tA, tB; uniform vec2 uPx; uniform float uMix;
+      vec3 S(vec2 o){ return T(tA, vUv + o*uPx, uPx).rgb; }
+      void main(){
+        vec3 c = S(vec2(0.))*.25 + (S(vec2(1.,0.)) + S(vec2(-1.,0.)) + S(vec2(0.,1.)) + S(vec2(0.,-1.)))*.125 + (S(vec2(1.,1.)) + S(vec2(-1.,1.)) + S(vec2(1.,-1.)) + S(vec2(-1.,-1.)))*.0625;
+        gl_FragColor = vec4(mix(T(tB, vUv, uPx*.5).rgb, c, uMix), 1.);
+      }`, { tA: { value: null }, tB: { value: null }, uPx: { value: new THREE.Vector2() }, uMix: { value: .6 } });
+
+    this.mDof = pass(/* glsl */`
+      varying vec2 vUv; uniform sampler2D tHalf; uniform vec2 uPx; uniform float uFocus, uAp, uMax;
+      ${DEPTH}
+      ${disc(24, 'BOKEH')}
+      float coc(float z){ return clamp(uAp * (1. - uFocus/max(z,.05)), -uMax*.7, uMax); }
+      vec3 tame(vec3 q){ return q / (1. + max(q.r, max(q.g, q.b))); }
+      void main(){
+        float z = viewZ(vUv), own = abs(coc(z)), most = own; vec3 c = tame(T(tHalf, vUv).rgb); float tot = 1.;
+        for (int i = 0; i < 24; i++) {
+          float rad = sqrt(float(i + 1)/24.)*uMax; vec2 uv = vUv + BOKEH[i]*uPx*uMax;
+          float sz = viewZ(uv), s = abs(coc(sz)); if (sz > z) s = min(s, own*2.); else if (sz < z - .02*z) most = max(most, s*smoothstep(rad - 1.2, rad + 1.2, s));
+          c += mix(c/tot, tame(T(tHalf, uv).rgb), smoothstep(rad - 1.2, rad + 1.2, s)); tot += 1.;
+        }
+        c /= tot; gl_FragColor = vec4(c / max(1. - max(c.r, max(c.g, c.b)), .02), most);
+      }`, { ...D, tHalf: { value: null }, uPx: { value: new THREE.Vector2() }, uFocus: { value: 4 }, uAp: { value: 0 }, uMax: { value: 9 } });
+
+    this.mSoft = pass(/* glsl */`
+      varying vec2 vUv; uniform sampler2D tA; uniform vec2 uPx;
+      void main(){ vec4 s = T(tA, vUv)*4.; for (int i = 0; i < 4; i++) { vec2 o = i < 2 ? vec2(i == 0 ? 1. : -1., 0.) : vec2(0., i == 2 ? 1. : -1.); s += T(tA, vUv + o*uPx)*2. + T(tA, vUv + vec2(o.x - o.y, o.x + o.y)*uPx); } gl_FragColor = s/16.; }`, { tA: { value: null }, uPx: { value: new THREE.Vector2() } });
+
+    this.mFinal = pass(/* glsl */`
+      varying vec2 vUv; uniform sampler2D tCol, tBloom, tDof, tAir; uniform float uBloom, uDof, uSat, uContrast, uVig, uFade, uAspect, uHasAir, uRoll, uGrain; uniform vec3 uShT, uLiT; uniform vec2 uAirPx, uPx;
+      #include <common>
+      #include <tonemapping_pars_fragment>
+      ${DEPTH} ${AIR}
+      void main(){
+        vec3 c = wide(F(tCol, vUv).rgb);
+        if (uHasAir > .5) { // четыре соседа половинного кадра; ближе по глубине — весомее
+          float z = viewZ(vUv); vec3 best = vec3(0.); float w = 0.;
+          for (int i = 0; i < 4; i++) { vec4 a = T(tAir, vUv + (vec2(i&1, i>>1) - .5)*uAirPx); float k = 1. / (.004 + abs(a.z - z)/z); best += a.xyw*k; w += k; }
+          c = withAir(c, best/w, vUv);
+        }
+        if (uDof > .5) { vec4 d = T(tDof, vUv); c = mix(c, d.rgb, smoothstep(.55, 1.7, d.a)); }
+        c += T(tBloom, vUv, uAirPx).rgb * uBloom;
+        vec2 q = (vUv - .5) * vec2(mix(1., uAspect, .45), 1.); float v = smoothstep(.28, .95, length(q)); c *= 1. - uVig*v*v;
+        c = ACESFilmicToneMapping(c);
+        c = pow(clamp(c, 0., 1.), vec3(1./2.2));
+        float l = dot(c, vec3(.299,.587,.114));
+        c *= mix(uShT, uLiT, smoothstep(.12, .82, l));
+        c = mix(vec3(l), c, uSat);
+        c = mix(vec3(.46), c, uContrast);
+        // «выцветание»: память и старая бумага, канал драматургии
+        c = mix(c, mix(vec3(l)*vec3(1.02,.96,.86) + vec3(.05,.045,.035), c, .28), uFade);
+        // Мягкое плечо: солнце на скатерти, пионах и вишне округляется к тёплому белому и не упирается в край бумаги. Полутона и тени не трогаются вовсе.
+        float m = max(c.r, max(c.g, c.b));
+        if (m > .74) { float k = m - .74, t = .74 + k/(1. + k*1.35); c = mix(c, mix(c*(t/m), vec3(t)*vec3(1., .985, .945), smoothstep(.74, 1.15, m)*.22), uRoll); }
+        gl_FragColor = vec4(c + (ign(gl_FragCoord.xy) - .5)*uGrain, 1.);
+      }`, { ...D, ...A, tAir: air, uHasAir: this.mHalf.uniforms.uHasAir, uAirPx: { value: new THREE.Vector2() }, uPx: { value: new THREE.Vector2() }, toneMappingExposure: { value: 1 }, tCol: this.mHalf.uniforms.tCol, tBloom: { value: null }, tDof: { value: null }, uBloom: { value: .1 }, uDof: { value: 0 }, uSat: { value: 1 }, uContrast: { value: 1 }, uVig: { value: .3 }, uFade: { value: 0 }, uRoll: { value: 1 }, uGrain: { value: 0 }, uAspect: { value: 1 }, uShT: { value: this.look.shadowTint }, uLiT: { value: this.look.lightTint } });
+
+    // Показ: только если рисуется доля кадра. Она ложится на холст увеличением Catmull–Rom, а не размывающим браузерным; предел по соседям не даёт каёмок и ряби.
+    // Полный кадр сведение пишет прямо на холст, точка в точку.
+    this.mShow = pass(/* glsl */`
+      varying vec2 vUv; uniform sampler2D tA; uniform vec2 uSize; uniform float uGrain, uCrisp;
+      void main(){
+        vec2 px = 1./uSize, p = vUv*uSize - .5, i = floor(p), f = p - i; i += .5;
+        vec2 w0 = f*(-.5 + f*(1. - .5*f)), w1 = 1. + f*f*(-2.5 + 1.5*f), w2 = f*(.5 + f*(2. - 1.5*f)), w3 = f*f*(-.5 + .5*f), w12 = w1 + w2, o = w2/w12;
+        vec3 a = F(tA, (i + vec2(o.x, -1.))*px).rgb, b = F(tA, (i + vec2(-1., o.y))*px).rgb, m = F(tA, (i + o)*px).rgb, d = F(tA, (i + vec2(2., o.y))*px).rgb, e = F(tA, (i + vec2(o.x, 2.))*px).rgb;
+        float wa = w12.x*w0.y, wb = w0.x*w12.y, wm = w12.x*w12.y, wd = w3.x*w12.y, we = w12.x*w3.y;
+        vec3 c = (a*wa + b*wb + m*wm + d*wd + e*we)/(wa + wb + wm + wd + we), lo = min(m, min(min(a, b), min(d, e))), hi = max(m, max(max(a, b), max(d, e)));
+        c += (c - (a + b + d + e)*.25)*uCrisp; c = clamp(c, lo, hi);
+        c += (fract(52.9829189*fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) - .5)*uGrain;
+        gl_FragColor = vec4(c, 1.);
+      }`, { tA: { value: null }, uSize: { value: new THREE.Vector2() }, uGrain: { value: GRAIN }, uCrisp: { value: .06 } });
+  }
+
+  /** Холст cw×ch и наибольший размер кадра w×h. Вызывается при открытии и при смене размера окна — больше никогда. */
+  setSize(cw, ch, w, h) {
+    this.canvas = [cw, ch]; if (this.full && this.full[0] === w && this.full[1] === h && this.main.samples === this.opts.samples) return;
+    this.dispose(); this.full = [w, h]; this.cut = null;
+    const hdr = { type: THREE.HalfFloatType, format: THREE.RGBAFormat, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false, generateMipmaps: false };
+    const depth = new THREE.DepthTexture(w, h, THREE.UnsignedIntType); depth.minFilter = depth.magFilter = THREE.NearestFilter;
+    this.main = new THREE.WebGLRenderTarget(w, h, { ...hdr, depthBuffer: true, depthTexture: depth, samples: this.opts.samples });
+    // половинные и меньшие — от размера, кратного 32: тогда любая доля кадра делится пополам пять раз без остатка
+    const W = Math.ceil(w / 32) * 32, H = Math.ceil(h / 32) * 32, rt = (k, o = hdr) => new THREE.WebGLRenderTarget(W >> k, H >> k, o), near = { ...hdr, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }, glow = { ...hdr, format: THREE.RGBFormat, internalFormat: 'R11F_G11F_B10F' };
+    this.air = [rt(1, near), rt(1, near)]; this.half = rt(1); this.dof = rt(1); this.soft = rt(1); this.page = new THREE.WebGLRenderTarget(w, h, { ...hdr, type: THREE.HalfFloatType }); this.down = [1, 2, 3, 4, 5].map(k => rt(k, glow)); this.up = [1, 2, 3, 4].map(k => rt(k, glow));
+    this.whole = [this.main, this.page]; this.parts = [...this.air, this.half, this.dof, this.soft, ...this.down, ...this.up]; this.setShare(this.share);
+  }
+  /** Доля полного кадра по стороне, 0…1. Меняется хоть каждый кадр и ничего не стоит: сдвигается только окно просмотра. Шаг — 32 точки. */
+  setShare(k) {
+    this.share = k; const [W, H] = this.full, all = k > .995, cut = (n, k) => Math.min(Math.floor(n / 32) * 32, Math.max(64, Math.round(n * k / 32) * 32)), w = all ? W : cut(W, k), h = all ? H : cut(H, k), id = w * 1e5 + h; if (this.cut === id) return; this.cut = id; this.size.set(w, h);
+    const p = this.parts[0], x = all ? 1 : w / (p.width * 2), y = all ? 1 : h / (p.height * 2); K.uK.value.set(w / W, h / H); K.uLim.value.set(1 - .5 / w, 1 - .5 / h); K.uK2.value.set(x, y); K.uLim2.value.set(1 - 1 / w, 1 - 1 / h);
+    for (const t of this.whole) t.viewport.set(0, 0, w, h); for (const t of this.parts) t.viewport.set(0, 0, Math.round(t.width * x), Math.round(t.height * y));
+  }
+  dispose() { for (const t of this.full ? [...this.whole, ...this.parts] : []) t.dispose(); }
+
+  /** Собрать программы и буферы всех проходов под завесой: первый крупный план и первая уступка не должны запинаться. */
+  warm() {
+    const keep = this.share, dof = [this.mDof, this.dof, this.mSoft, this.soft, this.mShow, this.page]; for (const t of [...this.whole, ...this.parts]) this.r.initRenderTarget(t);
+    const clear = this.r.autoClear; this.r.autoClear = false; this._draw(dof[0], dof[1]); this._draw(dof[2], dof[3]); this.mShow.uniforms.tA.value = this.page.texture; this.mShow.uniforms.uSize.value.copy(this.size); this._draw(this.mShow, null); this.r.setRenderTarget(null); this.r.autoClear = clear; this.setShare(keep);
+  }
+
+  _draw(material, target) { this.quad.material = material; this.r.setRenderTarget(target); this.r.render(this.qs, this.qc); }
+
+  render(scene, camera, sun) {
+    const r = this.r, L = this.look, o = this.opts, { x: w, y: h } = this.size, S = this.shared, hw = this.half.viewport.z, hh = this.half.viewport.w;
+    r.setRenderTarget(this.main); G.uSqueeze.value = SQUEEZE; try { r.render(scene, camera); } finally { G.uSqueeze.value = 0; }
+    const auto = r.shadowMap.autoUpdate, clear = r.autoClear; r.shadowMap.autoUpdate = false; r.autoClear = false;   // каждый проход закрашивает всё: очищать нечего
+    const e = camera.projectionMatrixInverse.elements; S.tDepth.value = this.main.depthTexture; S.uLens.value.set(e[0], e[5]); S.uClip.value.set(camera.near, camera.far); S.uCamM.value.copy(camera.matrixWorld);
+    const rays = o.rays && L.rays > 1e-4, mist = L.mist > .002, air = o.ao || rays || mist;
+    S.uRayCol.value.copy(L.raysCol).multiplyScalar(rays ? L.rays : 0);
+    if (air) {
+      const u = this.mAir.uniforms; u.uShadowM.value.copy(sun.shadow.matrix);
+      u.uRes.value.set(hw, hh); u.uAO.value = o.ao ? 1 : 0; u.uRays.value = rays ? 1 : 0; u.uMist.value = L.mist; u.uDust.value = L.dust; u.uBeam.value = L.beam && L.dust > .01 ? 14 : 0; u.uHouse.value = L.house ? 1 : 0;
+      this._draw(this.mAir, this.air[0]);
+      const b = this.mBlur.uniforms;
+      b.tA.value = this.air[0].texture; b.uStep.value.set(1.25 / hw, 0); this._draw(this.mBlur, this.air[1]);
+      b.tA.value = this.air[1].texture; b.uStep.value.set(0, 1.25 / hh); this._draw(this.mBlur, this.air[0]);
+    }
+    S.tAir.value = this.air[0].texture; const c = this.mHalf.uniforms; c.tCol.value = this.main.texture; c.uHasAir.value = air ? 1 : 0;
+    // боке — только на настоящих крупных планах (стол, самовар, порог), общие виды и комнаты остаются бритвенно живыми
+    // на перелёте диафрагма открывается плавно: боке вырастает из нуля, а не включается щелчком
+    const open = L.aperture * smooth(.21, .33, L.aperture), dof = o.dof && open > .02;
+    if (dof || o.bloom) this._draw(this.mHalf, this.half);
+    if (dof) {
+      const u = this.mDof.uniforms; u.tHalf.value = this.half.texture; u.uPx.value.set(1 / hw, 1 / hh); u.uFocus.value = L.focus;
+      u.uAp.value = open * hh * .02; u.uMax.value = hh * .0145; this._draw(this.mDof, this.dof); this.mSoft.uniforms.tA.value = this.dof.texture; this.mSoft.uniforms.uPx.value.copy(u.uPx.value); this._draw(this.mSoft, this.soft);
+    }
+    if (o.bloom) {
+      let src = this.half;
+      this.down.forEach((t, i) => { const u = this.mDown.uniforms; u.tA.value = src.texture; u.uPx.value.set(1 / src.viewport.z, 1 / src.viewport.w); u.uKnee.value = i ? 0 : 1.25; this._draw(this.mDown, t); src = t; });
+      for (let i = this.down.length - 2, s = this.down[this.down.length - 1]; i >= 0; i--) { const u = this.mUp.uniforms; u.tA.value = s.texture; u.uPx.value.set(1 / s.viewport.z, 1 / s.viewport.w); u.tB.value = this.down[i].texture; u.uMix.value = .62; this._draw(this.mUp, this.up[i]); s = this.up[i]; }
+    }
+    const f = this.mFinal.uniforms;
+    f.toneMappingExposure.value = L.exposure; f.uAirPx.value.set(1 / hw, 1 / hh); f.uPx.value.set(1 / w, 1 / h); f.tBloom.value = this.up[0]?.texture; f.tDof.value = this.soft.texture;
+    f.uBloom.value = o.bloom ? L.bloom : 0; f.uDof.value = dof ? 1 : 0; f.uSat.value = L.sat; f.uContrast.value = L.contrast; f.uVig.value = L.vignette; f.uFade.value = L.fade; f.uRoll.value = L.roll; f.uAspect.value = w / h;
+    // Полный кадр — точка в точку на холст; доля — через промежуточный лист и увеличение. Зерно в долю яркостной ступени прячет полосы на вечернем небе.
+    if (w === this.canvas[0] && h === this.canvas[1]) { f.uGrain.value = GRAIN; this._draw(this.mFinal, null); } else { f.uGrain.value = 0; this._draw(this.mFinal, this.page); const v = this.mShow.uniforms; v.tA.value = this.page.texture; v.uSize.value.set(w, h); this._draw(this.mShow, null); }
+    r.shadowMap.autoUpdate = auto; r.autoClear = clear;
+  }
+}

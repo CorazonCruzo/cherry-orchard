@@ -1,0 +1,62 @@
+// Материалы усадьбы: крашеное и голое дерево, латунь, серебро, фарфор, стекло, ткань.
+import * as THREE from 'three';
+import { std, phys, enliven } from '../render/shading.js';
+import { wood, linen, brass, porcelain, applyRep, cane, straw } from './textures.js';
+
+const memo = {}; const once = (k, f) => memo[k] ??= f();
+/** Старая краска поверх сосны: wear — насколько стёрта, tone — цвет слоя. */
+export function painted(tone, { wear = .3, rough = .62, bare = [1, 1, 1], traffic = false, env = 1, dew = null, taps = null } = {}) {
+  const w = applyRep(wood());
+  return std({ map: w.map, normalMap: w.normalMap, roughnessMap: w.roughnessMap, normalScale: new THREE.Vector2(.55, .55), envMapIntensity: env }, {
+    dew, taps, uniforms: { uTone: { value: new THREE.Color(...tone) }, uBare: { value: new THREE.Color(...bare) }, uWear: { value: wear }, uRough: { value: rough } },
+    fPars: `uniform vec3 uTone, uBare; uniform float uWear, uRough; float gPaint;
+      float ph(vec2 p){ return fract(sin(dot(p, vec2(41.3,289.1)))*43758.5); } float pn(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f); return mix(mix(ph(i),ph(i+vec2(1,0)),f.x),mix(ph(i+vec2(0,1)),ph(i+vec2(1,1)),f.x),f.y); }`,
+    fColor: /* glsl */`
+      { float keep = texture2D(map, vMapUv).a, big = pn(vWPos.xz*1.7 + vWPos.y*2.3)*.6 + pn(vWPos.xy*5.1 + vWPos.z*4.)*.4; float th = uWear + (big - .5)*.34;
+        ${traffic ? /* glsl */`vec2 q = vWPos.xz; float walk = (1. - smoothstep(.1, 1.5, length((q - vec2(.95, 1.9))*vec2(.8,1.)))) + (1. - smoothstep(.2, 1.3,length((q - vec2(3.5,-1.5))*vec2(.62,1.)))) + (1. - smoothstep(.1, .75,abs(q.y - 1.25 + .25*sin(q.x*1.3))))*.75 + (1. - smoothstep(.05, .45,abs(q.y + 1.18)))*.45; th += min(walk, 1.)*.30; th += (1. - smoothstep(-2.1, -1.75, q.y))*.22;` : ''}
+        gPaint = smoothstep(th - .035, th + .035, keep); float edge = smoothstep(th - .11, th - .01, keep)*(1. - gPaint);
+        vec3 grain = texture2D(map, vMapUv).rgb, paint = uTone*(.86 + .22*keep + .10*big)*mix(vec3(1.), grain*2.1, .16);
+        diffuseColor.rgb = mix(grain*uBare*(1. - .35*edge), paint, gPaint); diffuseColor.a = 1.; }`,
+    fRough: 'roughnessFactor = mix(min(1., roughnessFactor*1.08), uRough + .12*(1. - gPaint), gPaint);',
+  });
+}
+/**
+ * Усадебная белая краска: топлёное молоко в несколько слоёв. Положена кистью вдоль волокна, ни сколов, ни чёрных штрихов;
+ * только у подножий, в швах и на горизонтальных полочках легла тёплая патина.
+ */
+export function ivory(tone, { rough = .54, dew = null } = {}) {
+  const w = applyRep(wood());
+  return std({ map: w.map, normalMap: w.normalMap, normalScale: new THREE.Vector2(.20, .20) }, {
+    dew, uniforms: { uTone: { value: new THREE.Color(...tone) }, uRough: { value: rough } },
+    fPars: `uniform vec3 uTone; uniform float uRough; float gPat;
+      float ph(vec2 p){ return fract(sin(dot(p, vec2(41.3,289.1)))*43758.5); } float pn(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f); return mix(mix(ph(i),ph(i+vec2(1,0)),f.x),mix(ph(i+vec2(0,1)),ph(i+vec2(1,1)),f.x),f.y); }`,
+    fColor: /* glsl */`
+      { vec4 g = texture2D(map, vMapUv); float brush = dot(g.rgb, vec3(.3, .5, .2)) - .30, big = pn(vWPos.xz*1.3 + vWPos.y*.9)*.6 + pn(vWPos.xy*3.1 + vWPos.z*2.7)*.4, fine = pn(vWPos.xy*17. + vWPos.z*13.);
+        float foot = (1. - smoothstep(.0, .20, vWPos.y))*step(-.05, vWPos.y) + (1. - smoothstep(.0, .11, abs(vWPos.y - .965)))*.45; gPat = clamp(foot*(.35 + .75*fine) + smoothstep(.62, .95, big)*.30, 0., 1.);
+        vec3 paint = uTone*(.955 + .085*big)*(1. + clamp(brush, -.18, .12)*.26); diffuseColor.rgb = mix(paint, paint*vec3(.80, .715, .585), gPat*.55); diffuseColor.a = 1.; }`,
+    fRough: 'roughnessFactor = uRough + .16*gPat;',
+  });
+}
+export const M = {
+  get trim() { return once('trim', () => ivory([.775, .705, .570], { dew: 'smoothstep(.55, .92, wn.y)*(1. - smoothstep(-1.95, -1.55, vWPos.z))*step(.3, vWPos.y)*step(vWPos.y, 1.2)' })); },            // слоновая кость: чуть теплее вишнёвого цвета
+  get trimFine() { return once('trimFine', () => ivory([.795, .728, .592], { rough: .50 })); },
+  get wall() { return once('wall', () => painted([.335, .375, .305], { wear: .225, rough: .74, taps: [9, 18] })); }, // шалфейно-серый тёс
+  get ceiling() { return once('ceil', () => painted([.70, .70, .64], { wear: .13, rough: .7 })); },
+  get floor() { return once('floor', () => painted([.30, .175, .095], { wear: .42, rough: .5, bare: [1.02, .97, .93], traffic: true })); },
+  get bare() { return once('bare', () => { const w = applyRep(wood()); return std({ map: w.map, normalMap: w.normalMap, roughnessMap: w.roughnessMap, color: 0xcfc8bc }); }); },
+  get grey() { return once('grey', () => { const w = applyRep(wood()); return std({ map: w.map, normalMap: w.normalMap, roughnessMap: w.roughnessMap, color: 0xa9a49a }, { dew: '.85*smoothstep(.55, .92, wn.y)*step(vWPos.z, -2.05)' }); }); },
+  get dark() { return once('dark', () => { const w = applyRep(wood()); return std({ map: w.map, normalMap: w.normalMap, normalScale: new THREE.Vector2(.25, .25), roughness: .42, color: 0x4a2616 }); }); },
+  get bent() { return once('bent', () => { const w = applyRep(wood()); return phys({ map: w.map, roughness: .36, color: 0x5e2f1a, clearcoat: .45, clearcoatRoughness: .28 }); }); }, // гнутый бук под политурой
+  get handle() { return once('handle', () => phys({ color: 0x24110a, roughness: .38, clearcoat: .7, clearcoatRoughness: .2 }, { shade: false })); },
+  get brass() { return once('brass', () => { const b = brass(); return std({ map: b.map, roughnessMap: b.roughnessMap, normalMap: b.normalMap, normalScale: new THREE.Vector2(.5, .5), color: new THREE.Color(.83, .58, .235), metalness: 1, roughness: 1.02 }, { shade: false }); }); },
+  get brassDull() { return once('brassDull', () => { const b = brass(); return std({ map: b.map, roughnessMap: b.roughnessMap, color: new THREE.Color(.62, .42, .18), metalness: 1, roughness: 1.5 }); }); },
+  get silver() { return once('silver', () => std({ color: new THREE.Color(.86, .84, .80), metalness: 1, roughness: .24 }, { shade: false })); },
+  get iron() { return once('iron', () => std({ color: 0x1c1a19, metalness: .6, roughness: .62 })); },
+  china(kind) { return once('china' + kind, () => phys({ map: porcelain(kind), roughness: .16, clearcoat: .6, clearcoatRoughness: .08, side: THREE.DoubleSide }, { shade: false, taps: [9, 18], glow: { back: .16, fwd: .12, pow: 3 }, glowTint: [.95, .74, .55] })); },
+  get white() { return once('white', () => phys({ color: 0xf3eee4, roughness: .2, clearcoat: .5, clearcoatRoughness: .1, side: THREE.DoubleSide }, { shade: false, glow: { back: .16, fwd: .1, pow: 3 }, glowTint: [.95, .74, .55] })); },
+  glass(o = {}) { return once('glass' + JSON.stringify(o), () => { const m = std({ color: o.color ?? 0xffffff, roughness: o.rough ?? .04, metalness: 0, transparent: true, side: o.side ?? THREE.DoubleSide, envMapIntensity: o.env ?? 1.5, depthWrite: o.depth ?? true }, { shade: o.shade ?? false, glass: { min: o.min ?? .05, max: o.max ?? .72, pow: o.pow ?? 2.6, spec: o.spec ?? .7 } }); return m; }); },
+  cloth(color = 0xffffff, o = {}) { return once('cloth' + color + JSON.stringify(o), () => { const l = applyRep(linen()); return std({ map: l.map, normalMap: l.normalMap, normalScale: new THREE.Vector2(.5, .5), roughness: .94, color, side: THREE.DoubleSide }, { shade: o.shade ?? true, taps: [9, 18], glow: { back: o.back ?? .22, fwd: .2, pow: 3 } }); }); },
+  get cane() { return once('cane', () => std({ map: cane(), alphaTest: .5, alphaToCoverage: true, roughness: .7, side: THREE.DoubleSide }, { glow: { back: .3, fwd: .2 } })); },
+  get straw() { return once('straw', () => std({ map: straw(), roughness: .78, side: THREE.DoubleSide }, { glow: { back: .3, fwd: .2 } })); },
+  get void() { return once('void', () => enliven(new THREE.MeshStandardMaterial({ color: 0x0b0907, roughness: 1 }), {})); },
+};

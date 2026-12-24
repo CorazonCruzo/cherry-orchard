@@ -1,0 +1,61 @@
+// Пять состояний сада. Все цвета — линейные (не sRGB), яркость может быть больше единицы.
+// mist и dew — туман в низине и роса; hour ведёт стрелки часов в кабинете; look.roll — мягкость самых ярких мест; look.indoor — насколько глаз привыкает к полумраку комнат.
+// sun.dir задаётся азимутом (0° — вдоль веранды на восток, 90° — прямо в сад) и высотой в градусах.
+export const MOODS = {
+  morning: {
+    title: 'Раннее утро', note: 'утренник, вишня вся в цвету', order: 0, hour: 5.52,
+    sun: { az: 133, el: 17, color: [1, .77, .66], power: 6.4 },
+    sky: { az: 133, el: 12, zen: [.20, .33, .60], mid: [.50, .60, .80], hor: [1.02, .84, .84], mie: [1.0, .60, .50], falloff: 5.2, disc: 46, cloudLit: [1.60, 1.24, 1.20], cloudAmb: [.60, .62, .80], ground: [.13, .15, .11], stars: 0 },
+    clouds: { shape: [.46, 1.1, .8, .8], seed: [5.7, .3, 4.4], amount: .85 },
+    fog: { color: [.58, .63, .76], sun: [1.0, .80, .76], density: .0068, fall: .060, max: .93, focus: 6 },
+    amb: { sky: [.62, .72, .98], gnd: [.25, .26, .21], tint: [.94, .99, 1.18], env: 1.0, shade: [.50, .17], bounce: [.40, .38, .40], foliage: [.94, 1, 1.02] },
+    rays: { power: .0062, color: [1, .82, .74] }, wind: .12, petals: .22, motes: .8, mist: .70, dew: 1, dust: 3.6, mistCol: { color: [.74, .77, .88], sun: [1.22, .98, .92] },
+    look: { roll: 0.8, exposure: .86, bloom: .17, sat: .98, contrast: 1.01, vignette: .26, shadow: [.945, .975, 1.09], light: [1.015, .995, .985], indoor: 1.65, sunIn: [2.7, 2.4] },
+    lamp: 0, birds: 1.35, crickets: 0, thunder: 0,
+  },
+  golden: {
+    title: 'Предвечернее золото', note: 'половина шестого', order: 1, hour: 17.5,
+    sun: { az: 49, el: 17, color: [1, .70, .39], power: 9.6 },
+    sky: { az: 49, el: 14, zen: [.17, .30, .56], mid: [.44, .56, .72], hor: [1.0, .80, .58], mie: [1.15, .66, .30], falloff: 6.0, disc: 60, cloudLit: [1.9, 1.32, .88], cloudAmb: [.52, .54, .72], ground: [.13, .13, .08], stars: 0 },
+    clouds: { shape: [.56, 1.2, 1.0, 1.0], seed: [3.1, .4, 8.2], amount: .95 },
+    fog: { color: [.46, .50, .62], sun: [.98, .66, .38], density: .0056, fall: .055, max: .92, focus: 9 },
+    amb: { sky: [.62, .66, .86], gnd: [.27, .24, .16], tint: [.90, .97, 1.24], env: 1.0, shade: [.44, .17], bounce: [.60, .44, .32], foliage: [1, 1, 1] },
+    rays: { power: .0052, color: [1, .74, .43] }, wind: .34, petals: .5, motes: 1, mist: 0, dew: 0, dust: 6, mistCol: { color: [.62, .60, .66], sun: [1.10, .80, .52] },
+    look: { roll: 1, exposure: .76, bloom: .15, sat: 1.05, contrast: 1.04, vignette: .30, shadow: [.935, .955, 1.11], light: [1.02, 1.0, .955], indoor: 1.85, sunIn: [1.9, 1.7] },
+    lamp: 0, birds: 1, crickets: 0, thunder: 0,
+  },
+  noon: {
+    title: 'Июньский полдень', note: 'ленивая истома', order: 2, hour: 12.35,
+    sun: { az: 60, el: 37, color: [1, .90, .74], power: 9.6 },
+    sky: { az: 60, el: 37, zen: [.075, .20, .52], mid: [.21, .41, .76], hor: [.63, .76, .88], mie: [.62, .56, .44], falloff: 5.5, disc: 60, cloudLit: [1.7, 1.62, 1.5], cloudAmb: [.50, .58, .74], ground: [.17, .19, .09], stars: 0 },
+    clouds: { shape: [.54, 1.3, .95, 1.25], seed: [9.4, .2, 1.7], amount: 1 },
+    fog: { color: [.55, .67, .80], sun: [.86, .85, .80], density: .0046, fall: .06, max: .9, focus: 5 },
+    amb: { tint: [.98, .97, 1.08], sky: [.62, .76, 1.0], gnd: [.30, .29, .19], env: 1.05, shade: [.72, .15], bounce: [.98, .86, .70], foliage: [1, 1, 1] },
+    rays: { power: .0030, color: [1, .93, .80] }, wind: .2, petals: .28, motes: .5, mist: 0, dew: 0, dust: 5, mistCol: { color: [.66, .74, .84], sun: [.95, .92, .86] },
+    look: { roll: 1, exposure: .72, bloom: .14, sat: 1.02, contrast: 1.03, vignette: .26, shadow: [.965, .985, 1.05], light: [1.015, 1.0, .965], indoor: 2.0, sunIn: [1.6, 1.4] },
+    lamp: 0, birds: .7, crickets: .5, thunder: 0,
+  },
+  storm: {
+    title: 'Перед грозой', note: 'сад притих и побелел', order: 3, hour: 16.8,
+    sun: { az: 17, el: 13, color: [1, .83, .55], power: 6.0 },
+    sky: { az: 17, el: 9, zen: [.060, .060, .100], mid: [.095, .090, .140], hor: [.36, .32, .36], mie: [.66, .50, .30], falloff: 4.2, disc: 0, cloudLit: [.50, .42, .36], cloudAmb: [.125, .118, .175], ground: [.07, .075, .045], stars: 0 },
+    clouds: { shape: [.86, 1.5, .5, 1.5], seed: [1.2, .7, 5.5], amount: .98 },
+    fog: { color: [.17, .165, .225], sun: [.62, .50, .34], density: .0088, fall: .05, max: .92, focus: 6 },
+    amb: { tint: [.95, .97, 1.12], sky: [.24, .235, .34], gnd: [.10, .10, .06], env: 1.05, shade: [.36, .06], bounce: [.22, .17, .11], foliage: [1, 1, 1] },
+    rays: { power: .0085, color: [1, .82, .52] }, wind: .95, petals: 1.4, motes: .3, mist: 0, dew: 0, dust: 4, mistCol: { color: [.20, .20, .26], sun: [.50, .42, .32] },
+    look: { roll: 0.4, exposure: 1.12, bloom: .14, sat: .93, contrast: 1.07, vignette: .42, shadow: [.965, .955, 1.075], light: [1.02, 1.0, .945], indoor: 1.45, sunIn: [.85, 1.5] },
+    lamp: 0, birds: .12, crickets: 0, thunder: 1,
+  },
+  dusk: {
+    title: 'Синие сумерки', note: 'лампа уже зажжена', order: 4, hour: 21.6,
+    sun: { az: 118, el: 40, color: [.40, .56, 1], power: .52 },
+    sky: { az: 52, el: -3, zen: [.014, .030, .092], mid: [.040, .072, .175], hor: [.21, .185, .255], mie: [.34, .15, .085], falloff: 4.6, disc: 0, cloudLit: [.20, .12, .13], cloudAmb: [.055, .072, .145], ground: [.016, .022, .026], stars: 1 },
+    clouds: { shape: [.44, .9, .55, .7], seed: [6.3, .1, 2.9], amount: .85 },
+    fog: { color: [.070, .095, .185], sun: [.21, .16, .20], density: .0098, fall: .05, max: .94, focus: 5 },
+    amb: { tint: [.92, 1.0, 1.10], sky: [.105, .150, .300], gnd: [.030, .040, .055], env: 1.0, shade: [.40, .10], bounce: [.012, .014, .024], foliage: [1, 1, 1] },
+    rays: { power: .0, color: [.5, .6, 1] }, wind: .16, petals: .3, motes: 0, mist: .22, dew: .25, dust: 0, mistCol: { color: [.105, .135, .235], sun: [.17, .17, .26] },
+    look: { roll: 0, exposure: 1.75, bloom: .24, sat: 1.0, contrast: 1.02, vignette: .42, shadow: [.93, .97, 1.10], light: [1.03, 1.0, .95], indoor: 1.0, sunIn: [2, 2] },
+    lamp: 1, birds: .1, crickets: 1, thunder: 0,
+  },
+};
+export const DEFAULT_MOOD = 'golden';

@@ -1,0 +1,281 @@
+// Процедурные материалы: дерево, краска, лён, кружево, кора, латунь, гравий, бумага. Всё рисуется при открытии.
+import * as THREE from 'three';
+import { rng, tileNoise, clamp, lerp, smooth, TAU } from '../core/util.js';
+
+export let ANISO = 8;
+export const setAniso = n => { ANISO = Math.min(8, n); };
+const memo = new Map();
+const once = (k, f) => { if (!memo.has(k)) memo.set(k, f()); return memo.get(k); };
+
+export function canvas(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return [c, c.getContext('2d', { willReadFrequently: true })]; }
+export function tex(c, { srgb = true, repeat = null, wrap = true } = {}) {
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.anisotropy = ANISO;
+  if (wrap) t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  if (repeat) t.repeat.set(...repeat);
+  return t;
+}
+export function dataTex(data, w, h, { srgb = false, wrap = true, repeat = null } = {}) {
+  const t = new THREE.DataTexture(data, w, h, THREE.RGBAFormat, THREE.UnsignedByteType);
+  t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.generateMipmaps = true;
+  t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.anisotropy = ANISO;
+  if (wrap) t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  if (repeat) t.repeat.set(...repeat);
+  t.needsUpdate = true; return t;
+}
+export function normalFrom(H, w, h, k = 1) {
+  const d = new Uint8Array(w * h * 4);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const l = H[y * w + (x + w - 1) % w], r = H[y * w + (x + 1) % w], u = H[((y + h - 1) % h) * w + x], b = H[((y + 1) % h) * w + x];
+    let nx = (l - r) * k, ny = (u - b) * k; const m = 1 / Math.hypot(nx, ny, 1), o = (y * w + x) * 4;
+    d[o] = (nx * m * .5 + .5) * 255; d[o + 1] = (ny * m * .5 + .5) * 255; d[o + 2] = (m * .5 + .5) * 255; d[o + 3] = 255;
+  }
+  return dataTex(d, w, h);
+}
+const mix3 = (a, b, t) => [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)];
+
+/** Сосна вдоль оси U: годовые слои, волокно, сучки. В альфе — шум стойкости краски. Плитка 2 × 0.5 м. */
+export const wood = () => once('wood', () => {
+  const w = 1024, h = 512, warp = tileNoise(w, h, 3, 4, 3, 5), fib = tileNoise(w, h, 6, 170, 2, 9), fib2 = tileNoise(w, h, 24, 256, 1, 19), blot = tileNoise(w, h, 5, 3, 4, 3), peel = tileNoise(w, h, 14, 22, 5, 77, .62), r = rng(12);
+  const knots = [...Array(7)].map(() => ({ x: r() * w, y: r() * h, r: r.range(5, 13), k: r.sign() }));
+  const col = new Uint8Array(w * h * 4), H = new Float32Array(w * h), rough = new Uint8Array(w * h * 4);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x; let f = y / h * 34 + (warp[i] - .5) * 16, kn = 0;
+    for (const q of knots) {
+      let dx = Math.abs(x - q.x); dx = Math.min(dx, w - dx) * .34; let dy = y - q.y; if (dy > h / 2) dy -= h; if (dy < -h / 2) dy += h;
+      const d = Math.hypot(dx, dy); f += q.k * 5.5 * Math.exp(-(d * d) / (q.r * q.r * 7)); kn = Math.max(kn, smooth(q.r, q.r * .55, d) * (.75 + .25 * Math.sin(d * 1.6)));
+    }
+    const ring = Math.pow(.5 + .5 * Math.sin(f * TAU * .5), 3), fb = fib[i] * .7 + fib2[i] * .3;
+    const crack = smooth(.30, .22, fib[i]) * smooth(.45, .6, blot[i]);
+    let c = mix3([171, 144, 112], [121, 92, 64], ring * .75); c = mix3(c, [150, 143, 132], .45 * blot[i] + .15); c = mix3(c, [66, 44, 30], kn * .85);
+    const s = .80 + .34 * fb - crack * .5; const o = i * 4;
+    col[o] = clamp(c[0] * s, 0, 255); col[o + 1] = clamp(c[1] * s, 0, 255); col[o + 2] = clamp(c[2] * s, 0, 255); col[o + 3] = clamp(peel[i] * .8 + fb * .2 - crack * .45 - ring * .05) * 255;
+    H[i] = fb * .55 - ring * .22 - crack * 1.2 - kn * .2; const q = clamp(.72 + .2 * (1 - fb) - kn * .2) * 255; rough[o] = rough[o + 1] = rough[o + 2] = q; rough[o + 3] = 255;
+  }
+  const rep = [.5, 2];
+  return { map: dataTex(col, w, h, { srgb: true, repeat: rep }), normalMap: Object.assign(normalFrom(H, w, h, 1.5), {}), roughnessMap: dataTex(rough, w, h, { repeat: rep }), rep };
+});
+
+/** Лён: редкие утолщённые нити, тёплая неотбеленная основа. Плитка 0.2 м. */
+export const linen = () => once('linen', () => {
+  const n = 1024, th = 128, r = rng(4), H = new Float32Array(n * n), col = new Uint8Array(n * n * 4);
+  const wx = [...Array(th)].map(() => .75 + .5 * r() + (r() < .07 ? .5 : 0)), wy = [...Array(th)].map(() => .75 + .5 * r() + (r() < .07 ? .5 : 0));
+  const sx = tileNoise(n, n, 128, 6, 2, 8), sy = tileNoise(n, n, 6, 128, 2, 18), p = n / th;
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    const i = x / p | 0, j = y / p | 0, u = (x % p) / p - .5, v = (y % p) / p - .5, over = (i + j) & 1, k = y * n + x;
+    const a = Math.sqrt(Math.max(0, 1 - 4 * u * u)) * wx[i], b = Math.sqrt(Math.max(0, 1 - 4 * v * v)) * wy[j];
+    const ha = a * (.62 + (over ? .38 : -.1) * Math.cos(v * Math.PI)) * (.7 + .6 * sx[k]), hb = b * (.62 + (over ? -.1 : .38) * Math.cos(u * Math.PI)) * (.7 + .6 * sy[k]);
+    const q = Math.max(ha, hb); H[k] = q; const s = .82 + .17 * clamp(q); const o = k * 4;
+    col[o] = 250 * s; col[o + 1] = 244 * s; col[o + 2] = 230 * s; col[o + 3] = 255;
+  }
+  return { map: dataTex(col, n, n, { srgb: true, repeat: [5, 5] }), normalMap: Object.assign(normalFrom(H, n, n, 1.1), {}), rep: [5, 5] };
+});
+
+// ── Кружево ─────────────────────────────────────────────────────────────────
+function rosette(c, x, y, r, petals = 8, rot = 0) {
+  c.save(); c.translate(x, y); c.rotate(rot);
+  for (let i = 0; i < petals; i++) { c.rotate(TAU / petals); c.beginPath(); c.ellipse(0, -r * .62, r * .2, r * .38, 0, 0, TAU); c.fill(); c.stroke(); }
+  c.beginPath(); c.arc(0, 0, r * .2, 0, TAU); c.fill(); c.restore();
+}
+function sprig(c, x, y, s, rot = 0, flower = true) {
+  c.save(); c.translate(x, y); c.rotate(rot); c.scale(s, s); c.lineWidth = 3.4;
+  c.beginPath(); c.moveTo(0, 60); c.bezierCurveTo(-14, 30, 14, 4, 0, -28); c.stroke();
+  for (const [px, py, a] of [[-10, 36, -1], [11, 24, 1], [-9, 6, -1.1], [9, -8, 1.1]]) { c.save(); c.translate(px, py); c.rotate(a); c.beginPath(); c.ellipse(0, -11, 5.4, 13, 0, 0, TAU); c.fill(); c.restore(); }
+  if (flower) rosette(c, 0, -40, 21, 6); c.restore();
+}
+function net(c, x0, y0, w, h, s, lw) {
+  c.save(); c.beginPath(); c.rect(x0, y0, w, h); c.clip(); c.lineWidth = lw; c.beginPath();
+  for (let d = -h; d < w + h; d += s) { c.moveTo(x0 + d, y0); c.lineTo(x0 + d + h, y0 + h); c.moveTo(x0 + d, y0 + h); c.lineTo(x0 + d + h, y0); }
+  c.stroke(); c.restore();
+}
+/** Кайма скатерти: повтор 0.36 м по длине, 0.10 м по высоте (верх — v = 1). */
+export const laceEdge = () => once('laceEdge', () => {
+  const [cv, c] = canvas(1024, 256); c.strokeStyle = c.fillStyle = '#fff';
+  c.fillRect(0, 0, 1024, 26); net(c, 0, 20, 1024, 170, 16, 2.6);
+  for (let i = 0; i < 4; i++) {
+    const x = 128 + i * 256; c.lineWidth = 9; c.beginPath(); c.arc(x, 128, 116, .18, Math.PI - .18); c.stroke();
+    c.globalCompositeOperation = 'destination-out'; c.beginPath(); c.moveTo(x - 128, 256); c.lineTo(x - 128, 160); c.quadraticCurveTo(x - 112, 246, x, 252); c.quadraticCurveTo(x + 112, 246, x + 128, 160); c.lineTo(x + 128, 256); c.fill(); c.beginPath(); c.arc(x, 118, 64, 0, TAU); c.fill(); c.globalCompositeOperation = 'source-over';
+    c.lineWidth = 5; c.beginPath(); c.arc(x, 118, 64, 0, TAU); c.stroke(); c.lineWidth = 3; rosette(c, x, 118, 56, 8);
+    for (let k = 0; k < 13; k++) { const a = .24 + k / 12 * (Math.PI - .48); c.beginPath(); c.arc(x + Math.cos(a) * 124, 128 + Math.sin(a) * 118, 6.5, 0, TAU); c.lineWidth = 3; c.stroke(); }
+    c.save(); c.lineWidth = 3; sprig(c, x + 128, 92, .8, Math.PI, false); c.restore();
+  }
+  c.lineWidth = 3; c.beginPath(); for (let x = 8; x < 1024; x += 16) { c.moveTo(x, 26); c.lineTo(x, 44); } c.stroke(); c.fillRect(0, 44, 1024, 6);
+  return alphaTex(cv);
+});
+/** Кисейная занавеска 1.15 × 2.6 м: лёгкая мережка, веточки и широкая кружевная кромка. В альфе плотность. */
+export const curtainLace = () => once('curtain', () => {
+  const [cv, c] = canvas(1024, 2048);
+  c.fillStyle = 'rgba(255,255,255,.50)'; c.fillRect(0, 0, 1024, 2048);
+  c.strokeStyle = 'rgba(255,255,255,.12)'; c.lineWidth = 1.4; c.beginPath(); for (let i = 0; i < 1024; i += 5) { c.moveTo(i, 0); c.lineTo(i, 2048); } for (let i = 0; i < 2048; i += 5) { c.moveTo(0, i); c.lineTo(1024, i); } c.stroke();
+  c.strokeStyle = c.fillStyle = 'rgba(255,255,255,.9)';
+  for (let j = 0; j < 12; j++) for (let i = 0; i < 6; i++) sprig(c, 90 + i * 170 + (j % 2) * 85, 90 + j * 128, .62, (i * 7 + j * 3) % 5 * .1 - .2);
+  const y0 = 1560; c.clearRect(0, y0, 1024, 488);
+  c.fillStyle = 'rgba(255,255,255,.34)'; c.fillRect(0, y0, 1024, 488); c.strokeStyle = 'rgba(255,255,255,.8)'; net(c, 0, y0, 1024, 430, 15, 2.2); c.fillStyle = c.strokeStyle = '#fff';
+  c.fillRect(0, y0, 1024, 12); c.fillRect(0, y0 + 26, 1024, 5);
+  for (let i = 0; i < 4; i++) {
+    const x = 128 + i * 256; c.lineWidth = 6; c.beginPath(); c.ellipse(x, y0 + 190, 88, 118, 0, 0, TAU); c.stroke(); c.lineWidth = 4; rosette(c, x, y0 + 176, 66, 10); sprig(c, x, y0 + 290, .7, 0, false);
+    c.lineWidth = 5; sprig(c, x + 128, y0 + 170, 1.35, 0); sprig(c, x + 128, y0 + 300, .9, Math.PI);
+    c.lineWidth = 9; c.beginPath(); c.moveTo(x - 128, y0 + 392); c.quadraticCurveTo(x, y0 + 520, x + 128, y0 + 392); c.stroke();
+    c.globalCompositeOperation = 'destination-out'; c.beginPath(); c.moveTo(x - 128, y0 + 402); c.quadraticCurveTo(x, y0 + 532, x + 128, y0 + 402); c.lineTo(x + 128, 2048); c.lineTo(x - 128, 2048); c.fill(); c.globalCompositeOperation = 'source-over';
+  }
+  c.lineWidth = 8; c.beginPath(); c.moveTo(1012, 0); c.lineTo(1012, y0 + 400); c.stroke();
+  const t = alphaTex(cv); t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; return t;
+});
+/** Белая текстура, где важна только альфа: без чёрной каймы от предумноженного canvas. */
+export function alphaTex(cv, rgb = [255, 252, 244]) {
+  const w = cv.width, h = cv.height, src = cv.getContext('2d').getImageData(0, 0, w, h).data, d = new Uint8Array(w * h * 4);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const a = (y * w + x) * 4, o = ((h - 1 - y) * w + x) * 4; d[o] = rgb[0]; d[o + 1] = rgb[1]; d[o + 2] = rgb[2]; d[o + 3] = src[a + 3]; }
+  return dataTex(d, w, h, { srgb: true });
+}
+
+// ── Кора ────────────────────────────────────────────────────────────────────
+export const cherryBark = () => once('bark', () => {
+  const w = 512, h = 1024, a = tileNoise(w, h, 11, 9, 6, 21, .62), b = tileNoise(w, h, 9, 60, 3, 22), g = tileNoise(w, h, 40, 22, 3, 23), r = rng(31);
+  const col = new Uint8Array(w * h * 4), H = new Float32Array(w * h), len = new Float32Array(w * h);
+  for (let i = 0; i < 260; i++) { const x = r() * w | 0, y = r() * h | 0, l = r.range(8, 42), t = r.range(1.5, 4.2);
+    for (let dy = -6; dy <= 6; dy++) for (let dx = -l; dx <= l; dx++) { const q = 1 - Math.hypot(dx / l, dy / t); if (q > 0) { const k = ((y + dy + h) % h) * w + ((x + dx + w * 2 | 0) % w); len[k] = Math.max(len[k], q); } } }
+  for (let i = 0; i < w * h; i++) {
+    const crack = smooth(.40, .30, a[i]) * smooth(.3, .6, g[i]), l = smooth(0, .5, len[i]);
+    let c = mix3([78, 68, 66], [128, 116, 112], b[i]); c = mix3(c, [70, 74, 62], smooth(.55, .8, a[i]) * .5); c = mix3(c, [182, 154, 132], l * .8); const s = .6 + .65 * g[i] - crack * .5, o = i * 4;
+    col[o] = clamp(c[0] * s, 0, 255); col[o + 1] = clamp(c[1] * s, 0, 255); col[o + 2] = clamp(c[2] * s, 0, 255); col[o + 3] = 255; H[i] = b[i] * .7 + g[i] * .8 - crack * 2 + l * .9;
+  }
+  return { map: dataTex(col, w, h, { srgb: true }), normalMap: normalFrom(H, w, h, 1.6) };
+});
+export const birchBark = () => once('birch', () => {
+  const w = 512, h = 1024, a = tileNoise(w, h, 5, 5, 4, 41), g = tileNoise(w, h, 5, 90, 3, 42), r = rng(43); const [cv, c] = canvas(w, h);
+  c.fillStyle = '#e9e4da'; c.fillRect(0, 0, w, h);
+  for (let i = 0; i < 330; i++) { const x = r() * w, y = r() * h, l = r.range(4, 46), t = r.range(.8, 3); c.fillStyle = `rgba(${r.pick(['58,50,46', '92,80,72', '150,120,96'])},${r.range(.3, .9)})`; for (const s of [-w, 0, w]) { c.beginPath(); c.ellipse(x + s, y, l, t, 0, 0, TAU); c.fill(); } }
+  for (let i = 0; i < 15; i++) { const x = r() * w, y = r() * h, s = r.range(14, 48); c.fillStyle = 'rgba(38,32,30,.93)'; for (const q of [-w, 0, w]) { c.beginPath(); c.moveTo(x + q - s * 1.5, y); c.quadraticCurveTo(x + q - s * .2, y - s * .25, x + q, y - s * .8); c.quadraticCurveTo(x + q + s * .2, y - s * .2, x + q + s * 1.5, y); c.quadraticCurveTo(x + q, y + s * .5, x + q - s * 1.5, y); c.fill(); } }
+  const im = c.getImageData(0, 0, w, h), d = im.data, H = new Float32Array(w * h);
+  for (let i = 0; i < w * h; i++) { const s = .82 + .16 * a[i] + .1 * g[i], o = i * 4; H[i] = d[o] / 255 * .8 + g[i] * .5; d[o] *= s; d[o + 1] *= s * (.97 + .03 * a[i]); d[o + 2] *= s * (.93 + .08 * g[i]); }
+  c.putImageData(im, 0, 0); return { map: tex(cv), normalMap: normalFrom(H, w, h, 1.1) };
+});
+
+// ── Латунь: патина, мягкие потёртости, следы полировки ──────────────────────
+export const brass = () => once('brass', () => {
+  const n = 512, a = tileNoise(n, n, 7, 7, 6, 51, .6), b = tileNoise(n, n, 3, 120, 2, 52), s = tileNoise(n, n, 26, 26, 3, 53), d = new Uint8Array(n * n * 4), c = new Uint8Array(n * n * 4), H = new Float32Array(n * n), r = rng(6);
+  for (let i = 0; i < n * n; i++) {
+    const pat = smooth(.40, .80, a[i]), sp = smooth(.70, .82, s[i]) * pat, o = i * 4, q = clamp(.16 + .16 * a[i] + .06 * b[i] + pat * .16 + sp * .2) * 255;
+    d[o] = 255; d[o + 1] = q; d[o + 2] = 255; d[o + 3] = 255; H[i] = b[i] * .3 + a[i] * .8 - sp * .3;
+    const t = mix3([255, 255, 255], [222, 200, 178], pat * .7 + sp * .15); c[o] = t[0]; c[o + 1] = t[1]; c[o + 2] = t[2]; c[o + 3] = 255;
+  }
+  for (let k = 0; k < 90; k++) { let x = r() * n, y = r() * n; const an = r() * TAU, l = r.int(10, 60); for (let i = 0; i < l; i++) { const o = ((y | 0) & 511) * n + ((x | 0) & 511); H[o] -= .16; d[o * 4 + 1] = Math.min(255, d[o * 4 + 1] + 24); x += Math.cos(an + i * .01); y += Math.sin(an + i * .01); } }
+  return { map: dataTex(c, n, n, { srgb: true }), roughnessMap: dataTex(d, n, n), normalMap: normalFrom(H, n, n, .32) };
+});
+
+// ── Земля ───────────────────────────────────────────────────────────────────
+export const gravel = () => once('gravel', () => {
+  const n = 1024, a = tileNoise(n, n, 6, 6, 5, 61), g = tileNoise(n, n, 120, 120, 2, 62), r = rng(63), H = new Float32Array(n * n), T = new Float32Array(n * n), col = new Uint8Array(n * n * 4);
+  for (let i = 0; i < n * n; i++) H[i] = a[i] * .5 + g[i] * .25;
+  for (let k = 0; k < 5200; k++) { const x = r() * n, y = r() * n, s = 1.6 + r() ** 3 * 9, e = r.range(.6, 1), t = r() * TAU, ct = Math.cos(t), st = Math.sin(t), v = r.range(-1, 1);
+    for (let dy = -s | 0; dy <= s; dy++) for (let dx = -s | 0; dx <= s; dx++) { const u = (dx * ct + dy * st) / s, w = (dy * ct - dx * st) / (s * e), q = 1 - u * u - w * w; if (q > 0) { const i = ((y + dy + n | 0) % n) * n + ((x + dx + n | 0) % n), hh = .55 + Math.sqrt(q) * s * .085; if (hh > H[i]) { H[i] = hh; T[i] = v || .01; } } } }
+  for (let i = 0; i < n * n; i++) { const v = T[i]; let c = mix3([128, 104, 78], [164, 140, 110], a[i]); if (v) c = mix3(c, v > 0 ? [186, 170, 146] : [122, 108, 98], Math.abs(v) * .8); const s = .62 + .3 * g[i] + clamp(H[i]) * .22, o = i * 4; col[o] = c[0] * s; col[o + 1] = c[1] * s; col[o + 2] = c[2] * s; col[o + 3] = clamp(H[i] * .7) * 255; }
+  return { map: dataTex(col, n, n, { srgb: true }), normalMap: normalFrom(H, n, n, 2.2) };
+});
+export const turf = () => once('turf', () => {
+  const n = 1024, [cv, c] = canvas(n, n), r = rng(71); c.fillStyle = '#4a5228'; c.fillRect(0, 0, n, n);
+  for (let k = 0; k < 15000; k++) { const x = r() * n, y = r() * n, l = r.range(12, 44), a = r() * TAU, h = r.range(62, 88), li = r.range(16, 40) * (.5 + k / 15000 * .7); c.strokeStyle = `hsla(${h},${r.range(28, 52)}%,${li}%,.9)`; c.lineWidth = r.range(1, 2.8); for (const [ox, oy] of [[0, 0], [n, 0], [-n, 0], [0, n], [0, -n]]) { if (x + ox < -50 || x + ox > n + 50 || y + oy < -50 || y + oy > n + 50) continue; c.beginPath(); c.moveTo(x + ox, y + oy); c.quadraticCurveTo(x + ox + Math.cos(a) * l * .6, y + oy + Math.sin(a) * l * .6, x + ox + Math.cos(a + .5) * l, y + oy + Math.sin(a + .5) * l); c.stroke(); } }
+  return { map: tex(cv) };
+});
+
+// ── Плетёное сиденье, солома ────────────────────────────────────────────────
+export const cane = () => once('cane', () => {
+  const n = 256, [cv, c] = canvas(n, n); const s = n / 4; c.lineCap = 'butt';
+  const strip = (x0, y0, x1, y1, w, col) => { c.strokeStyle = 'rgba(70,40,16,.9)'; c.lineWidth = w + 3; c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y1); c.stroke(); c.strokeStyle = col; c.lineWidth = w; c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y1); c.stroke(); };
+  for (let i = -5; i < 10; i++) { strip(i * s, 0, i * s + n, n, 8, '#c39a5c'); strip(i * s, n, i * s + n, 0, 8, '#cfa869'); }
+  for (let i = 0; i < 4; i++) for (const d of [-7, 7]) { strip(0, i * s + s / 2 + d, n, i * s + s / 2 + d, 7, '#d8b57a'); strip(i * s + s / 2 + d, 0, i * s + s / 2 + d, n, 7, '#caa264'); }
+  return tex(cv);
+});
+export const straw = () => once('straw', () => {
+  const w = 512, h = 256, [cv, c] = canvas(w, h), r = rng(9); c.fillStyle = '#b98f4e'; c.fillRect(0, 0, w, h);
+  const rows = 16, p = h / rows; for (let j = 0; j < rows; j++) for (let i = 0; i < 64; i++) { const x = i * 8, l = r.range(56, 76); c.fillStyle = `hsl(${r.range(36, 43)},${r.range(44, 60)}%,${l}%)`; c.beginPath(); c.moveTo(x, j * p + 1); c.lineTo(x + 8, j * p + p * .5); c.lineTo(x + 8, j * p + p - 1); c.lineTo(x, j * p + p * .5); c.fill(); }
+  for (let j = 0; j < rows; j++) { const g = c.createLinearGradient(0, j * p, 0, j * p + p); g.addColorStop(0, 'rgba(60,30,0,.5)'); g.addColorStop(.3, 'rgba(60,30,0,0)'); g.addColorStop(1, 'rgba(60,30,0,.25)'); c.fillStyle = g; c.fillRect(0, j * p, w, p); }
+  return tex(cv);
+});
+
+// ── Фарфор: кобальтовая и золотая отводка, мелкая веточка ───────────────────
+export const porcelain = (kind = 'cup') => once('porc' + kind, () => {
+  const w = 1024, h = 512, [cv, c] = canvas(w, h), r = rng(kind.length * 7); c.fillStyle = '#f6f2ea'; c.fillRect(0, 0, w, h);
+  const cob = '#1f2f6e', gold = '#b98a3a';
+  const band = (y, t, col) => { c.fillStyle = col; c.fillRect(0, y * h - t / 2, w, t); };
+  const flower = (x, y, s) => { c.save(); c.translate(x, y); c.rotate(r.range(-.5, .5)); c.scale(s, s); c.strokeStyle = 'rgba(38,58,120,.85)'; c.fillStyle = 'rgba(44,66,138,.82)'; c.lineWidth = 2.2; c.beginPath(); c.moveTo(-26, 24); c.quadraticCurveTo(-6, 8, 0, 0); c.moveTo(24, 26); c.quadraticCurveTo(8, 12, 0, 0); c.stroke(); for (const [a, b, t] of [[-18, 14, -.7], [17, 17, .8], [-24, 26, -1.2], [27, 25, 1.1]]) { c.beginPath(); c.ellipse(a, b, 3.4, 8.5, t, 0, TAU); c.fill(); } for (let i = 0; i < 5; i++) { c.save(); c.rotate(i * TAU / 5); c.beginPath(); c.ellipse(0, -8, 5.2, 6.6, 0, 0, TAU); c.fill(); c.restore(); } c.fillStyle = gold; c.beginPath(); c.arc(0, 0, 3.4, 0, TAU); c.fill(); c.restore(); };
+  if (kind === 'cup') { band(.485, 5, gold); band(.52, 19, cob); band(.55, 3, gold); band(.80, 5, gold); band(.43, 3, gold); for (let i = 0; i < 6; i++) flower(85 + i * 171, .67 * h, 1.05); }
+  else if (kind === 'saucer') { band(.525, 6, gold); band(.555, 18, cob); band(.59, 3, gold); band(.86, 3, gold); for (let i = 0; i < 9; i++) flower(57 + i * 114, .70 * h, .8); }
+  else { band(.03, 6, gold); band(.09, 18, cob); band(.13, 3, gold); band(.95, 6, gold); for (let i = 0; i < 5; i++) flower(100 + i * 205, .50 * h, 1.7); }
+  const t = tex(cv); t.flipY = true; return t;
+});
+
+// ── Бумага ──────────────────────────────────────────────────────────────────
+const paper = (c, w, h, seed, a = '#efe3c6', edge = 'rgba(146,104,52,') => {
+  c.fillStyle = a; c.fillRect(0, 0, w, h); const r = rng(seed);
+  for (let i = 0; i < 1600; i++) { c.fillStyle = `rgba(${r() < .5 ? '120,90,50' : '255,248,226'},${r() * .05})`; const s = r.range(1, 26); c.beginPath(); c.arc(r() * w, r() * h, s, 0, TAU); c.fill(); }
+  for (const [x0, y0, x1, y1] of [[0, 0, w * .12, 0], [w, 0, w * .88, 0], [0, 0, 0, h * .07], [0, h, 0, h * .93]]) { const g = c.createLinearGradient(x0, y0, x1, y1); g.addColorStop(0, edge + '.26)'); g.addColorStop(1, edge + '0)'); c.fillStyle = g; c.fillRect(0, 0, w, h); }
+};
+const SERIF = '"Liberation Serif", "Times New Roman", Tinos, "PT Serif", Georgia, serif';
+function justify(c, text, x, y, w, lh, indent = 0) {
+  const words = text.split(' '); let line = [], first = true;
+  const flush = last => { const ww = w - (first ? indent : 0), sx = x + (first ? indent : 0), tot = line.reduce((s, q) => s + c.measureText(q).width, 0), gap = last ? c.measureText(' ').width : (ww - tot) / Math.max(1, line.length - 1); let cx = sx; for (const q of line) { c.fillText(q, cx, y); cx += c.measureText(q).width + gap; } y += lh; line = []; first = false; };
+  for (const q of words) { if (c.measureText([...line, q].join(' ')).width > w - (first ? indent : 0) && line.length) flush(false); line.push(q); }
+  flush(true); return y;
+}
+/** Разворот первого издания: титул действия и начало пьесы в старой орфографии. */
+export const bookPage = side => once('page' + side, () => {
+  const w = 1024, h = 1448, [cv, c] = canvas(w, h); paper(c, w, h, side + 3); const ink = 'rgba(38,28,20,.92)';
+  const g = c.createLinearGradient(side ? 0 : w, 0, side ? w * .16 : w * .84, 0); g.addColorStop(0, 'rgba(70,42,18,.55)'); g.addColorStop(1, 'rgba(70,42,18,0)'); c.fillStyle = g; c.fillRect(0, 0, w, h);
+  c.fillStyle = ink; const L = side ? 150 : 120, W = w - 270; c.textAlign = 'center'; const cx = L + W / 2;
+  if (side === 0) {
+    c.font = `30px ${SERIF}`; c.fillText('А. П. ЧЕХОВЪ', cx, 200); c.fillRect(cx - 60, 236, 120, 2);
+    c.font = `bold 84px ${SERIF}`; c.fillText('ВИШНЕВЫЙ', cx, 420); c.fillText('САДЪ', cx, 520); c.font = `italic 38px ${SERIF}`; c.fillText('Комедія въ четырехъ дѣйствіяхъ', cx, 612);
+    c.strokeStyle = ink; c.fillStyle = ink; c.lineWidth = 3; c.save(); c.translate(cx, 850); c.scale(1.5, 1.5); sprig(c, 0, 0, 1.4, 0); c.restore();
+    c.font = `28px ${SERIF}`; c.fillText('С.-ПЕТЕРБУРГЪ', cx, 1220); c.fillText('1904', cx, 1262);
+  } else {
+    c.font = `26px ${SERIF}`; c.fillText('— 3 —', cx, 118); c.font = `bold 40px ${SERIF}`; c.fillText('ДѢЙСТВІЕ ПЕРВОЕ', cx, 214); c.fillRect(cx - 46, 244, 92, 2);
+    c.textAlign = 'left'; c.font = `italic 30px ${SERIF}`; let y = 310;
+    y = justify(c, 'Комната, которая до сихъ поръ называется дѣтскою. Одна изъ дверей ведетъ въ комнату Ани. Разсвѣтъ, скоро взойдетъ солнце. Уже май, цвѣтутъ вишневыя деревья, но въ саду холодно, утренникъ. Окна въ комнатѣ закрыты.', L, y, W, 41, 46);
+    y = justify(c, 'Входятъ Дуняша со свѣчой и Лопахинъ съ книгой въ рукѣ.', L, y + 8, W, 41, 46); c.font = `32px ${SERIF}`; y += 26;
+    for (const [n, t] of [['Лопахинъ.', 'Пришелъ поѣздъ, слава Богу. Который часъ?'], ['Дуняша.', 'Скоро два. (Тушитъ свѣчу.) Уже свѣтло.'], ['Лопахинъ.', 'На сколько же это опоздалъ поѣздъ? Часа на два, по крайней мѣрѣ. (Зѣваетъ и потягивается.) Я-то хорошъ, какого дурака свалялъ! Нарочно пріѣхалъ сюда, чтобы на станціи встрѣтить, и вдругъ проспалъ… Сидя уснулъ. Досада… Хоть бы ты меня разбудила.'], ['Дуняша.', 'Я думала, что вы уѣхали. (Прислушивается.) Вотъ, кажется, уже ѣдутъ.']]) y = justify(c, n + ' ' + t, L, y, W, 43, 46) + 8;
+  }
+  return tex(cv, { wrap: false });
+});
+export const letterPage = () => once('letter', () => {
+  const w = 512, h = 720, [cv, c] = canvas(w, h); paper(c, w, h, 8, '#ece2cc'); c.strokeStyle = 'rgba(44,36,64,.75)'; const r = rng(22);
+  for (let l = 0; l < 17; l++) { let x = l ? 46 : 190, y = 90 + l * 34; const end = l === 16 ? 260 : w - r.range(40, 90); c.lineWidth = 1.7; while (x < end) { c.beginPath(); c.moveTo(x, y); const n = r.int(3, 8); for (let i = 0; i < n; i++) { const up = r() < .16 ? 17 : r.range(5, 9), dn = r() < .1 ? 13 : 0; c.bezierCurveTo(x + 2, y - up, x + 6, y - up, x + 5, y + dn); c.quadraticCurveTo(x + 6, y + 2, x + 8.5, y - 2); x += 8.5; } c.stroke(); x += r.range(8, 15); } }
+  c.fillStyle = 'rgba(90,60,30,.12)'; c.fillRect(0, h / 3 - 2, w, 4); c.fillRect(0, h * 2 / 3 - 2, w, 4); return tex(cv, { wrap: false });
+});
+/** Пейзаж в глубине гостиной: пашня, река, вечерняя полоса. Этюд, а не копия. */
+export const painting = () => once('painting', () => {
+  const w = 768, h = 512, [cv, c] = canvas(w, h), r = rng(33); const g = c.createLinearGradient(0, 0, 0, h * .6); g.addColorStop(0, '#5d6a78'); g.addColorStop(.7, '#c6a878'); g.addColorStop(1, '#d9b27a'); c.fillStyle = g; c.fillRect(0, 0, w, h);
+  const dab = (x, y, l, t, a, col) => { c.save(); c.translate(x, y); c.rotate(a); c.fillStyle = col; c.beginPath(); c.ellipse(0, 0, l, t, 0, 0, TAU); c.fill(); c.restore(); };
+  for (let i = 0; i < 400; i++) dab(r() * w, r() * h * .55, r.range(14, 60), r.range(3, 10), r.range(-.12, .12), `hsla(${r.pick([212, 34, 28, 260])},${r.range(14, 40)}%,${r.range(44, 76)}%,.22)`);
+  for (let i = 0; i < 900; i++) { const y = lerp(h * .57, h, r()); dab(r() * w, y, r.range(10, 44), r.range(2, 7), r.range(-.1, .1), `hsla(${r.range(38, 92)},${r.range(22, 42)}%,${r.range(14, 36)}%,.6)`); }
+  for (let i = 0; i < 90; i++) dab(w * .3 + i * 5, h * .72 + Math.sin(i * .07) * 14, 16, 4, 0, 'rgba(214,190,150,.45)');
+  for (let i = 0; i < 260; i++) dab(r.range(40, 210) + r.gauss() * 16, h * .5 - r() * 130, r.range(4, 14), r.range(3, 9), r() * 3, `hsla(${r.range(60, 100)},24%,${r.range(9, 24)}%,.75)`);
+  return tex(cv, { wrap: false });
+});
+export const wallpaper = () => once('wallpaper', () => {
+  const n = 512, [cv, c] = canvas(n, n); c.fillStyle = '#5b5a48'; c.fillRect(0, 0, n, n); c.fillStyle = 'rgba(160,146,104,.30)'; c.strokeStyle = 'rgba(160,146,104,.34)'; for (let i = 0; i < 4; i++) c.fillRect(i * 128, 0, 5, n); for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) { c.lineWidth = 3; sprig(c, 66 + i * 128, 64 + j * 128 + (i % 2) * 64, .8, 0); } return tex(cv);
+});
+/** Чай сверху и срез лимона. */
+export const lemon = () => once('lemon', () => {
+  const n = 256, [cv, c] = canvas(n, n), m = n / 2; c.fillStyle = '#e8bf2c'; c.beginPath(); c.arc(m, m, 126, 0, TAU); c.fill(); c.fillStyle = '#f7efc9'; c.beginPath(); c.arc(m, m, 114, 0, TAU); c.fill();
+  for (let i = 0; i < 9; i++) { c.save(); c.translate(m, m); c.rotate(i * TAU / 9); const g = c.createRadialGradient(0, -60, 6, 0, -60, 60); g.addColorStop(0, '#f6de6e'); g.addColorStop(1, '#ecc842'); c.fillStyle = g; c.beginPath(); c.moveTo(0, -12); c.quadraticCurveTo(-40, -70, -30, -100); c.quadraticCurveTo(0, -112, 30, -100); c.quadraticCurveTo(40, -70, 0, -12); c.fill(); c.strokeStyle = 'rgba(255,248,210,.6)'; c.lineWidth = 1.5; for (let k = -2; k <= 2; k++) { c.beginPath(); c.moveTo(k * 2, -26); c.lineTo(k * 10, -96); c.stroke(); } c.restore(); }
+  return tex(cv, { wrap: false });
+});
+export const bookSpines = () => once('spines', () => {
+  const w = 1024, h = 512, [cv, c] = canvas(w, h), r = rng(5); c.fillStyle = '#0c0805'; c.fillRect(0, 0, w, h);
+  for (let s = 0; s < 4; s++) { let x = 4; const y1 = (s + 1) * 128 - 8; while (x < w - 12) { const t = r.range(12, 30), hh = r.range(84, 112), l = r.range(12, 30); c.fillStyle = `hsl(${r.pick([14, 26, 4, 96, 210, 34])},${r.range(18, 44)}%,${l}%)`; c.fillRect(x, y1 - hh, t, hh); c.fillStyle = 'rgba(196,152,76,.6)'; c.fillRect(x + 2, y1 - hh * .84, t - 4, 2); c.fillRect(x + 2, y1 - hh * .7, t - 4, 2); c.fillRect(x + 2, y1 - hh * .16, t - 4, 2); c.fillStyle = 'rgba(0,0,0,.35)'; c.fillRect(x + t - 3, y1 - hh, 3, hh); x += t + 1; } c.fillStyle = '#2a1a0f'; c.fillRect(0, y1, w, 8); }
+  return tex(cv, { wrap: false });
+});
+export function applyRep(set) { for (const k of ['map', 'normalMap', 'roughnessMap']) if (set[k] && set.rep) set[k].repeat.set(...set.rep); return set; }
+
+/** Клеймо фабрики на стенке самовара: гравировка тёмным по латуни. */
+export const stamp = () => once('stamp', () => {
+  const w = 1024, h = 256, [cv, c] = canvas(w, h); c.textAlign = 'center'; c.fillStyle = c.strokeStyle = 'rgba(40,22,6,1)';
+  c.font = `bold 50px ${SERIF}`; c.fillText('НАСЛѢДНИКИ', w / 2, 74); c.font = `bold 62px ${SERIF}`; c.fillText('САМОВАРНОЙ ФАБРИКИ', w / 2, 148); c.font = `46px ${SERIF}`; c.fillText('въ  ТУЛѢ', w / 2, 212); c.lineWidth = 3; c.beginPath(); c.moveTo(250, 222); c.quadraticCurveTo(w / 2, 262, w - 250, 222); c.stroke();
+  const t = tex(cv, { wrap: false }); return t;
+});
+/** Чеканная медаль: профиль в венке. */
+export const medal = () => once('medal', () => {
+  const n = 128, [cv, c] = canvas(n, n), H = new Float32Array(n * n); c.fillStyle = '#777'; c.fillRect(0, 0, n, n); c.fillStyle = '#aaa'; c.beginPath(); c.arc(64, 64, 58, 0, TAU); c.fill(); c.fillStyle = '#666'; c.beginPath(); c.arc(64, 64, 52, 0, TAU); c.fill(); c.fillStyle = '#ddd'; for (let i = 0; i < 22; i++) { const a = i / 22 * TAU; c.save(); c.translate(64 + Math.cos(a) * 43, 64 + Math.sin(a) * 43); c.rotate(a + .7); c.beginPath(); c.ellipse(0, 0, 8, 3, 0, 0, TAU); c.fill(); c.restore(); } c.beginPath(); c.ellipse(63, 52, 14, 18, .1, 0, TAU); c.fill(); c.beginPath(); c.moveTo(48, 90); c.quadraticCurveTo(52, 70, 60, 66); c.quadraticCurveTo(76, 70, 82, 90); c.fill(); c.beginPath(); c.ellipse(78, 56, 5, 4, 0, 0, TAU); c.fill();
+  const d = c.getImageData(0, 0, n, n).data; for (let i = 0; i < n * n; i++) H[i] = d[i * 4] / 255; return normalFrom(H, n, n, 2.4);
+});
