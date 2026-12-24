@@ -253,8 +253,8 @@ C.fog_pars_vertex = FOG_PARS_V; C.fog_vertex = FOG_V; C.fog_pars_fragment = FOG_
 {
   const src = C.shadowmap_pars_fragment, a = src.indexOf('float getShadow('), b = src.indexOf('vec2 cubeToUV(');
   C.shadowmap_pars_fragment = src.slice(0, a) + SHADOW_FN + '\n' + src.slice(b);
-  // Деликатный specular AA: гасит только субпиксельные вспышки на фасках, не делая дерево, паркет и фарфор матовыми.
-  C.lights_physical_fragment = C.lights_physical_fragment.replace('material.roughness = min( material.roughness, 1.0 );', `{ vec3 nx = dFdx(normal), ny = dFdy(normal); float k = min(.16*(dot(nx, nx) + dot(ny, ny)), .045); material.roughness = min(sqrt(material.roughness*material.roughness + k), 1.); }`);
+  // Вариационный specular AA (Toksvig/Kaplanyan): гасит субпиксельные вспышки на фасках вагонки, балясинах и резьбе, не замутняя гладкий паркет, фарфор и латунь.
+  C.lights_physical_fragment = C.lights_physical_fragment.replace('material.roughness = min( material.roughness, 1.0 );', `{ vec3 nx = dFdx(normal), ny = dFdy(normal); float k = min(.38*(dot(nx, nx) + dot(ny, ny)), .16); material.roughness = min(sqrt(material.roughness*material.roughness + k), 1.); }`);
   // Погашенная лампа не считает ни длину вектора, ни затухание, ни тень, ни блик: днём экономит работу по всем 3 точечным лампам.
   C.lights_pars_begin = C.lights_pars_begin.replace(
     'vec3 lVector = pointLight.position - geometryPosition;',

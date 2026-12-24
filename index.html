@@ -12,9 +12,19 @@
 </head>
 <body>
 <canvas id="scene" tabindex="0" aria-label="Трёхмерная сцена: веранда усадьбы и вишнёвый сад"></canvas>
-<div id="veil" role="status"><p class="veil-title">Вишнёвый сад</p><p class="veil-note" id="veil-note">открываем ставни</p><i class="veil-line"><b id="veil-bar"></b></i></div>
+<div id="veil" role="status" aria-live="polite">
+  <div class="veil-frame" aria-hidden="true"></div>
+  <div class="veil-petals" id="veil-petals" aria-hidden="true"></div>
+  <div class="veil-stage">
+    <div class="veil-branch" id="veil-branch" aria-hidden="true"></div>
+    <p class="veil-title">Вишнёвый сад</p>
+    <p class="veil-note" id="veil-note">открываем ставни</p>
+    <i class="veil-line"><b id="veil-bar"></b></i>
+  </div>
+</div>
 <div id="ui"></div>
 <noscript>Для этой сцены нужен JavaScript и WebGL 2.</noscript>
+<script type="module" src="./src/ui/veil.js"></script>
 <script type="module" src="./src/main.js"></script>
 </body>
 </html>

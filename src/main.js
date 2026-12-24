@@ -5,6 +5,7 @@ import { Quality } from './core/quality.js';
 import { G } from './render/shading.js';
 import { Pipeline } from './render/pipeline.js';
 import { setAniso } from './world/textures.js';
+import { preloadAssets } from './world/assets.js';
 import { Sky } from './world/sky.js';
 import { buildGround, buildGrass, buildFallen } from './world/ground.js';
 import { plan, buildOrchard, buildBench } from './world/orchard.js';
@@ -20,10 +21,11 @@ import { MOODS, DEFAULT_MOOD } from './atmosphere/moods.js';
 import { Wind } from './atmosphere/wind.js';
 import { ZoneRegistry } from './zones/registry.js';
 import { ZONES, DEFAULT_ZONE } from './zones/zones.js';
-import { CameraRig } from './zones/camera-rig.js';
+import { CameraRig, setTreeObstacles } from './zones/camera-rig.js';
 import { Soundscape } from './audio/soundscape.js';
 import { SceneDirector } from './narrative/SceneDirector.js';
 import { Interface } from './ui/interface.js';
+import { veil } from './ui/veil.js';
 import { U as ROOM } from './rooms/light.js';
 import { Rooms } from './rooms/index.js';
 import { CLOCK_AT } from './rooms/study.js';
@@ -33,24 +35,26 @@ import { fuse, sides } from './core/fuse.js';
 import { frame } from './render/frame.js';
 
 const ranks = new WeakMap(), rank = m => { let k = ranks.get(m); if (k === undefined) { k = ranker(m); if (k) ranks.set(m, k); } return k; }; let ranker = () => 0;
-const query = new URLSearchParams(location.search), veil = document.getElementById('veil'), bar = document.getElementById('veil-bar'), note = document.getElementById('veil-note');
-const step = async (k, text) => { bar.style.width = `${k * 100}%`; if (text) note.textContent = text; await breathe(); await new Promise(r => document.hidden ? r() : requestAnimationFrame(() => r())); };
+const query = new URLSearchParams(location.search);
+const step = async (k, text) => { veil.progress(k, text); await breathe(); await new Promise(r => document.hidden ? r() : requestAnimationFrame(() => r())); };
 
 async function open() {
   const canvas = document.getElementById('scene'), reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
   // холст непрозрачен: что бы ни случилось, бумага страницы сквозь него не просветит
   const context = canvas.getContext('webgl2', { alpha: false, depth: false, stencil: false, antialias: false, powerPreference: 'high-performance' }); if (!context) throw new Error('Нужен WebGL 2');
   const renderer = new THREE.WebGLRenderer({ canvas, context }); frame.attach(renderer); ranker = m => renderer.properties.get(m).currentProgram?.id ?? 0; { const gl = context; gl.hint(gl.FRAGMENT_SHADER_DERIVATIVE_HINT, gl.NICEST); }
-  renderer.outputColorSpace = THREE.LinearSRGBColorSpace; renderer.toneMapping = THREE.NoToneMapping; renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.setPixelRatio(1); renderer.setOpaqueSort((a, b) => a.groupOrder - b.groupOrder || a.renderOrder - b.renderOrder || rank(a.material) - rank(b.material) || a.material.id - b.material.id || a.z - b.z || a.id - b.id);   // подряд идут вещи с одной программой, внутри — ближние первыми setAniso(renderer.capabilities.getMaxAnisotropy());
+  renderer.outputColorSpace = THREE.LinearSRGBColorSpace; renderer.toneMapping = THREE.NoToneMapping; renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.setPixelRatio(1); renderer.setOpaqueSort((a, b) => a.groupOrder - b.groupOrder || a.renderOrder - b.renderOrder || rank(a.material) - rank(b.material) || a.material.id - b.material.id || a.z - b.z || a.id - b.id); // подряд идут вещи с одной программой, внутри — ближние первыми
+  setAniso(renderer.capabilities.getMaxAnisotropy());
   const scene = new THREE.Scene(); scene.fog = new THREE.FogExp2(0xffffff, .01); const camera = new THREE.PerspectiveCamera(46, innerWidth / innerHeight, .06, 1600), pipeline = new Pipeline(renderer), wind = new Wind();
   const sky = new Sky(renderer), quality = new Quality({ pipeline, fixed: query.get('q') }), atmosphere = new Atmosphere({ renderer, scene, sky, pipeline, wind }); scene.add(sky.mesh);
 
-  // Сначала стол и лампы: пока лес рисуется здесь, видеокарта уже собирает шейдеры для готового — обе работы идут рядом
+  // Сначала предзагружаем художественные ботанические и мебельные текстуры, затем строим стол и дом
   const pick = (k, has, d) => has(query.get(k)) ? query.get(k) : d, mood = pick('mood', k => MOODS[k], DEFAULT_MOOD), warm = () => { renderer.compile(scene, camera); renderer.getContext().flush(); }; atmosphere.go(mood, 0);
-  await step(.06, 'накрываем на стол'); const table = await buildTable(breathe), samovar = new Samovar(), lamp = new Lamp(), chairs = buildChairs(); const [sx, sy, sz, sr] = table.samovarAt; samovar.group.position.set(sx, sy, sz); samovar.group.rotation.y = sr; table.root.add(samovar.group); lamp.group.position.set(...table.lampAt); table.root.add(lamp.group); scene.add(table.root, chairs); atmosphere.lamps = [lamp.light, samovar.ember, lamp.down]; fuse(table.detail, { eye: V(TABLE.x + .3, TABLE.y + .7, TABLE.z + 1.8) }); fuse(table.root, { live: [samovar.key, samovar.door, samovar.stream, lamp.group, table.detail], keep: ['скатерть', 'кружево', 'столешница и ножки'], eye: V(TABLE.x + .3, TABLE.y + .7, TABLE.z + 1.8) }); fuse(chairs); warm(); const small = []; let flew = false; table.root.traverse(o => { if (!o.isMesh || o.isInstancedMesh || o.userData.shade) return; o.geometry.computeBoundingSphere(); const r = o.geometry.boundingSphere.radius * o.getWorldScale(V()).x; if (r < .13) small.push([o, r]); });
+  await step(.04, 'собираем травы и цвет'); await preloadAssets();
+  await step(.10, 'накрываем на стол'); const table = await buildTable(breathe), samovar = new Samovar(), lamp = new Lamp(), chairs = buildChairs(); const [sx, sy, sz, sr] = table.samovarAt; samovar.group.position.set(sx, sy, sz); samovar.group.rotation.y = sr; table.root.add(samovar.group); lamp.group.position.set(...table.lampAt); table.root.add(lamp.group); scene.add(table.root, chairs); atmosphere.lamps = [lamp.light, samovar.ember, lamp.down]; fuse(table.detail, { eye: V(TABLE.x + .3, TABLE.y + .7, TABLE.z + 1.8) }); fuse(table.root, { live: [samovar.key, samovar.door, samovar.stream, samovar.teapot, samovar.brewStream, lamp.group, table.detail], keep: ['скатерть', 'кружево', 'столешница и ножки'], eye: V(TABLE.x + .3, TABLE.y + .7, TABLE.z + 1.8) }); fuse(chairs); warm(); const small = []; let flew = false; table.root.traverse(o => { if (!o.isMesh || o.isInstancedMesh || o.userData.shade) return; o.geometry.computeBoundingSphere(); const r = o.geometry.boundingSphere.radius * o.getWorldScale(V()).x; if (r < .13) small.push([o, r]); });
   await step(.20, 'открываем ставни'); const house = buildHouse(); fuse(house, { live: house.children.filter(o => /створка/.test(o.name)), keep: ['тёс', 'тёс мезонина', 'кровля', 'резьба мезонина', 'пропильная резьба', 'наличники', 'балясины'] }); scene.add(house, buildCurtain(), buildFarewell()); warm();
   await step(.28, 'отпираем комнаты'); const rooms = await new Rooms().build(breathe); scene.add(rooms.root, rooms.annex); atmosphere.rooms = rooms; warm();
-  await step(.52, 'сажаем сад'); const layout = plan(), orchard = await buildOrchard(layout, breathe, renderer); scene.add(orchard); warm();
+  await step(.52, 'сажаем сад'); const layout = plan(), orchard = await buildOrchard(layout, breathe, renderer); scene.add(orchard); setTreeObstacles(orchard.userData.obstacles ?? []); warm();
   await step(.76, 'стелим траву'); const trees = [...layout.heroes, ...layout.near, ...layout.mid]; scene.add(buildGround(trees)); const grass = buildGrass(); scene.add(grass, buildFallen([...layout.heroes, ...layout.near], supportY), buildBench(M.grey));
   const stand = atmosphere.stand = rooms.stand = orchard.userData.stand, petals = buildPetals(), motes = buildMotes(); scene.add(petals, motes);
   sides(scene); atmosphere.useProbe(table.root); atmosphere.useProbe(chairs); atmosphere.useProbe(scene.getObjectByName('кисея')); for (const o of table.root.children) if (!['скатерть', 'кружево', 'столешница и ножки'].includes(o.name) && o !== lamp.group) atmosphere.hideInProbe.push(o); atmosphere.hideInProbe.push(grass, petals, motes, rooms.root);
@@ -64,14 +68,36 @@ async function open() {
   const registry = new ZoneRegistry(ZONES), rig = new CameraRig(camera, canvas, { reduced }), audio = new Soundscape(), cups = table.cups, touch = { petals: .5, petalsGoal: .5, motes: 1, motesGoal: 1 };
   const stage = { renderer, scene, camera, pipeline, wind, atmosphere, registry, rig, rooms, samovar, lamp, cups, audio, quality, book: table.book, ui: null, mix: { birds: 1, crickets: 0, thunder: 0 }, hint: { tap: 0, door: 0, lamp: 0 } }, director = new SceneDirector(stage); stage.windTouched = query.has('wind');
   stage.applyMoodSide = (id, sec) => { const m = MOODS[id]; stage.mix = m; if (!stage.windTouched) director.setWind(m.wind); touch.petalsGoal = m.petals; touch.motesGoal = m.motes; lamp.set(m.lamp); rooms.moodLamps(m.lamp, !sec); for (const k of ['mist', 'dew']) director.transform(k, m[k], { seconds: sec }); if (!sec) { touch.petals = m.petals; touch.motes = m.motes; lamp.level = m.lamp; wind.level = wind.target; } };
-  stage.touchTap = () => { if (samovar.tapOpen) return director.samovar.tap(false); if (cups.pour.level > .9) { cups.pour.drink = true; audio.china(); director.emit('samovar', { act: 'drink' }); return; } audio.metal(.05); director.samovar.tap(true); };
+  stage.touchTeapot = () => {
+    if (samovar.isBrewing) return director.samovar.brew(false);
+    if (cups.pour.level > .92) { ui.hint('Чашка полна — сначала отпейте чаю'); stage.hintUntil = performance.now() + 2400; return; }
+    if (samovar.tapOpen) director.samovar.tap(false);
+    director.samovar.brew(true);
+  };
+  stage.touchTap = () => {
+    if (samovar.tapOpen) return director.samovar.tap(false);
+    if (cups.pour.level > .9) { cups.pour.drink = true; audio.china(); director.emit('samovar', { act: 'drink' }); return; }
+    if (samovar.water <= .02) {
+      director.samovar.refill();
+      ui.hint('Вода долита — можно снова греть самовар'); stage.hintUntil = performance.now() + 2800;
+      return;
+    }
+    if (samovar.isBrewing) director.samovar.brew(false);
+    audio.metal(.05);
+    director.samovar.tap(true);
+    if (samovar.temp < 82) { ui.hint('Вода ещё не закипела — поддуйте угли'); stage.hintUntil = performance.now() + 2800; }
+    else if (cups.pour.teaAmt < .04) { ui.hint('Чистый кипяток — налейте заварки из чайника сверху'); stage.hintUntil = performance.now() + 3000; }
+  };
   director.channel('bloom', { value: 1, apply: v => { if (G.uBloomAmt.value !== v) atmosphere.bloomed(); G.uBloomAmt.value = v; } }).channel('petals', { value: 1, max: 3, apply: v => touch.petalsK = v }).channel('fade', { apply: v => { atmosphere.trim.fade = v; atmosphere.apply(); } }).channel('mist', { apply: v => { atmosphere.trim.mist = v; if (atmosphere.state) atmosphere.hush(); } }).channel('dew', { apply: v => G.uDew.value = v }).channel('warmth', { apply: v => { atmosphere.trim.warmth = v; atmosphere.apply(); } }).channel('silence', { apply: v => { audio.volume = .8 * (1 - v); if (audio.on) audio.enabled = true; } });
 
   // ── Предметы ──
   const w = (x, y, z) => { const p = V(x, y, z).applyAxisAngle(V(0, 1, 0), sr).add(V(sx + TABLE.x, sy + TABLE.y, sz + TABLE.z)); return [p.x, p.y, p.z]; }, L = table.lampAt, tp = (x, y, z) => [x + TABLE.x, y + TABLE.y, z + TABLE.z];
-  registry.item({ id: 'tap', at: w(0, TAP.y + .02, .165), size: [.048], reach: 3.6, label: () => samovar.tapOpen ? 'Закрыть краник' : cups.pour.level > .9 ? 'Чашка полна — выпить чай' : 'Открыть краник', act: stage.touchTap, hover: v => stage.hint.tap = v ? 1 : 0 })
-    .item({ id: 'cup', at: w(0, .035, TAP.z), size: [.045], reach: 3.2, label: () => cups.pour.level > .3 ? 'Выпить чай' : 'Налить чаю', act: () => cups.pour.level > .3 && !samovar.tapOpen ? (cups.pour.drink = true, audio.china()) : stage.touchTap() })
-    .item({ id: 'fire', at: w(0, .075, .01), size: [.19, .13, .17], ry: sr, reach: 4, label: () => samovar.fire > .12 ? 'Поддуть угли' : 'Растопить самовар', act: () => director.samovar.stoke(), hover: v => stage.hint.door = v ? 1 : 0 })
+  const hotWaterWord = () => samovar.temp >= 82 ? 'кипятка' : 'тёплой воды';
+  const cupCanDrink = () => cups.pour.level > .9 || (cups.pour.waterAmt > .14 && cups.pour.level > .28);
+  registry.item({ id: 'teapot', at: w(0, .505, 0), size: [.095], reach: 3.8, label: () => samovar.isBrewing ? 'Поставить заварник на место' : cups.pour.teaAmt < .04 ? 'Налить заварки в чашку' : 'Добавить заварки', act: stage.touchTeapot })
+    .item({ id: 'tap', at: w(0, TAP.y + .02, .165), size: [.048], reach: 3.6, label: () => samovar.tapOpen ? 'Закрыть краник' : cups.pour.level > .9 ? 'Чашка полна — выпить чай' : samovar.water <= .02 ? 'Долить воды в самовар' : cups.pour.teaAmt < .04 ? `Налить ${hotWaterWord()}` : `Долить ${hotWaterWord()}`, act: stage.touchTap, hover: v => stage.hint.tap = v ? 1 : 0 })
+    .item({ id: 'cup', at: w(0, .035, TAP.z), size: [.048], reach: 3.2, label: () => samovar.tapOpen ? 'Закрыть краник' : samovar.isBrewing ? 'Поставить заварник на место' : cupCanDrink() ? 'Выпить чай' : cups.pour.teaAmt < .06 ? 'Налить заварки' : samovar.water <= .02 ? 'Долить воды в самовар' : `Долить ${hotWaterWord()}`, act: () => { if (samovar.tapOpen) director.samovar.tap(false); else if (samovar.isBrewing) director.samovar.brew(false); else if (cupCanDrink()) { cups.pour.drink = true; audio.china(); } else if (cups.pour.teaAmt < .06) stage.touchTeapot(); else stage.touchTap(); } })
+    .item({ id: 'fire', at: w(0, .075, .01), size: [.19, .13, .17], ry: sr, reach: 4, label: () => samovar.draftOpen ? 'Прикрыть поддувало' : samovar.fire > .12 ? 'Поддуть угли' : 'Растопить самовар', act: () => director.samovar.toggleDraft(), hover: v => stage.hint.door = v ? 1 : 0 })
     .item({ id: 'body', at: w(0, .30, 0), size: [.15], reach: 3.4, label: () => samovar.temp < 45 ? 'Вода ещё холодная. Растопить' : `Вода ${Math.round(samovar.temp)} °C`, act: () => samovar.fire < .12 ? director.samovar.stoke() : audio.metal(.05) })
     .item({ id: 'lamp', at: tp(L[0], .25, L[2]), size: [.24, .46, .24], reach: 7, label: () => lamp.target > .5 ? 'Прикрутить фитиль' : 'Зажечь лампу', act: () => director.lamp(), hover: v => stage.hint.lamp = v ? 1 : 0 })
     .item({ id: 'book', at: tp(-.60, .02, .245), size: [.27, .06, .20], ry: .16, reach: 2.6, label: () => 'Перевернуть страницу', act: () => { table.book.flick = 1; audio.page(); director.emit('item', { id: 'book' }); } });
@@ -88,8 +114,8 @@ async function open() {
 
   // ── Начальное состояние ──
   const zone = pick('zone', k => registry.get(k), DEFAULT_ZONE);
-  await step(.88, 'ждём ветра'); samovar.settle(query.has('temp') ? clamp(+query.get('temp'), 22, 100) : 62, .2); if (query.has('cup')) { cups.pour.level = clamp(+query.get('cup')); } rig.set(registry.get(zone)); director.current.zone = zone; director.current.mood = mood; stage.applyMoodSide(mood, 0); atmosphere.go(mood, 0); if (query.has('wind')) { director.setWind(+query.get('wind')); wind.level = wind.target; } if (query.has('lamp')) { lamp.set(+query.get('lamp')); lamp.level = lamp.target; } wind.phase = 11.3; ui.setWind(wind.target); director.emit('zone:start', { zone }); director.emit('mood:start', { mood }); lamp.light.shadow.needsUpdate = true;
-  canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); renderer.setAnimationLoop(null); veil.style.display = ''; veil.classList.remove('gone'); note.textContent = 'Видеокарта взяла паузу. Сад откроется снова.'; }); canvas.addEventListener('webglcontextrestored', () => location.reload());
+  await step(.88, 'ждём ветра'); samovar.settle(query.has('temp') ? clamp(+query.get('temp'), 22, 100) : 62, .2); if (query.has('cup')) { const lv = clamp(+query.get('cup')); cups.pour.teaAmt = lv * .32; cups.pour.waterAmt = lv * .68; cups.pour.temp = samovar.temp; } rig.set(registry.get(zone)); director.current.zone = zone; director.current.mood = mood; stage.applyMoodSide(mood, 0); atmosphere.go(mood, 0); if (query.has('wind')) { director.setWind(+query.get('wind')); wind.level = wind.target; } if (query.has('lamp')) { lamp.set(+query.get('lamp')); lamp.level = lamp.target; } wind.phase = 11.3; ui.setWind(wind.target); director.emit('zone:start', { zone }); director.emit('mood:start', { mood }); lamp.light.shadow.needsUpdate = true;
+  canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); renderer.setAnimationLoop(null); veil.show('Видеокарта взяла паузу. Сад откроется снова.'); }); canvas.addEventListener('webglcontextrestored', () => location.reload());
   // Холст и буферы получают размер здесь и больше нигде. Новое окно подхватывается в начале ближайшего кадра и тут же рисуется: пустого холста зритель не увидит.
   let resized = false; const fit = () => { resized = false; const [W, H] = quality.size(); if (canvas.width !== W || canvas.height !== H) renderer.setSize(W, H, false); pipeline.setSize(W, H, W, H); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); }; fit(); addEventListener('resize', () => resized = true); if (query.get('q') === 'low') grass.setDensity(.65);
 
@@ -98,13 +124,41 @@ async function open() {
   const looksOut = () => rooms.area === 'dining' && camera.position.z < 4.2 && camera.matrixWorld.elements[10] > .35;
   // пылинки живут там, где зритель: в саду, в комнате или в луче кабинета
   const dustIn = area => { if (area === stage.dustArea) return; stage.dustArea = area; const r = area && room(area), put = motes.userData.at; if (!r) put([-5.4, -.3, -6.6], [10.5, 3.6, 8.6]); else if (area === 'study') put([-7.3, .05, 7.9], [3.3, 2.5, 3.1], 1); else put([r.x0, .05, r.z0], [r.x1 - r.x0, r.h - .3, r.z1 - r.z0], 0); };
-  let last = performance.now(), frames = 0; const samPos = w(0, .25, 0), focusV = V();
+  let last = performance.now(), frames = 0; const samPos = w(0, .25, 0), focusV = V(), potProxy = registry.items.get('teapot').proxy, _potW = V();
   const tick = (now, dtForce) => {
     const raw = (now - last) / 1000, dt = dtForce ?? clamp(raw, 0, .1); last = now; motes.userData.u.uPx.value = pipeline.size.y; G.uTime.value += dt; wind.update(dt); director.update(dt); atmosphere.update(dt); rig.update(dt); rooms.place(camera); rooms.update(dt, G.uTime.value, atmosphere); rooms.see(camera); if (rooms.outdoors) grass.see(camera.position); atmosphere.setArea(rooms.area && looksOut() ? 'veranda' : rooms.area); atmosphere.adaptTo(camera, rooms.inside, frames ? dt : 0); samovar.update(dt, camera); lamp.update(dt, G.uTime.value);
-    // диегетический отклик на наведение: вороток чуть трогается, заслонка приоткрывается, пламя подрастает
-    const h = stage.hint; h.t = damp(h.t ?? 0, h.tap, 7, dt); h.d = damp(h.d ?? 0, h.door, 7, dt); samovar.key.rotation.y -= h.t * .13; samovar.door.rotation.y += h.d * .16;
-    // чашка под краником: кипяток осветляет заварку
-    const c = cups.pour, pour = samovar.uPour.value; if (pour > .05) { c.level = Math.min(1, c.level + dt * .068 * pour); samovar.water = Math.max(0, samovar.water - dt * .003); c.temp = damp(c.temp, samovar.temp, .5, dt); if (c.level > .93 && samovar.tapOpen) { samovar.setTap(false); director.emit('samovar', { act: 'cup-full' }); } } else c.temp = damp(c.temp, 24, .008, dt); if (c.drink) { c.level = Math.max(.1, c.level - dt * .42); if (c.level <= .101) c.drink = false; } c.uRip.value = damp(c.uRip.value, pour, 3, dt); c.steam.amount = smooth(46, 92, c.temp) * smooth(.12, .4, c.level) * .8; c.sync(); samovar.streamLen.value = TAP.out - .004 - c.tea.position.y;
+    // Область касания заварника всегда едет вместе с самим фарфоровым чайником
+    samovar.group.updateWorldMatrix(true, false); samovar.teapot.updateWorldMatrix(false, false);
+    _potW.set(0, .052, 0).applyMatrix4(samovar.teapot.matrixWorld); potProxy.position.copy(_potW); potProxy.updateMatrixWorld(true);
+    // диегетический отклик на наведение: вороток чуть трогается, заслонка отзывается в сторону переключения
+    const h = stage.hint; h.t = damp(h.t ?? 0, h.tap, 7, dt); h.d = damp(h.d ?? 0, h.door, 7, dt); samovar.key.rotation.y -= h.t * .13; samovar.door.rotation.y += h.d * (samovar.draftOpen ? -.14 : .16);
+    // чашка под краником: заварка из верхнего чайника и кипяток из самовара смешиваются честно (взаимоисключающие потоки)
+    const c = cups.pour, pour = samovar.uPour.value, brew = samovar.uBrew.value;
+    if (brew > .05) {
+      const add = Math.min(Math.max(0, .94 - c.level), dt * .165 * brew);
+      c.teaAmt += add;
+      c.temp = damp(c.temp, Math.min(samovar.temp, Math.max(48, samovar.temp * .94)), .65, dt);
+      c.setImpact(samovar.spoutTipNow.x - .014, samovar.spoutTipNow.z - .008 - TAP.z);
+      if (c.level > .92 || c.teaAmt > .36) samovar.pourTea(false);
+    }
+    if (pour > .05) {
+      const add = Math.min(Math.max(0, .96 - c.level), dt * .072 * pour);
+      c.waterAmt += add;
+      samovar.water = Math.max(0, samovar.water - dt * .003);
+      if (samovar.water <= .02 && samovar.tapOpen) samovar.setTap(false);
+      c.temp = damp(c.temp, samovar.temp, .55, dt);
+      c.setImpact(0, 0);
+      if (c.level > .93 && samovar.tapOpen) { samovar.setTap(false); director.emit('samovar', { act: 'cup-full' }); }
+    }
+    if (pour <= .05 && brew <= .05) c.temp = damp(c.temp, 24, .008, dt);
+    if (c.drink) { const lv = Math.max(0, c.level - dt * .46); c.level = lv; if (lv <= .002) { c.level = 0; c.drink = false; } }
+    c.uRip.value = damp(c.uRip.value, Math.max(pour, brew * .85), 3.6, dt);
+    c.steam.amount = smooth(48, 94, c.temp) * smooth(.06, .32, c.level) * 1.15;
+    c.sync();
+    // Обе струи входят на 2.5 мм ниже поверхности жидкости — ноль воздушного зазора при любом наполнении
+    const cupYLocal = (c.tea.visible ? c.tea.position.y : .0085) + .0010;
+    samovar.streamLen.value = Math.max(.02, (TAP.out + .005) - (cupYLocal - .0025));
+    samovar.brewLen.value = Math.max(.02, samovar.spoutTipNow.y - (cupYLocal - .0025));
     const b = table.book, g = wind.sway(-1.3, .1); b.flick = Math.max(0, (b.flick ?? 0) - dt * .55); b.lift = damp(b.lift, clamp(.05 + g * .85, 0, .9) + Math.sin(Math.min(1, b.flick ?? 0) * Math.PI) * 1.6, 3.2, dt); b.uLift.value = b.lift;
     touch.petals = damp(touch.petals, touch.petalsGoal, .35, dt); touch.motes = damp(touch.motes, touch.motesGoal, .5, dt); petals.userData.amount.value = clamp(touch.petals * .62 * (touch.petalsK ?? 1) * (.55 + .9 * wind.level)); motes.userData.u.uAmount.value = touch.motes; if (atmosphere.warm) { motes.userData.u.tShadow.value = G.tSunWide.value; motes.userData.u.uShadowM.value.copy(atmosphere.sun.shadow.matrix); if (stage.dustArea === 'dining' && ROOM.uLowOn.value) { motes.userData.u.tShadow.value = ROOM.tLow.value; motes.userData.u.uShadowM.value.copy(ROOM.uLowM.value); } } motes.visible = !!atmosphere.warm && touch.motes > .02;
     dustIn(looksOut() ? null : rooms.area); rooms.reflect(renderer, scene, dt);
@@ -116,6 +170,6 @@ async function open() {
     if (rooms.outdoors) stand.see(camera); pipeline.render(scene, camera, atmosphere.sun); frames++; void focusV;
   };
   await step(.94, 'ждём ветра'); releaseGeometry(scene); releaseTextures(renderer, scene, [G, ROOM]); renderer.compile(scene, camera); tick(performance.now(), .016); atmosphere.wantProbe = true; tick(performance.now(), .016); tick(performance.now(), .016); pipeline.warm(); await step(1);
-  const loop = t => { if (resized) { fit(); quality.at = -1e9; } if (quality.due(t)) tick(t); }; window.estateDirector = director; director.debug = { stage, tick, loop, G }; await quality.learn(); last = performance.now(); renderer.setAnimationLoop(loop); veil.classList.add('gone'); if (query.get('ui') === '0') veil.style.display = 'none'; window.__ready = true; dispatchEvent(new CustomEvent('estate:ready', { detail: director }));
+  const loop = t => { if (resized) { fit(); quality.at = -1e9; } if (quality.due(t)) tick(t); }; window.estateDirector = director; director.debug = { stage, tick, loop, G }; await quality.learn(); last = performance.now(); renderer.setAnimationLoop(loop); veil.hide(query.get('ui') === '0'); window.__ready = true; dispatchEvent(new CustomEvent('estate:ready', { detail: director }));
 }
-open().catch(e => { console.error(e); note.textContent = /WebGL/.test(e.message) ? 'Этому браузеру не хватает WebGL 2.' : 'Сад не открылся. Обновите страницу.'; });
+open().catch(e => { console.error(e); veil.show(/WebGL/.test(e.message) ? 'Этому браузеру не хватает WebGL 2.' : 'Сад не открылся. Обновите страницу.'); });

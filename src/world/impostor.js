@@ -1,12 +1,13 @@
-// Многоракурсные живописные импосторы для среднего и дальнего сада.
-// При открытии под завесой каждое дерево один раз снимается видеокартой с 6 сторон в два суперсэмплированных атласа
-// (цвет+альфа и объёмная нормаль+просвет/АО) с аппаратными мипами. Дальше ~220 деревьев сада занимают ~450 треугольников
-// вместо сотен тысяч: 0 ряби, честный 3D-параллакс из всех окон, живой ветер и полное освещение всех пяти настроений.
+// Многоракурсные живописные импосторы для среднего и дальнего сада (12 ракурсов каждые 30° в сетке 4×3).
+// При открытии под завесой каждое дерево один раз снимается видеокартой с 12 сторон в два атласа высокого разрешения
+// (448 px/ракурс, 1792×1344) с аппаратными мипами и объёмными нормалями. ~210 деревьев занимают ~420 треугольников,
+// выглядят живо и объёмно с любого окна и дорожки, качаются от ветра и принимают все 5 настроений света.
 import * as THREE from 'three';
 import { TAU } from '../core/util.js';
 import { G, WIND_GLSL, FOG_FN, SQUEEZE_GLSL } from '../render/shading.js';
 
-const VIEWS = 6;
+const COLS = 4, ROWS = 3, VIEWS = COLS * ROWS; // 12 ракурсов (шаг 30°), компактный атлас <= 2048px
+
 const BAKE_V = /* glsl */`
   varying vec2 vUv; varying vec3 vON; varying vec2 vAO;
   #ifdef IS_FOLIAGE
@@ -18,7 +19,7 @@ const BAKE_V = /* glsl */`
     #ifdef IS_FOLIAGE
       vAO = aAO;
     #else
-      vAO = vec2(.65, .5);
+      vAO = vec2(.68, .5);
     #endif
     gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
   }`;
@@ -30,7 +31,7 @@ const BAKE_ALB_F = /* glsl */`
     vec4 s = texture2D(tMap, vUv);
     #ifdef IS_FOLIAGE
       if (s.a < uCut) discard;
-      vec3 c = s.rgb * uTint * (.88 + .20 * vAO.y);
+      vec3 c = s.rgb * uTint * (.90 + .18 * vAO.y);
     #else
       vec3 c = s.rgb * uTint;
     #endif
@@ -45,7 +46,7 @@ const BAKE_NRM_F = /* glsl */`
     #ifdef IS_FOLIAGE
       if (texture2D(tMap, vUv).a < uCut) discard;
       // alpha >= 0.42 — крона (AO 0.42..1.0), alpha = 0.18 — древесина
-      float pack = mix(.42, 1., clamp(vAO.x, 0., 1.));
+      float pack = mix(.44, 1., clamp(vAO.x, 0., 1.));
     #else
       float pack = .18;
     #endif
@@ -53,7 +54,7 @@ const BAKE_NRM_F = /* glsl */`
     gl_FragColor = vec4(n, pack);
   }`;
 
-const bakeMat = (map, tint, { foliage = false, normalPass = false, cut = .34 } = {}) => new THREE.ShaderMaterial({
+const bakeMat = (map, tint, { foliage = false, normalPass = false, cut = .30 } = {}) => new THREE.ShaderMaterial({
   vertexShader: BAKE_V,
   fragmentShader: normalPass ? BAKE_NRM_F : BAKE_ALB_F,
   side: foliage ? THREE.DoubleSide : THREE.FrontSide,
@@ -62,14 +63,14 @@ const bakeMat = (map, tint, { foliage = false, normalPass = false, cut = .34 } =
   toneMapped: false,
 });
 
-/** Запечь один сорт дерева с 6 ракурсов в два суперсэмплированных атласа (без MSAA-scissor конфликтов). */
-export function bakeTreeImpostor(renderer, { woodGeo, woodMap, woodTint = 0xffffff, foliageGeo, foliageMap, foliageTint = 0xffffff, bgColor = 0xd8dcd0, tile = 384, glow = [.52, .74, 4], bloom = false, cut = .34, swayK = 1 } = {}) {
+/** Запечь один сорт дерева с 12 ракурсов (сетка 4×3) в два чётких атласа (без MSAA-scissor конфликтов). */
+export function bakeTreeImpostor(renderer, { woodGeo, woodMap, woodTint = 0xffffff, foliageGeo, foliageMap, foliageTint = 0xffffff, bgColor = 0xd8dcd0, tile = 448, glow = [.56, .82, 3.8], bloom = false, cut = .30, swayK = 1 } = {}) {
   woodGeo.computeBoundingBox(); foliageGeo.computeBoundingBox();
   const box = woodGeo.boundingBox.clone().union(foliageGeo.boundingBox);
   const y0 = Math.min(0, box.min.y), y1 = box.max.y + (box.max.y - y0) * .06, H = y1 - y0, yMid = (y0 + y1) * .5;
-  const R = Math.max(Math.abs(box.min.x), Math.abs(box.max.x), Math.abs(box.min.z), Math.abs(box.max.z)) * 1.10;
+  const R = Math.max(Math.abs(box.min.x), Math.abs(box.max.x), Math.abs(box.min.z), Math.abs(box.max.z)) * 1.12;
 
-  const w = tile * VIEWS, h = tile;
+  const w = tile * COLS, h = tile * ROWS;
   const albRT = new THREE.WebGLRenderTarget(w, h, { type: THREE.UnsignedByteType, format: THREE.RGBAFormat, samples: 0, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, depthBuffer: true });
   albRT.texture.colorSpace = THREE.NoColorSpace; albRT.texture.anisotropy = 4;
   const nrmRT = new THREE.WebGLRenderTarget(w, h, { type: THREE.UnsignedByteType, format: THREE.RGBAFormat, samples: 0, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, depthBuffer: true });
@@ -94,11 +95,11 @@ export function bakeTreeImpostor(renderer, { woodGeo, woodMap, woodTint = 0xffff
       renderer.setRenderTarget(rt);
       renderer.setClearColor(col, al); renderer.clear(true, true, false);
       for (let k = 0; k < VIEWS; k++) {
-        const a = k * TAU / VIEWS;
+        const a = k * TAU / VIEWS, cx = k % COLS, cy = (k / COLS) | 0;
         cam.position.set(Math.sin(a) * dist, yMid, Math.cos(a) * dist);
         cam.lookAt(0, yMid, 0); cam.updateMatrixWorld();
-        rt.viewport.set(k * tile, 0, tile, tile);
-        rt.scissor.set(k * tile, 0, tile, tile);
+        rt.viewport.set(cx * tile, cy * tile, tile, tile);
+        rt.scissor.set(cx * tile, cy * tile, tile, tile);
         rt.scissorTest = true;
         // Повторный setRenderTarget обязателен в Three.js r170, чтобы обновились gl.viewport и gl.scissor!
         renderer.setRenderTarget(rt);
@@ -136,7 +137,10 @@ export function bakeTreeImpostor(renderer, { woodGeo, woodMap, woodTint = 0xffff
       #endif
       vec3 right = vec3(toE.y, 0., -toE.x);
       float ang = atan(toE.x, toE.y) - ry;
-      vView = floor(mod(ang / ${TAU.toFixed(7)} * ${VIEWS.toFixed(1)} + .5, ${VIEWS.toFixed(1)}));
+      float viewId = floor(mod(ang / ${TAU.toFixed(7)} * ${VIEWS.toFixed(1)} + .5, ${VIEWS.toFixed(1)}));
+      vView = viewId;
+      float col = mod(viewId, ${COLS.toFixed(1)});
+      float row = floor(viewId / ${COLS.toFixed(1)});
       float h = clamp((position.y - uY0) / max(uH, .1), 0., 1.);
       vH = h;
       vec3 wp = base + right * (position.x * sx) + vec3(0., position.y * sy, 0.);
@@ -147,7 +151,7 @@ export function bakeTreeImpostor(renderer, { woodGeo, woodMap, woodTint = 0xffff
         wp.y -= s * s * .035 * bend * sy;
       #endif
       vWPos = wp;
-      vUv = vec2((vView + clamp(uv.x, .003, .997)) / ${VIEWS.toFixed(1)}, clamp(uv.y, .003, .997));
+      vUv = vec2((col + clamp(uv.x, .003, .997)) / ${COLS.toFixed(1)}, (row + clamp(uv.y, .003, .997)) / ${ROWS.toFixed(1)});
       gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.);
     }`;
 
@@ -161,13 +165,13 @@ export function bakeTreeImpostor(renderer, { woodGeo, woodMap, woodTint = 0xffff
     varying vec2 vUv; varying float vView, vRot, vTone, vH; varying vec3 vWPos;
     void main(){
       vec4 alb = texture2D(tAlbedo, vUv);
-      float cut = .34;
+      float cut = .30;
       float w = fwidth(alb.a);
       float alpha = smoothstep(cut - .5 * w, cut + 1.5 * w, alb.a);
       if (alpha < .01) discard;
       vec4 nd = texture2D(tNormal, vUv);
       float isLeaf = step(.28, nd.a);
-      float ao = isLeaf > .5 ? mix(.45, 1., clamp((nd.a - .42) / .58, 0., 1.)) : .68;
+      float ao = isLeaf > .5 ? mix(.46, 1., clamp((nd.a - .44) / .56, 0., 1.)) : .70;
       vec3 n = normalize(nd.rgb * 2. - 1.);
       float ca = cos(vRot), sa = sin(vRot);
       vec3 wn = normalize(vec3(n.x * ca + n.z * sa, n.y, -n.x * sa + n.z * ca));
@@ -199,7 +203,7 @@ export function bakeTreeImpostor(renderer, { woodGeo, woodMap, woodTint = 0xffff
   const shadowFrag = /* glsl */`
     uniform sampler2D tAlbedo;
     varying vec2 vUv;
-    void main(){ if (texture2D(tAlbedo, vUv).a < .44) discard; gl_FragColor = vec4(1.); }`;
+    void main(){ if (texture2D(tAlbedo, vUv).a < .42) discard; gl_FragColor = vec4(1.); }`;
 
   const mat = new THREE.ShaderMaterial({
     vertexShader: commonV,

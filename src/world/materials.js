@@ -14,7 +14,8 @@ export function painted(tone, { wear = .3, rough = .62, bare = [1, 1, 1], traffi
     fColor: /* glsl */`
       { float keep = texture2D(map, vMapUv).a, big = pn(vWPos.xz*1.7 + vWPos.y*2.3)*.6 + pn(vWPos.xy*5.1 + vWPos.z*4.)*.4; float th = uWear + (big - .5)*.34;
         ${traffic ? /* glsl */`vec2 q = vWPos.xz; float walk = (1. - smoothstep(.1, 1.5, length((q - vec2(.95, 1.9))*vec2(.8,1.)))) + (1. - smoothstep(.2, 1.3,length((q - vec2(3.5,-1.5))*vec2(.62,1.)))) + (1. - smoothstep(.1, .75,abs(q.y - 1.25 + .25*sin(q.x*1.3))))*.75 + (1. - smoothstep(.05, .45,abs(q.y + 1.18)))*.45; th += min(walk, 1.)*.30; th += (1. - smoothstep(-2.1, -1.75, q.y))*.22;` : ''}
-        gPaint = smoothstep(th - .035, th + .035, keep); float edge = smoothstep(th - .11, th - .01, keep)*(1. - gPaint);
+        float fw = max(.055, fwidth(keep)*1.6);
+        gPaint = smoothstep(th - fw, th + fw, keep); float edge = smoothstep(th - .11 - fw, th - .01, keep)*(1. - gPaint);
         vec3 grain = texture2D(map, vMapUv).rgb, paint = uTone*(.86 + .22*keep + .10*big)*mix(vec3(1.), grain*2.1, .16);
         diffuseColor.rgb = mix(grain*uBare*(1. - .35*edge), paint, gPaint); diffuseColor.a = 1.; }`,
     fRough: 'roughnessFactor = mix(min(1., roughnessFactor*1.08), uRough + .12*(1. - gPaint), gPaint);',
@@ -31,7 +32,7 @@ export function ivory(tone, { rough = .54, dew = null } = {}) {
     fPars: `uniform vec3 uTone; uniform float uRough; float gPat;
       float ph(vec2 p){ return fract(sin(dot(p, vec2(41.3,289.1)))*43758.5); } float pn(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f); return mix(mix(ph(i),ph(i+vec2(1,0)),f.x),mix(ph(i+vec2(0,1)),ph(i+vec2(1,1)),f.x),f.y); }`,
     fColor: /* glsl */`
-      { vec4 g = texture2D(map, vMapUv); float brush = dot(g.rgb, vec3(.3, .5, .2)) - .30, big = pn(vWPos.xz*1.3 + vWPos.y*.9)*.6 + pn(vWPos.xy*3.1 + vWPos.z*2.7)*.4, fine = pn(vWPos.xy*17. + vWPos.z*13.);
+      { vec4 g = texture2D(map, vMapUv); float brush = dot(g.rgb, vec3(.3, .5, .2)) - .30, big = pn(vWPos.xz*1.3 + vWPos.y*.9)*.6 + pn(vWPos.xy*3.1 + vWPos.z*2.7)*.4, fine = mix(.5, pn(vWPos.xy*15. + vWPos.z*12.), 1. - smoothstep(3., 9., length(vWPos - cameraPosition)));
         float foot = (1. - smoothstep(.0, .20, vWPos.y))*step(-.05, vWPos.y) + (1. - smoothstep(.0, .11, abs(vWPos.y - .965)))*.45; gPat = clamp(foot*(.35 + .75*fine) + smoothstep(.62, .95, big)*.30, 0., 1.);
         vec3 paint = uTone*(.955 + .085*big)*(1. + clamp(brush, -.18, .12)*.26); diffuseColor.rgb = mix(paint, paint*vec3(.80, .715, .585), gPat*.55); diffuseColor.a = 1.; }`,
     fRough: 'roughnessFactor = uRough + .16*gPat;',

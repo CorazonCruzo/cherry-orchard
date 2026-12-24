@@ -104,14 +104,14 @@ export function buildStudy(kit) {
   for (const [x, z, ry, s] of [[-6.42, R.z1 - .028, PI, 861], [-6.36, R.z0 + .028, 0, 871]]) { bookcase(kit, x, z, ry, { w: 1.66, h: 2.52, d: .34, shelves: 5, base: .62, tone: C('#6b4428') }, fill(s)); occupy(x, z + (ry ? -.2 : .2), 1.72, .40, { y1: 2.55 }); }
   // ── Портрет в благородной золочёной раме; рядом светлый след проданной картины и гвоздь ──
   picture(kit, [-4.12, 2.12, R.z1 - .016], PI, .60, .755, null, { art: 'portrait', k: 1.12, gilt: C('#9d7b40'), lean: .05 }); kit.add('iron', put(new THREE.CylinderGeometry(.004, .004, .05, 6), [-3.10, 2.475, R.z1 - .02], [PI / 2 - .3, 0, 0]));
-  // ── Светлые льняные шторы на латунном карнизе + живая дышащая кисея у приоткрытого окна ──
-  kit.at([R.x0 + .055, 0, o.c], PI / 2, () => {
+  // ── Светлые льняные шторы на латунном карнизе (спереди) + живая дышащая кисея строго за гардинами (0 мм пересечений) ──
+  kit.at([R.x0 + .052, 0, o.c], PI / 2, () => {
     const top = 2.74, y0 = .08, W = .92, tone = C('#cab59a'), gap = v => gapAt(lerp(y0, top, v));
-    rod(kit, -W - .08, W + .08, top + .01, .115, BRASS, .011);
+    rod(kit, -W - .08, W + .08, top + .01, .154, BRASS, .011);
     // боковые льняные шторы: широко распахнуты, чтобы сад и свет свободно входили в кабинет
-    for (const s of [-1, 1]) kit.add('drape', drape(v => { const [a, b] = gap(v), loose = .04 * Math.pow(1 - v, 2.4); return s > 0 ? [o.c - a - loose, W] : [-W, o.c - b + loose]; }, y0, top, { folds: 6, depth: .028, seed: s + 3, nu: 44, nv: 20, uvk: [1.5, 1] }).translate(0, 0, .055), tone);
-    // лёгкая белая кисея чуть ближе к оконному проёму — нежно надувается внутрь комнаты от ветерка
-    for (const s of [-1, 1]) kit.add('sheer', drape(v => { const t = 1 - v, k = .28 + .15 * Math.pow(Math.abs(t - .58) * 1.6, 1.5); return s < 0 ? [-.68, -.68 + k] : [.68 - k, .68]; }, .52, top - .04, { folds: 6, depth: .018, seed: s * 3 + 7, nu: 40, nv: 20, uvk: [.85, 1] }).translate(0, 0, .020));
+    for (const s of [-1, 1]) kit.add('drape', drape(v => { const [a, b] = gap(v), loose = .04 * Math.pow(1 - v, 2.4); return s > 0 ? [o.c - a - loose, W] : [-W, o.c - b + loose]; }, y0, top, { folds: 6, depth: .022, seed: s + 3, nu: 44, nv: 20, uvk: [1.5, 1] }).translate(0, 0, .116), tone);
+    // лёгкая белая кисея ближе к проёму (z=14 мм против z=116 мм гардин) — воздушно надувается в световой проём без пересечений
+    for (const s of [-1, 1]) kit.add('sheer', drape(v => { const t = 1 - v, k = .26 + .12 * Math.pow(Math.abs(t - .58) * 1.6, 1.5); return s < 0 ? [-.46, -.46 + k] : [.46 - k, .46]; }, .52, top - .04, { folds: 6, depth: .012, seed: s * 3 + 7, nu: 40, nv: 20, uvk: [.85, 1] }).translate(0, 0, .014));
   });
   // Стаканчик с цветущей веточкой вишни на залитом солнцем подоконнике кабинета
   kit.at([R.x0 - .02, o.y0 + .022, o.c + .30], .4, () => {

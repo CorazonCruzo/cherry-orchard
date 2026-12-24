@@ -55,18 +55,92 @@ function cloth() {
 const CUP = [[0, .0045], [.0185, .0042], [.0205, 0], [.0228, .0004], [.0226, .005], [.0285, .012], [.0372, .026], [.0418, .042], [.0440, .0575], [.0432, .0590], [.0420, .0578], [.0398, .042], [.0352, .0272], [.0262, .0145], [.012, .0088], [0, .0082]];
 const cupR = y => { const p = [[.0082, 0], [.0088, .012], [.0145, .0262], [.0272, .0352], [.042, .0398], [.0578, .0420]]; for (let i = 1; i < p.length; i++) if (y <= p[i][0]) return lerp(p[i - 1][1], p[i][1], (y - p[i - 1][0]) / (p[i][0] - p[i - 1][0])); return .042; };
 const SAUCER = [[0, .0062], [.0215, .0060], [.0238, .0082], [.0262, .0066], [.045, .0098], [.0635, .0165], [.0700, .0212], [.0705, .0222], [.0692, .0224], [.0620, .0192]].concat([[.0440, .0072], [.0290, .0035], [.0275, 0], [.0255, 0], [.0245, .0030], [0, .0036]]);
-let cupG, cupH, sauG; const cupParts = () => { cupG ??= lathe(CUP, 34); cupH ??= tube([[0, .046, .0405], [0, .053, .054], [0, .049, .066], [0, .036, .0675], [0, .024, .058], [0, .0195, .0445], [0, .021, .0325]], t => .0026 + .0011 * Math.abs(t - .5), 6, { steps: 14, flat: 1.35 }); sauG ??= lathe(SAUCER, 36); return [cupG, cupH, sauG]; };
-/** Чашка с чаем: янтарный у края, густой в глубине. */
+let cupG, cupH, sauG, teaG;
+const cupParts = () => {
+  cupG ??= lathe(CUP, 34);
+  cupH ??= tube([[0, .046, .0405], [0, .053, .054], [0, .049, .066], [0, .036, .0675], [0, .024, .058], [0, .0195, .0445], [0, .021, .0325]], t => .0026 + .0011 * Math.abs(t - .5), 6, { steps: 14, flat: 1.35 });
+  sauG ??= lathe(SAUCER, 36);
+  // Изогнутый капиллярный мениск чая: порядок точек снаружи к центру (1→0), чтобы нормали смотрели строго ВВЕРХ (+Y)!
+  teaG ??= lathe([[1.0, .00165], [.965, .00115], [.90, .00055], [.78, .00020], [.55, .00005], [.25, 0], [0, 0]], 44);
+  return [cupG, cupH, sauG, teaG];
+};
+/** Чашка с живым оптическим чаем: капиллярный мениск, просвет сквозь глубину, различение заварки и кипятка. */
 export class Cup {
   constructor({ fill = .7, steam = false, strong = .5, saucer = true, handle = 0 } = {}) {
-    const [a, h, s] = cupParts(); this.group = new THREE.Group(); const lift = saucer ? .0062 : 0; const c = new THREE.Group(); c.position.y = lift; c.rotation.y = handle; c.add(mesh(a, M.china('cup')), mesh(h, M.white)); if (saucer) this.group.add(mesh(s, M.china('saucer'))); this.group.add(c); this.lift = lift;
-    this.uTea = { value: new THREE.Color() }; this.uTeaRim = { value: new THREE.Color() };
-    const m = phys({ color: 0xffffff, roughness: .05, clearcoat: .2, clearcoatRoughness: .02, envMapIntensity: .42 }, { shade: false, glow: { back: .5, fwd: .6, pow: 3 }, uniforms: { uTea: this.uTea, uTeaRim: this.uTeaRim, uRip: this.uRip = { value: 0 } }, vPars: 'varying vec2 vR;', vMain: 'vR = position.xz;', fPars: 'uniform vec3 uTea, uTeaRim; uniform float uRip; varying vec2 vR;', fColor: 'diffuseColor.rgb = mix(uTea, uTeaRim, smoothstep(.55, 1., length(vR)));', fNormal: '{ float q = length(vR - vec2(0.,.12)), w = cos(q*46. - uTime*17.)*uRip*.16*exp(-q*1.6) + sin(vR.x*7. + uTime*1.7)*uWind.z*.012; normal = normalize(normal + (viewMatrix*vec4(normalize(vR + 1e-4)*w, 0., 0.).xzyw).xyz); }' });
-    this.tea = mesh(put(new THREE.CircleGeometry(1, 40), [0, 0, 0], [-Math.PI / 2, 0, 0]), m, { cast: false, name: 'чай' }); c.add(this.tea); this.steam = steam ? new Steam({ w: .075, h: .19, seed: 4 }) : null; if (this.steam) { this.steam.position.y = lift + .05; this.group.add(this.steam); }
-    this.strong = strong; this.level = fill; this.temp = steam ? 70 : 30; this.sync();
+    const [a, h, s, tGeo] = cupParts(); this.group = new THREE.Group(); const lift = saucer ? .0062 : 0; const c = new THREE.Group(); c.position.y = lift; c.rotation.y = handle; c.add(mesh(a, M.china('cup')), mesh(h, M.white)); if (saucer) this.group.add(mesh(s, M.china('saucer'))); this.group.add(c); this.lift = lift; this.handle = handle; this.radius = .038;
+    this.uTea = { value: new THREE.Color() }; this.uTeaRim = { value: new THREE.Color() }; this.uConc = { value: strong }; this.uRip = { value: 0 }; this.uImp = { value: new THREE.Vector2(0, .10) };
+    const m = phys({ color: 0xffffff, roughness: .04, clearcoat: .38, clearcoatRoughness: .03, envMapIntensity: .68, transparent: true, side: THREE.FrontSide }, {
+      shade: false, glow: { back: .52, fwd: .78, pow: 3.2 },
+      uniforms: { uTea: this.uTea, uTeaRim: this.uTeaRim, uConc: this.uConc, uRip: this.uRip, uImp: this.uImp },
+      vPars: 'varying vec2 vR; varying float vMen;',
+      vMain: 'vR = position.xz; vMen = smoothstep(.78, 1., length(position.xz));',
+      fPars: 'uniform vec3 uTea, uTeaRim; uniform float uConc, uRip; uniform vec2 uImp; varying vec2 vR; varying float vMen;',
+      fColor: /* glsl */`{
+        float rr = clamp(length(vR), 0., 1.);
+        // Закон Бугера–Ламберта: в центре чашка глубже и гуще, к фарфоровой стенке свет проходит сквозь тонкий янтарный слой
+        float depth = sqrt(max(.04, 1. - rr * rr * .92));
+        vec3 deepCol = mix(uTeaRim, uTea, smoothstep(.20, .92, depth));
+        // Лёгкая тёплая каёмка мениска и микро-пенка при наливании
+        float foam = smoothstep(.85, .98, rr) * uRip * (.45 + .55 * sin(atan(vR.y, vR.x) * 19. + uTime * 3.5)) * smoothstep(.05, .35, uConc);
+        vec3 col = mix(deepCol, mix(vec3(.88, .70, .42), uTeaRim * 1.22, .45), foam * .45 + vMen * .14 * smoothstep(.05, .3, uConc));
+        // Чистый кипяток почти прозрачен с едва тёплым отблеском фарфора; заваренный чай — насыщенный прозрачный рубин-янтарь
+        float op = mix(mix(.20, .46, vMen), mix(.96, .80, smoothstep(.65, .98, rr)), smoothstep(0., .38, uConc));
+        diffuseColor = vec4(col, clamp(op + foam * .22, .18, .98));
+      }`,
+      fNormal: /* glsl */`{
+        vec2 dp = vR - uImp; float q = length(dp);
+        float rip = cos(q * 54. - uTime * 19.) * uRip * .14 * exp(-q * 2.2) + sin(vR.x * 8. + uTime * 1.4) * uWind.z * .008;
+        vec2 dir = q > 1e-4 ? dp / q : vec2(0., 1.);
+        normal = normalize(normal + (viewMatrix * vec4(dir.x * rip, 0., dir.y * rip, 0.)).xyz);
+      }`,
+    });
+    this.tea = mesh(tGeo, m, { cast: false, name: 'чай' }); c.add(this.tea);
+    this.steam = steam ? new Steam({ w: .095, h: .21, seed: 4, soft: true }) : null; if (this.steam) { this.steam.position.y = lift + .048; this.group.add(this.steam); }
+    this.strong = strong;
+    // Заварка и кипяток раздельно: fill распределяется в соответствии с исходной крепостью
+    this.teaAmt = clamp(fill) * clamp(strong * .48, 0, .55);
+    this.waterAmt = clamp(fill) - this.teaAmt;
+    this.temp = steam ? 70 : 30;
+    this.sync();
   }
-  /** level 0…1, strong — крепость: заварка на донышке темна, кипяток её осветляет. */
-  sync() { const y = lerp(.0105, .0530, clamp(this.level)); this.tea.position.y = y; const R = cupR(y) - .0002; this.tea.scale.set(R, 1, R); const k = clamp(this.strong * lerp(1.25, .62, this.level)); this.uTea.value.setRGB(lerp(.42, .10, k), lerp(.14, .017, k), lerp(.020, .003, k)); this.uTeaRim.value.setRGB(lerp(.80, .42, k), lerp(.38, .11, k), lerp(.085, .012, k)); }
+  get level() { return clamp(this.teaAmt + this.waterAmt); }
+  set level(v) {
+    const lv = clamp(v), cur = this.teaAmt + this.waterAmt;
+    if (lv <= .001) { this.teaAmt = 0; this.waterAmt = 0; return; }
+    if (cur > .001) { const k = lv / cur; this.teaAmt *= k; this.waterAmt *= k; }
+    else { this.teaAmt = lv * clamp(this.strong * .48, 0, .55); this.waterAmt = lv - this.teaAmt; }
+  }
+  /** Задать точку падения струи в координатах чашки (до поворота ручки): круги идут точно из места удара. */
+  setImpact(dx, dz) {
+    const ch = Math.cos(this.handle), sh = Math.sin(this.handle), R = Math.max(this.radius, .015);
+    const lx = dx * ch - dz * sh, lz = dx * sh + dz * ch;
+    this.uImp.value.set(clamp(lx / R, -.88, .88), clamp(lz / R, -.88, .88));
+  }
+  /** Пересчитать высоту мениска, посадку в стенку фарфора, источник пара и оптический цвет настоя. */
+  sync() {
+    const lv = this.level;
+    this.tea.visible = lv > .012;
+    const y = lerp(.0105, .0525, lv);
+    if (this.steam) this.steam.position.y = this.lift + y + .004;
+    if (!this.tea.visible) return;
+    this.tea.position.y = y;
+    // Радиус считается строго на высоте верхнего края мениска (y + 1.65 мм) с плотной посадкой +0.3 мм внутрь стенки фарфора
+    const R = cupR(y + .00165) + .0003; this.radius = R; this.tea.scale.set(R, 1, R);
+    // Доля заварки: 0 = чистый кипяток, ~0.25..0.42 = благородный янтарный чай, 0.75..1.0 = густая заварка на донышке
+    const ratio = clamp(this.teaAmt / Math.max(lv, .001));
+    const eff = clamp(ratio * lerp(1.35, .92, lv));
+    this.uConc.value = eff;
+    if (eff < .02) {
+      // Кристальный кипяток в белой фарфоровой чашке
+      this.uTea.value.setRGB(.84, .82, .77);
+      this.uTeaRim.value.setRGB(.94, .92, .88);
+    } else {
+      // От медового лёгкого чая через богатый рубиново-янтарный к тёмной густой заварке
+      const s = smooth(.02, .95, eff);
+      this.uTea.value.setRGB(lerp(.46, .075, s), lerp(.155, .012, s), lerp(.018, .0015, s));
+      this.uTeaRim.value.setRGB(lerp(.84, .36, s), lerp(.42, .085, s), lerp(.085, .009, s));
+    }
+  }
 }
 function spoon(len = .128) {
   const bowl = sheet(8, 6, (u, v) => { const a = u * TAU, q = v, x = Math.sin(a) * .0135 * q, z = Math.cos(a) * .0205 * q * (Math.cos(a) > 0 ? 1.08 : .96); return V(x, .0052 * (q * q - 1) + .0052, z - len * .5 + .02); }, { up: true }); const under = bowl.clone(); under.translate(0, -.0011, 0); const ix = under.index.array; for (let i = 0; i < ix.length; i += 3) { const t = ix[i]; ix[i] = ix[i + 1]; ix[i + 1] = t; } under.computeVertexNormals();
@@ -123,8 +197,8 @@ export async function buildTable(breathe) {
   // ── Чашки ──
   const cups = {}; const setCup = (name, p, o, spoonAt) => { const c = new Cup(o); c.group.position.set(p[0], Y, p[1]); c.group.rotation.y = p[2] ?? 0; root.add(c.group); cups[name] = c; if (spoonAt) { const s = mesh(spoonG, M.silver); s.position.set(p[0] + Math.sin(spoonAt) * .048, Y + .0135, p[1] + Math.cos(spoonAt) * .048); s.rotation.set(-.055, spoonAt + Math.PI / 2 + .25, 0); detail.add(s); } return c; }; const spoonG = spoon();
   setCup('guest', [-.20, .335, .3], { fill: .56, strong: .55, handle: 1.2 }, 2.35); setCup('far', [-.66, -.385, 2], { fill: .22, strong: .7, handle: .4 }, .7); setCup('near', [.52, .40, .6], { fill: .40, strong: .4, handle: 2.0 }, 2.6); setCup('garden', [.46, -.40, 0], { fill: .82, strong: .62, handle: -1.9 }, -.5);
-  // Чашка под краником стоит на подносе — её положение задаёт самовар
-  const sv = { x: SAMOVAR.x - T.x, z: SAMOVAR.z - T.z, ry: .22 }; const trayY = Y + .0075; const pour = new Cup({ fill: .10, strong: .95, steam: true, saucer: false, handle: 1.5 }); pour.group.position.set(sv.x + Math.sin(sv.ry) * TAP.z, trayY, sv.z + Math.cos(sv.ry) * TAP.z); pour.group.rotation.y = sv.ry; root.add(pour.group); cups.pour = pour;
+  // Чашка под краником стоит на подносе — сначала пустая: заварка льётся из верхнего чайника, затем кипяток из самовара
+  const sv = { x: SAMOVAR.x - T.x, z: SAMOVAR.z - T.z, ry: .22 }; const trayY = Y + .0075; const pour = new Cup({ fill: 0, strong: .92, steam: true, saucer: false, handle: 1.5 }); pour.group.position.set(sv.x + Math.sin(sv.ry) * TAP.z, trayY, sv.z + Math.cos(sv.ry) * TAP.z); pour.group.rotation.y = sv.ry; root.add(pour.group); cups.pour = pour;
   add(latheHard([[0, 0], [.222, 0], [.236, .006], [.243, .016], [.2455, .018, 1], [.2435, .020], [.239, .017], [.232, .010], [.220, .0062], [.206, .0062, 1], [.204, .0072], [.200, .0062, 1], [0, .0062]], 56), M.brassDull, [sv.x + .012, Y, sv.z + .015], 0, { name: 'поднос' });
   // Полоскательница, молочник, сахарница
   add(lathe([[0, .004], [.027, .004], [.029, 0], [.032, 0], [.033, .006], [.052, .020], [.066, .042], [.0705, .062], [.0692, .0632], [.0640, .044], [.050, .023], [.030, .0105], [0, .009]], 36), M.china('cup'), [.665, Y, .20], 0, { name: 'полоскательница' });
@@ -175,7 +249,7 @@ function buildBook() {
   const group = new THREE.Group(); group.name = 'книга'; const w = .128, h = .186, thick = .013;
   const curve = (s, lift = 1) => (u, v) => { const x = u * w, y = .0042 + thick * lift * (.42 + .58 * Math.pow(Math.sin(Math.min(1, u * 1.25 + .06) * Math.PI * .5), .7)) * (1 - .34 * u * u) - thick * .5 * lift * Math.exp(-u * 16); return V(s * x, y, (v - .5) * h); };
   const page = s => sheet(26, 6, curve(s), { uv: (u, v) => [s > 0 ? u : 1 - u, 1 - v], up: true }), paperM = i => std({ map: bookPage(i), roughness: .92, side: THREE.DoubleSide }, { shade: false, glow: { back: .12, fwd: .1 } }); group.add(mesh(page(-1), paperM(0), { name: 'титул' }), mesh(page(1), paperM(1), { name: 'первое действие' }));
-  const edge = []; for (const s of [-1, 1]) { const f = curve(s); for (const e of [0, 1]) edge.push(sheet(26, 1, (u, v) => { const p = f(u, e); return V(p.x, lerp(.0034, p.y, v), p.z); })); edge.push(sheet(6, 1, (u, v) => { const p = f(1, u); return V(p.x, lerp(.0034, p.y, v), p.z); })); } group.add(mesh(merge(edge), std({ color: 0xd9c9a2, roughness: .95, side: THREE.DoubleSide }, { shade: false, fColor: 'diffuseColor.rgb *= .80 + .20*step(.5, fract(vWPos.y*1500.));' }), { cast: false })); const cover = []; for (const s of [-1, 1]) cover.push(put(beam(w + .007, .0026, h + .011, .001), [s * (w / 2 + .0035), .0020, 0])); cover.push(put(beam(.016, .0022, h + .011, .001), [0, .0014, 0])); group.add(mesh(merge(cover), std({ color: 0x3f2a22, roughness: .62 }, { shade: false }), { name: 'переплёт' }));
+  const edge = []; for (const s of [-1, 1]) { const f = curve(s); for (const e of [0, 1]) edge.push(sheet(26, 1, (u, v) => { const p = f(u, e); return V(p.x, lerp(.0034, p.y, v), p.z); })); edge.push(sheet(6, 1, (u, v) => { const p = f(1, u); return V(p.x, lerp(.0034, p.y, v), p.z); })); } group.add(mesh(merge(edge), std({ color: 0xd9c9a2, roughness: .95, side: THREE.DoubleSide }, { shade: false, fColor: '{ float py = vWPos.y * 1500., fw = fwidth(py); float pg = mix(.5, smoothstep(.5 - fw, .5 + fw, fract(py)), 1. - smoothstep(.35, .95, fw)); diffuseColor.rgb *= .84 + .16 * pg; }' }), { cast: false })); const cover = []; for (const s of [-1, 1]) cover.push(put(beam(w + .007, .0026, h + .011, .001), [s * (w / 2 + .0035), .0020, 0])); cover.push(put(beam(.016, .0022, h + .011, .001), [0, .0014, 0])); group.add(mesh(merge(cover), std({ color: 0x3f2a22, roughness: .62 }, { shade: false }), { name: 'переплёт' }));
   // живая страница: приподнимается по порыву
   const leafG = sheet(22, 8, (u, v) => V(u * w * .985, 0, (v - .5) * h * .995), { uv: (u, v) => [u, 1 - v], up: true }), uLift = { value: 0 }, f = 'vec3 pg(vec3 p, float L, float t){ float u = p.x/.126, a = L*(.25 + 1.25*u) + .05*L*sin(t*9. + p.z*26.)*u; float base = .0042 + .013*(.42 + .58*pow(sin(min(1., u*1.25 + .06)*1.5708), .7))*(1. - .34*u*u) - .0065*exp(-u*16.); return vec3(p.x*cos(a*.72), base + .0005 + sin(a*.72)*p.x*.92, p.z + .004*L*u*sin(t*4.)); }';
   const lm = std({ map: bookPage(1), roughness: .92, side: THREE.DoubleSide }, { shade: false, glow: { back: .4, fwd: .35 }, uniforms: { uLift }, vPars: 'uniform float uLift;\n' + f, vMain: 'transformed = pg(position, uLift, uTime);', vNormal: '{ vec3 a = pg(position, uLift, uTime), b = pg(position + vec3(.004,0.,0.), uLift, uTime), c = pg(position + vec3(0.,0.,.004), uLift, uTime); objectNormal = normalize(cross(c - a, b - a)); }' }); const leaf = mesh(leafG, lm, { name: 'живая страница' }); leaf.customDepthMaterial = shadowTwin(lm); group.add(leaf); return { group, uLift, lift: 0 };

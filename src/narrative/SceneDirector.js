@@ -24,7 +24,19 @@ export class SceneDirector {
   setWind(v) { this.stage.wind.set(v); this.emit('wind', { value: v }); }
 
   // ── Предметы ──
-  get samovar() { const s = this.stage.samovar, d = this; return { stoke() { s.stoke(); d.stage.audio?.ember(); d.emit('samovar', { act: 'stoke' }); }, tap(open = !s.tapOpen) { s.setTap(open); d.emit('samovar', { act: open ? 'tap-open' : 'tap-close' }); }, get temperature() { return s.temp; }, get boiling() { return s.boiling; }, get cup() { return d.stage.cups.pour.level; }, settle: (t, f) => s.settle(t, f) }; }
+  get samovar() {
+    const s = this.stage.samovar, d = this;
+    return {
+      stoke() { s.setDraft(true); d.stage.audio?.ember(); d.emit('samovar', { act: 'stoke' }); },
+      draft(open) { const on = open === undefined ? s.toggleDraft() : (s.setDraft(open), s.draftOpen); on ? d.stage.audio?.ember() : d.stage.audio?.metal(.05); d.emit('samovar', { act: on ? 'draft-open' : 'draft-close' }); return on; },
+      toggleDraft() { return this.draft(); },
+      brew(on = !s.isBrewing) { const ok = s.pourTea(on); if (ok) d.stage.audio?.china(.04); d.emit('samovar', { act: on ? 'brew-start' : 'brew-stop' }); return ok; },
+      tap(open = !s.tapOpen) { s.setTap(open); d.emit('samovar', { act: open ? 'tap-open' : 'tap-close' }); },
+      refill() { s.refill(); d.stage.audio?.china(.04); d.emit('samovar', { act: 'refill' }); return true; },
+      get temperature() { return s.temp; }, get boiling() { return s.boiling; }, get draftOpen() { return s.draftOpen; }, get water() { return s.water; }, get cup() { return d.stage.cups.pour.level; },
+      settle: (t, f) => s.settle(t, f),
+    };
+  }
   /** Лампы: 'table' — на веранде; 'dining', 'seni', 'nursery', 'study' — в комнатах; 'all' — все. on: true, false, доля 0…1 или ничего — переключить. */
   lamp(on, id = 'table') { const s = this.stage; if (id === 'all') on ??= !(s.lamp.target > .5 || Object.values(s.rooms.lamps).some(v => v > .4)); if (id === 'table' || id === 'all') { s.lamp.set(on ?? s.lamp.target < .5); this.emit('lamp', { id: 'table', on: s.lamp.target > .5 }); } if (id !== 'table') { s.rooms.setLamp(id, on); for (const k of id === 'all' ? Object.keys(s.rooms.lamps) : [id]) this.emit('lamp', { id: k, on: s.rooms.isLit(k) }); } }
   /** Звуковая реплика: 'string' — далёкий звук лопнувшей струны, 'axe' — топор в саду, 'thunder', 'cuckoo'. */

@@ -209,7 +209,7 @@ export class Pipeline {
         c += (c - (a + b + d + e)*.25)*uCrisp; c = clamp(c, lo, hi);
         c += (fract(52.9829189*fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) - .5)*uGrain;
         gl_FragColor = vec4(c, 1.);
-      }`, { tA: { value: null }, uSize: { value: new THREE.Vector2() }, uGrain: { value: GRAIN }, uCrisp: { value: .06 } });
+      }`, { tA: { value: null }, uSize: { value: new THREE.Vector2() }, uGrain: { value: GRAIN }, uCrisp: { value: .025 } });
   }
 
   /** Холст cw×ch и наибольший размер кадра w×h. Вызывается при открытии и при смене размера окна — больше никогда. */

@@ -18,7 +18,7 @@ export function diningChair(kit, x, z, ry, { cloth = '#8a5a4c' } = {}) {
     w.push(bar(.41, .060, .028, [0, .415, .200], [0, 0, 0], .005), bar(.37, .060, .028, [0, .415, -.200], [0, 0, 0], .005), tube([[-.195, .19, 0], [.195, .19, 0]], .0085, 6), bar(.36, .034, .020, [0, .560, -.214], [.05, 0, 0], .006));
     const crest = new THREE.Shape(); crest.moveTo(-.20, -.035); crest.quadraticCurveTo(0, -.055, .20, -.035); crest.quadraticCurveTo(.225, .005, .196, .034); crest.bezierCurveTo(.12, .030, .09, .050, .055, .078); crest.quadraticCurveTo(0, .110, -.055, .078); crest.bezierCurveTo(-.09, .050, -.12, .030, -.196, .034); crest.quadraticCurveTo(-.225, .005, -.20, -.035); w.push(put(sawn(crest, .024, 6, .005), [0, .965, -.288], [.20, 0, 0])); for (let i = -3; i <= 3; i++) w.push(put(lathe([[.004, 0], [.009, .012], [.0065, .034], [0, .042]], 6), [i * .010, .955, -.270], [.20, 0, -i * .30]));
     const splat = new THREE.Shape(); splat.moveTo(-.040, 0); splat.bezierCurveTo(-.030, .07, -.105, .11, -.098, .20); splat.bezierCurveTo(-.092, .26, -.040, .27, -.052, .365); splat.lineTo(.052, .365); splat.bezierCurveTo(.040, .27, .092, .26, .098, .20); splat.bezierCurveTo(.105, .11, .030, .07, .040, 0); const hole = f => { const p = new THREE.Path(); f(p); splat.holes.push(p); }; for (const s of [-1, 1]) hole(p => { p.moveTo(s * .018, .06); p.bezierCurveTo(s * .020, .11, s * .076, .13, s * .070, .195); p.bezierCurveTo(s * .062, .235, s * .022, .24, s * .018, .28); p.bezierCurveTo(s * .012, .20, s * .012, .12, s * .018, .06); }); w.push(put(sawn(splat, .014, 5, .003), [0, .566, -.216], [.14 * -1, 0, 0]));
-    kit.add('wood', w, WALNUT); kit.add('cloth', put(cushion(.425, .42, .055), [0, .432, 0]), C(cloth)); const nails = []; for (let i = 0; i < 11; i++) nails.push(ball(.0042, [-.19 + i * .038, .438, .2125], 5)); kit.add('metal', nails, BRASS); void S; });
+    kit.add('wood', w, WALNUT); kit.add('upholstery', put(cushion(.425, .42, .055), [0, .432, 0]), C(cloth)); const nails = []; for (let i = 0; i < 11; i++) nails.push(ball(.0042, [-.19 + i * .038, .438, .2125], 5)); kit.add('metal', nails, BRASS); void S; });
 }
 /** Старый венский стул для простых комнат. */
 export function plainChair(kit, x, z, ry, k = 1, tone = WALNUT) { kit.at([x, 0, z], ry, () => { const w = [], q = a => a.map(p => p.map(v => v * k)); for (const s of [-1, 1]) { w.push(tube(q([[s * .17, 0, .19], [s * .155, .44, .165]]), t => (.013 + .004 * t) * k, 8), tube(q([[s * .175, 0, -.215], [s * .165, .45, -.170], [s * .170, .70, -.200], [s * .150, .87, -.240]]), .0125 * k, 8, { steps: 14 })); } for (const y of [.60, .72, .84]) w.push(put(bar(.31 * k, .045 * k, .013 * k, [0, 0, 0], [0, 0, 0], .004), [0, y * k, (-.188 - (y - .6) * .16) * k], [.12, 0, 0])); w.push(tube(q([[-.16, .18, .175], [.16, .18, .175]]), .008 * k, 6), tube(q([[-.162, .22, .18], [-.170, .22, -.195]]), .008 * k, 6), tube(q([[.162, .22, .18], [.170, .22, -.195]]), .008 * k, 6), put(lathe([[0, -.012], [.95, -.012], [1, -.004], [1, .006], [.94, .012], [0, .010]], 32, { shape: squircle(4, .195, .19) }), [0, .455 * k, 0], [0, 0, 0], k)); kit.add('wood', w, tone); }); }
@@ -48,8 +48,40 @@ export const decanter = (kit, p) => kit.at(p, 0, () => { kit.add('crystal', [lat
 export const glassware = (kit, p) => kit.at(p, 0, () => kit.add('crystal', lathe([[.026, 0], [.026, .003], [.005, .008], [.0045, .052], [.020, .072], [.027, .100], [.026, .128]], 14), C('#eef0ee')));
 export const jar = (kit, p, h, r, fill, lid) => kit.at(p, 0, () => { kit.add('crystal', lathe([[0, .002], [r, .002], [r, h * .82], [r * .82, h * .90], [r * .84, h]], 20), C('#e6eee8')); if (fill) kit.add('china', lathe([[0, .006], [r * .93, .006], [r * .93, h * fill], [0, h * fill]], 18), lid.c); kit.add('cloth', lathe([[r * 1.12, h * .84], [r * .92, h * .92], [r * .94, h * 1.02], [r * .4, h * 1.05], [0, h * 1.05]], 20, { shape: (a, t) => 1 + .06 * (1 - t) * Math.cos(a * 11) }), C(lid.top)); kit.add('cloth', put(new THREE.TorusGeometry(r * .93, .003, 5, 18), [0, h * .91, 0], [PI / 2, 0, 0]), C('#7a5a34')); });
 export const jug = (kit, p, k, tone, ry = 0) => kit.at(p, ry, () => { const g = [lathe([[0, 0], [.050, 0], [.056, .010], [.086, .070], [.090, .115], [.066, .170], [.044, .200], [.046, .232], [.054, .244], [.050, .242], [.040, .202], [.03, .19]], 30, { smoothPts: 40 }), tube([[-.046, .226, 0], [-.092, .220, 0], [-.108, .160, 0], [-.084, .100, 0]], .0085, 8, { steps: 16 })]; g.forEach(q => q.scale(k, k, k)); kit.add('china', g, C(tone)); });
-/** Веточка вишни в вазе: ветки и бутоны, цветы — плоские розетки. */
-export function blossomBranch(kit, p, seed, { h = .46, n = 5 } = {}) { const r = rng(seed); kit.at(p, 0, () => { const wood = [], pet = [], green = []; for (let i = 0; i < n; i++) { const a = i / n * TAU + r.range(-.4, .4), out = r.range(.10, .24), H = h * r.range(.75, 1.1), P = t => V(Math.sin(a) * out * t * t + .012 * Math.sin(t * 9 + i), H * t, Math.cos(a) * out * t * t); wood.push(tube([...Array(7)].map((_, k) => P(k / 6)), t => .0032 - .0020 * t, 5)); for (let k = 0; k < 22; k++) { const c = P(r.range(.32, 1.02)).add(V(r.gauss() * .024, r.gauss() * .022, r.gauss() * .024)), q = V(r.gauss(), r() + .2, r.gauss()).normalize(), s = r.range(.011, .0165), m = new THREE.Quaternion().setFromUnitVectors(V(0, 1, 0), q); const g = sheet(10, 1, (u, v) => { const t = u * TAU, R = v * s * (1 + .22 * Math.cos(t * 5)); return V(Math.sin(t) * R, v * s * .35, Math.cos(t) * R); }); g.applyQuaternion(m); g.translate(c.x, c.y, c.z); pet.push(g); if (k % 4 === 0) green.push(put(sheet(2, 3, (u, v) => V((u - .5) * Math.sin(v * PI) * .016, v * .034, .006 * v * v), {}), [c.x, c.y, c.z], [r.range(-1, 1), r() * TAU, 0])); } } kit.add('raw', wood, C('#4a3228')); kit.add('china', pet, C('#f4eee8')); kit.add('cloth', green, C('#7c9a48')); }); }
+/** Веточка вишни в вазе: ветки, тонкие цветоножки (каждый цветок физически соединён с веткой) и 5-лепестковые чашечки. */
+export function blossomBranch(kit, p, seed, { h = .46, n = 5 } = {}) {
+  const r = rng(seed);
+  kit.at(p, 0, () => {
+    const wood = [], pet = [], cores = [], green = [];
+    for (let i = 0; i < n; i++) {
+      const a = i / n * TAU + r.range(-.4, .4), out = r.range(.10, .23), H = h * r.range(.75, 1.08);
+      const P = t => V(Math.sin(a) * out * t * t + .012 * Math.sin(t * 9 + i), H * t, Math.cos(a) * out * t * t);
+      wood.push(tube([...Array(7)].map((_, k) => P(k / 6)), t => .0032 - .0020 * t, 5));
+      for (let k = 0; k < 20; k++) {
+        const anchor = P(r.range(.30, .98));
+        const q = V(r.gauss() * .85, r() * .85 + .32, r.gauss() * .85).normalize();
+        const stemLen = r.range(.005, .013), c = anchor.clone().addScaledVector(q, stemLen);
+        // Настоящая цветоножка от ветки до чашечки — ни один цветок не парит в воздухе!
+        green.push(tube([anchor, c], .00075, 4, { steps: 3 }));
+        const s = r.range(.0105, .0155), m = new THREE.Quaternion().setFromUnitVectors(V(0, 1, 0), q);
+        const g = sheet(20, 2, (u, v) => {
+          const t = u * TAU, lobe = Math.pow(Math.abs(Math.sin(t * 2.5)), .52);
+          const R = v * s * (.36 + .64 * lobe), cup = Math.sin(v * PI * .55) * s * .34;
+          return V(Math.sin(t) * R, cup, Math.cos(t) * R);
+        });
+        g.applyQuaternion(m); g.translate(c.x, c.y, c.z); pet.push(g);
+        cores.push(ball(s * .17, [c.x + q.x * s * .08, c.y + q.y * s * .08, c.z + q.z * s * .08], 5));
+        if (k % 3 === 0) {
+          const ld = V(r.gauss(), r.range(.1, .7), r.gauss()).normalize();
+          const lm = new THREE.Quaternion().setFromUnitVectors(V(0, 1, 0), ld);
+          const lf = sheet(3, 4, (u, v) => V((u - .5) * Math.sin(v * PI) * .015, v * .034, .005 * v * v), {});
+          lf.applyQuaternion(lm); lf.translate(anchor.x, anchor.y, anchor.z); green.push(lf);
+        }
+      }
+    }
+    kit.add('raw', wood, C('#4a3228')); kit.add('china', pet, C('#f4ece8')); kit.add('china', cores, C('#e3be6a')); kit.add('cloth', green, C('#6f8b42'));
+  });
+}
 
 // ── Портьеры и занавески ─────────────────────────────────────────────────────
 /** Полотнище в складках: edge(v) → [левый край, правый край] на высоте v (1 — верх). Лицом к +z. */

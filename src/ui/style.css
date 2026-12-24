@@ -4,12 +4,60 @@ html, body { height: 100%; overflow: hidden; background: #2a2018; color: var(--i
 #scene { background: #2a2018; position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; outline: none; cursor: grab; }
 #scene:active { cursor: grabbing; } #scene.can-touch { cursor: pointer; }
 
-/* Завеса на время сборки: бумага, которая тает в свет */
-#veil { position: fixed; inset: 0; z-index: 9; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .55rem; background: radial-gradient(120% 90% at 62% 38%, #f6ecd4 0%, #e6d5b2 55%, #c9b28a 100%); transition: opacity 2.6s ease, visibility 0s 2.6s; }
+/* Завеса-увертюра на время сборки: тёплая бумага верже, расцветающая ветвь вишни и кружащиеся лепестки */
+#veil { position: fixed; inset: 0; z-index: 9; display: flex; align-items: center; justify-content: center; overflow: hidden; background: radial-gradient(112% 86% at 58% 36%, #fbf3e0 0%, #ede0c4 52%, #d4be96 100%); transition: opacity 2.5s ease, visibility 0s 2.5s; }
+#veil::before { content: ""; position: absolute; inset: -12%; pointer-events: none; background: radial-gradient(46% 42% at 34% 30%, rgba(255, 250, 236, .62) 0%, rgba(255, 248, 228, 0) 70%), radial-gradient(52% 44% at 74% 66%, rgba(196, 164, 118, .18) 0%, rgba(196, 164, 118, 0) 72%); animation: veilGlow 12s ease-in-out infinite alternate; }
+#veil::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: radial-gradient(100% 95% at 50% 48%, transparent 56%, rgba(68, 46, 28, .19) 100%), repeating-linear-gradient(0deg, rgba(110, 82, 54, .018) 0 1px, transparent 1px 4px); }
 #veil.gone { opacity: 0; visibility: hidden; pointer-events: none; }
-.veil-title { font-size: clamp(1.9rem, 4.4vw, 3.1rem); font-style: italic; letter-spacing: .01em; }
-.veil-note { font-size: 1rem; color: var(--ink-soft); min-height: 1.4em; }
-.veil-line { width: min(15rem, 50vw); height: 1px; background: var(--rule); margin-top: .7rem; } .veil-line b { display: block; height: 1px; width: 0; background: var(--ink); transition: width .3s linear; }
+#veil.gone .veil-stage { transform: translateY(-10px) scale(1.015); }
+#veil.off { display: none; }
+
+.veil-frame { position: absolute; inset: clamp(14px, 2.5vw, 30px); border: 1px solid rgba(56, 41, 31, .14); pointer-events: none; }
+.veil-frame::before { content: ""; position: absolute; inset: 5px; border: 1px solid rgba(56, 41, 31, .06); }
+
+.veil-stage { position: relative; z-index: 2; display: flex; flex-direction: column; align-items: center; width: min(720px, 94vw); padding: 0 1rem 2vh; transition: transform 2.4s cubic-bezier(.22, 1, .36, 1); }
+.veil-branch { width: min(650px, 92vw); margin-bottom: -1.4rem; pointer-events: none; filter: drop-shadow(0 9px 20px rgba(72, 48, 30, .10)); }
+.veil-svg { display: block; width: 100%; height: auto; overflow: visible; }
+.veil-sway { transform-box: view-box; transform-origin: 12px 152px; animation: branchSway 7.8s ease-in-out infinite alternate; }
+
+.vb-stem { opacity: 0; transition: opacity .75s ease; }
+.vb-stem.open { opacity: 1; }
+.vb-bloom { transform: translate(var(--bx), var(--by)) rotate(var(--br)) scale(var(--bs), calc(var(--bs) * var(--bt))); }
+.vb-bloom-in { opacity: 0; transform: scale(.12) rotate(-24deg); transition: transform 1.15s cubic-bezier(.2, 1.16, .34, 1), opacity .75s ease; }
+.vb-bloom.open .vb-bloom-in { opacity: 1; transform: scale(1) rotate(0deg); }
+.vb-bud { transform: translate(var(--bx), var(--by)) rotate(var(--br)) scale(var(--bs)); }
+.vb-bud-in { opacity: 0; transform: scale(.25); transition: transform .9s cubic-bezier(.22, 1.1, .36, 1), opacity .6s ease; }
+.vb-bud.open .vb-bud-in { opacity: 1; transform: scale(1); }
+.vb-leaf { transform: translate(var(--bx), var(--by)) rotate(var(--br)) scale(var(--bs)); }
+.vb-leaf-in { opacity: 0; transform: scale(.2) rotate(-14deg); transition: transform 1.05s cubic-bezier(.22, 1.08, .36, 1), opacity .7s ease; }
+.vb-leaf.open .vb-leaf-in { opacity: 1; transform: scale(1) rotate(0deg); }
+
+.veil-title { font-size: clamp(2.05rem, 4.5vw, 3.25rem); font-style: italic; font-weight: 400; letter-spacing: .015em; color: var(--ink); text-shadow: 0 1px 0 rgba(255, 250, 238, .65); }
+.veil-note { font-size: 1.02rem; font-style: italic; color: var(--ink-soft); min-height: 1.5em; margin-top: .28rem; letter-spacing: .01em; }
+.veil-line { position: relative; width: min(16rem, 54vw); height: 1px; background: rgba(56, 41, 31, .20); margin-top: .85rem; }
+.veil-line b { position: relative; display: block; height: 1px; width: 0; background: linear-gradient(90deg, rgba(56, 41, 31, .35), #5d3629 72%, #7a1a26 100%); transition: width .55s cubic-bezier(.22, 1, .36, 1); }
+.veil-line b::after { content: ""; position: absolute; right: -2.5px; top: -2.5px; width: 6px; height: 6px; border-radius: 50%; background: #8a2c38; box-shadow: 0 0 0 2.5px rgba(247, 236, 214, .82); opacity: .9; }
+
+/* Падающие лепестки: чистые compositor-анимации (transform + opacity) */
+.veil-petals { position: absolute; inset: 0; z-index: 3; pointer-events: none; overflow: hidden; }
+.vp-fall { position: absolute; left: var(--x); top: var(--y); opacity: 0; will-change: transform, opacity; animation: petalFall var(--dur) linear var(--del) infinite; }
+.vp-fall.far { filter: blur(.55px); }
+.vp-sway { display: block; will-change: transform; animation: petalSway var(--sdur) ease-in-out var(--sdel) infinite alternate; }
+.vp-sway svg { display: block; filter: drop-shadow(0 2px 3px rgba(72, 46, 28, .12)); }
+
+@keyframes veilGlow { from { transform: translate3d(-1.5%, -1%, 0); } to { transform: translate3d(2%, 1.5%, 0); } }
+@keyframes branchSway { from { transform: rotate(-1.35deg); } to { transform: rotate(1.45deg); } }
+@keyframes petalFall {
+  0%   { opacity: 0; transform: translate3d(0, 0, 0); }
+  10%  { opacity: var(--op); }
+  84%  { opacity: var(--op); }
+  100% { opacity: 0; transform: translate3d(var(--dx), 112vh, 0); }
+}
+@keyframes petalSway {
+  0%   { transform: translate3d(calc(var(--amp) * -1), 0, 0) rotate(var(--r0)) rotateY(-34deg) rotateX(16deg); }
+  50%  { transform: translate3d(0, 5px, 0) rotate(calc((var(--r0) + var(--r1)) * .5)) rotateY(22deg) rotateX(-18deg); }
+  100% { transform: translate3d(var(--amp), 0, 0) rotate(var(--r1)) rotateY(46deg) rotateX(24deg); }
+}
 
 #ui { position: fixed; inset: 0; pointer-events: none; z-index: 3; transition: opacity .7s ease; }
 #ui.hidden { opacity: 0; } #ui.hidden * { pointer-events: none !important; } #ui.off { display: none; }
@@ -37,4 +85,4 @@ input[type=range] { -webkit-appearance: none; appearance: none; width: 6.4rem; h
 @media (max-width: 1080px) { .bar { flex-wrap: wrap; justify-content: center; } .group { gap: 1.05rem; padding: .66rem 1rem; } .group + .group { border-left: 0; border-top: 1px solid var(--rule); flex: 1 0 100%; justify-content: center; } .rite { bottom: 7.6rem; } .remark { bottom: 8.4rem; } }
 @media (max-width: 640px) { .title { left: 1rem; top: .9rem; } .title h1 { font-size: 1.32rem; } .title p { font-size: .9rem; } .moods { right: .75rem; top: .75rem; padding: .5rem .8rem .6rem; font-size: .94rem; } .bar { width: calc(100vw - 1.2rem); max-width: none; bottom: max(.6rem, env(safe-area-inset-bottom)); } .group.zones { flex: 1 0 100%; overflow-x: auto; justify-content: flex-start; scrollbar-width: none; } .group.zones::-webkit-scrollbar { display: none; } .wind span { display: none; } input[type=range] { width: 5rem; } .rite { left: .6rem; bottom: 7.4rem; width: 13.6rem; padding: .7rem .9rem; } .remark { bottom: 7.4rem; font-size: 1.05rem; } .rite.on ~ .remark { bottom: 17rem; } }
 @media (max-height: 520px) { .moods { flex-direction: row; gap: 1rem; } .group { padding: .45rem .9rem; } .rite { bottom: 4.4rem; } }
-@media (prefers-reduced-motion: reduce) { * { transition-duration: .01s !important; } }
+@media (prefers-reduced-motion: reduce) { * { transition-duration: .01s !important; } #veil::before, .veil-sway, .vp-fall, .vp-sway { animation: none !important; } .vp-fall { opacity: calc(var(--op) * .55); } }

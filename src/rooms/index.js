@@ -114,7 +114,7 @@ export class Rooms {
   }
   /** far — взгляд из сада: в окнах видны стены, занавески, крупная мебель и лампы, мелочей не различить. */
   /** Комната вне кадра не рисуется, но её стены, двери и мебель продолжают держать солнце: иначе свет протёк бы к соседям. Поэтому гаснет только слой зрителя, и карты теней не зависят от того, куда он смотрит. */
-  show(id, seen, far = false) { const g = this.groups[id], want = seen ? far ? 1 : 2 : 0; if (g.userData.shown === want) return; g.userData.shown = want; g.traverse(m => { if (m.isMesh) seen && (!far || /damask|floral|stripes|plaster|paint|wood|buffetWood|cloth|sheer|drape|parquet|boards|абажур|огонёк/.test(m.name)) ? m.layers.enable(0) : m.layers.disable(0); }); }
+  show(id, seen, far = false) { const g = this.groups[id], want = seen ? far ? 1 : 2 : 0; if (g.userData.shown === want) return; g.userData.shown = want; g.traverse(m => { if (m.isMesh) seen && (!far || /damask|floral|stripes|plaster|paint|wood|oak|buffetWood|upholstery|cloth|sheer|drape|parquet|boards|абажур|огонёк/.test(m.name)) ? m.layers.enable(0) : m.layers.disable(0); }); }
   /** Сад и фасад не рисуются, когда из комнаты их не видно; тени от них остаются. */
   setOutdoors(v) { if (this.outdoors === v) return; this.outdoors = v; for (const o of this.outside ?? []) o.traverse(m => { if ((m.isMesh || m.isPoints) && !m.userData.shade) v ? m.layers.enable(0) : m.layers.disable(0); }); }
 }

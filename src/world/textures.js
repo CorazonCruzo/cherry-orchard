@@ -268,11 +268,18 @@ export const bookSpines = () => once('spines', () => {
 });
 export function applyRep(set) { for (const k of ['map', 'normalMap', 'roughnessMap']) if (set[k] && set.rep) set[k].repeat.set(...set.rep); return set; }
 
-/** Клеймо фабрики на стенке самовара: гравировка тёмным по латуни. */
+/** Клеймо фабрики на стенке самовара: гравировка тёмным по латуни без поджатой нижней полосы и тёмной каймы мипов. */
 export const stamp = () => once('stamp', () => {
-  const w = 1024, h = 256, [cv, c] = canvas(w, h); c.textAlign = 'center'; c.fillStyle = c.strokeStyle = 'rgba(40,22,6,1)';
-  c.font = `bold 50px ${SERIF}`; c.fillText('НАСЛѢДНИКИ', w / 2, 74); c.font = `bold 62px ${SERIF}`; c.fillText('САМОВАРНОЙ ФАБРИКИ', w / 2, 148); c.font = `46px ${SERIF}`; c.fillText('въ  ТУЛѢ', w / 2, 212); c.lineWidth = 3; c.beginPath(); c.moveTo(250, 222); c.quadraticCurveTo(w / 2, 262, w - 250, 222); c.stroke();
-  const t = tex(cv, { wrap: false }); return t;
+  const w = 1024, h = 256, [cv, c] = canvas(w, h); c.textAlign = 'center'; c.fillStyle = c.strokeStyle = 'rgba(42,22,7,1)';
+  c.font = `bold 46px ${SERIF}`; c.fillText('НАСЛѢДНИКИ', w / 2, 66);
+  c.font = `bold 58px ${SERIF}`; c.fillText('САМОВАРНОЙ ФАБРИКИ', w / 2, 134);
+  c.font = `44px ${SERIF}`; c.fillText('въ  ТУЛѢ', w / 2, 194);
+  c.lineWidth = 2.8; c.lineCap = 'round';
+  c.beginPath(); c.moveTo(310, 214); c.quadraticCurveTo(w / 2, 234, w - 310, 214); c.stroke();
+  // Все пиксели хранят цвет гравировки (различается только альфа) — мипы и билинейка не дают чёрной полосы по краям UV
+  const t = alphaTex(cv, [42, 22, 7]);
+  t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
+  return t;
 });
 /** Чеканная медаль: профиль в венке. */
 export const medal = () => once('medal', () => {

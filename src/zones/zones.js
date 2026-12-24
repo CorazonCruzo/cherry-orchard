@@ -12,7 +12,7 @@ export const ZONES = [
   { id: 'threshold', title: 'Порог столовой', note: 'из прохлады — на свет', eye: [1.30, 1.50, 3.22], look: [.30, 1.10, -.6], fov: 50, orbit: .1, yaw: [-.55, .55], pitch: [-.3, .3], focus: 4.0, aperture: .34 },
   { id: 'dining', part: 'house', tab: 'Столовая', title: 'Столовая', note: 'сервиз уже не полный', eye: [-.86, 1.55, 3.02], look: [2.55, 1.04, 7.9], fov: 50, orbit: .06, yaw: [-1.5, 1.5], pitch: [-.42, .46], focus: 4.4, aperture: .10 },
   { id: 'seni', part: 'house', tab: 'Сени', title: 'Сени', note: 'калоши у двери, шляпа на крючке', eye: [5.42, 1.58, 6.60], look: [6.36, .92, 3.3], fov: 54, orbit: .04, yaw: [-1.2, 1.3], pitch: [-.45, .42], focus: 3.0, aperture: .10 },
-  { id: 'nursery', part: 'house', tab: 'Детская', title: 'Детская', note: 'до сих пор называется детскою', eye: [-1.95, 1.50, 6.12], look: [-5.2, .92, 2.9], fov: 50, orbit: .05, yaw: [-1.3, 1.3], pitch: [-.42, .42], focus: 4.2, aperture: .10 },
+  { id: 'nursery', part: 'house', tab: 'Детская', title: 'Детская', note: 'до сих пор называется детскою', eye: [-1.95, 1.50, 6.12], look: [-5.2, 1.08, 2.9], fov: 51, orbit: .05, yaw: [-1.3, 1.3], pitch: [-.42, .42], focus: 4.2, aperture: .10 },
   { id: 'study', part: 'house', tab: 'Кабинет', title: 'Кабинет отца', note: 'часы идут, хотя их давно не заводили', eye: [-1.92, 1.55, 7.12], look: [-5.35, 1.12, 9.95], fov: 50, orbit: .05, yaw: [-1.3, 1.3], pitch: [-.42, .42], focus: 4.0, aperture: .12 },
 ];
 export const DEFAULT_ZONE = 'overview';

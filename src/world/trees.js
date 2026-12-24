@@ -104,7 +104,7 @@ export function cardMaterial(map, { px = '2048., 1024.', glow = { back: .80, fwd
 
       vec3 o = treeSway(wp, aSite.x, s); mat3 im = mat3(instanceMatrix); transformed += transpose(im) * o / dot(im[0], im[0]);
       vAO = aSite.y; vTone = ph; }`;
-  const m = lamb({ map, alphaTest: .32, alphaToCoverage: true, side: THREE.DoubleSide, color: tint }, {
+  const m = lamb({ map, alphaTest: .30, alphaToCoverage: true, side: THREE.DoubleSide, color: tint }, {
     vPars: vPars + '\n', vNormal: 'objectNormal = transpose(mat3(instanceMatrix)) * aN;', vMain, vUv: 'aTile.xy + uv*aTile.zw', leaf: true, glow, soft: true, still: true, hemi: 'vAO', shade: false, dew,
     fPars: 'varying float vAO; varying float vTone; uniform vec3 uFoliage;', fColor: LOD_ALPHA(px) + 'diffuseColor.rgb *= mix(vec3(.93,.92,.96), vec3(1.03,1.,.965), vTone);',
   });
@@ -112,12 +112,13 @@ export function cardMaterial(map, { px = '2048., 1024.', glow = { back: .80, fwd
   return m;
 }
 export function cards(list, material, { cast = true, bowl = true } = {}) {
-  // Обрезанный шестиугольник вместо квадрата: пустые прозрачные углы не перерисовываются (~30% меньше overdraw на кронах).
+  // Срезанный восьмиугольник (cut=0.32): убирает пустые углы при 0.00% потери непрозрачных лепестков атласа.
   const g = new THREE.BufferGeometry(), P = [], U = [], I = [];
   if (bowl) {
-    for (let i = 0; i < 6; i++) { const a = i * TAU / 6 + .5236, c = Math.cos(a), s = Math.sin(a); P.push(c * .54, s * .54, -.068); U.push(.5 + c * .482, .5 + s * .482); }
+    const ring = [[.5, .32], [.32, .5], [-.32, .5], [-.5, .32], [-.5, -.32], [-.32, -.5], [.32, -.5], [.5, -.32]];
+    for (const [x, y] of ring) { P.push(x, y, -.058); U.push(.5 + x, .5 + y); }
     P.push(0, 0, .036); U.push(.5, .5);
-    for (let i = 0; i < 6; i++) I.push(i, (i + 1) % 6, 6);
+    for (let i = 0; i < 8; i++) I.push(i, (i + 1) % 8, 8);
   } else {
     P.push(-.5, -.5, 0, .5, -.5, 0, .5, .5, 0, -.5, .5, 0); U.push(0, 0, 1, 0, 1, 1, 0, 1); I.push(0, 1, 2, 0, 2, 3);
   }
@@ -129,13 +130,13 @@ export function cards(list, material, { cast = true, bowl = true } = {}) {
 }
 export const TILE4x2 = (i) => [(i % 4) / 4 + .002, .5 - (i >> 2) * .5 + .002, .246, .496];
 
-/** Соцветия на побегах ближней вишни. */
-export function blossomCards(sites, seed, { size = [.116, .202], leafy = .11, keep = .82 } = {}) {
+/** Соцветия на побегах ближней вишни: живые фотографические пучки соцветий и молодых листьев. */
+export function blossomCards(sites, seed, { size = [.19, .30], leafy = .10, keep = .74 } = {}) {
   const r = rng(seed), out = [];
   for (const s of sites) {
-    if (r() > keep) continue; const isLeaf = r() < leafy + (s.lv === 1 ? .1 : 0), off = V(r.gauss(), r.gauss(), r.gauss()).multiplyScalar(.032), face = V(r.gauss(), r.gauss() * .8 + .25, r.gauss()).normalize();
+    if (r() > keep) continue; const isLeaf = r() < leafy + (s.lv === 1 ? .1 : 0), off = V(r.gauss(), r.gauss(), r.gauss()).multiplyScalar(.036), face = V(r.gauss(), r.gauss() * .8 + .25, r.gauss()).normalize();
     face.addScaledVector(s.n, .7).normalize(); const n = s.n.clone().addScaledVector(face, .55).addScaledVector(V(r.gauss(), r.gauss(), r.gauss()), .16).normalize();
-    out.push({ p: s.p.clone().add(off), face, roll: r() * TAU, size: r.range(...size) * (isLeaf ? .95 : 1), bend: s.bend, ao: .42 + .58 * smooth(.1, .95, s.out), phase: r(), n, tile: TILE4x2(isLeaf ? r.int(6, 7) : r.int(0, 5)) });
+    out.push({ p: s.p.clone().add(off), face, roll: r() * TAU, size: r.range(...size) * (isLeaf ? .86 : 1), bend: s.bend, ao: .44 + .56 * smooth(.1, .95, s.out), phase: r(), n, tile: TILE4x2(isLeaf ? r.int(6, 7) : r.int(0, 5)) });
   }
   return out;
 }
@@ -191,7 +192,9 @@ const _look = new THREE.Matrix4(), _frame = new THREE.Frustum();
 export function treeMaterials() {
   return mats ??= {
     cherryWood: bark(cherryBark(), 0xb9b6ba), birchWood: bark(birchBark()), lindenWood: bark(cherryBark(), 0x9a948a),
-    blossom: cardMaterial(blossomTex(), { part: true }), spray: farMaterial(sprayTex(), { px: '2048., 1024.', bloom: true, glow: { back: .6, fwd: .8, pow: 4 } }),
-    birch: farMaterial(birchTex(), { px: '1024., 1024.', glow: { back: .36, fwd: .6, pow: 5 }, tint: 0xa9ad8a }), linden: farMaterial(lindenTex(), { px: '2048., 512.', glow: { back: .16, fwd: .42, pow: 5 }, tint: 0x7f8c74 }),
+    blossom: cardMaterial(blossomTex(), { part: true, glow: { back: .85, fwd: 1.05, pow: 3.6 } }),
+    spray: farMaterial(sprayTex(), { px: '2048., 1024.', bloom: true, alphaTest: .30, glow: { back: .68, fwd: .88, pow: 3.6 } }),
+    birch: farMaterial(birchTex(), { px: '1024., 1024.', alphaTest: .30, glow: { back: .42, fwd: .68, pow: 4.5 }, tint: 0xd0d4b8 }),
+    linden: farMaterial(lindenTex(), { px: '2048., 512.', alphaTest: .32, glow: { back: .24, fwd: .48, pow: 4.5 }, tint: 0xb0bc9e }),
   };
 }
