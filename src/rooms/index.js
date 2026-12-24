@@ -7,7 +7,7 @@ import { R } from './materials.js';
 import { buildShell, buildAnnex } from './shell.js';
 import { buildDining, diningLamp, buildKitchen, LAMP_AT, TABLE_AT } from './dining.js';
 import { buildSeni, buildLantern, LANTERN_AT } from './seni.js';
-import { buildNursery, nightLight, NIGHT_AT } from './nursery.js';
+import { buildNursery, nightLight, rockingHorseLive, NIGHT_AT } from './nursery.js';
 import { buildStudy, deskLamp, clockWorks, DESK_AT, DESK, DESK_LAMP } from './study.js';
 import { MOODS } from '../atmosphere/moods.js';
 import { mesh, damp } from '../core/util.js';
@@ -41,7 +41,9 @@ export class Rooms {
     for (const r of ROOMS) { const g = this.groups[r.id] = kits[r.id].build(r.id, mats, { quiet: QUIET, order: { sheer: 3, glass: 4, crystal: 5 } }); tris += g.userData.tris; this.root.add(g); await breathe(); }
     LAMPS.forEach((l, i) => { const g = this.groups[l.room], u = this.lit[i], q = glow[i]; if (q.shade.length) g.add(mesh(merge(q.shade), l.shade === 2 ? R.green(u, span(q.shade)) : R.milk(u, span(q.shade)), { name: 'абажур', cast: false })); if (q.pane.length) { const m = mesh(merge(q.pane), R.pane(u, span(q.pane)), { name: 'стекло фонаря', cast: false }); m.renderOrder = 6; g.add(m); } const f = mesh(merge(q.flame), R.flame(u), { name: 'огонёк', cast: false, receive: false }); f.renderOrder = 7; g.add(f); q.fire = f;
       const n = index(l.room); U.uLampP.value[n].set(...l.p, 0); U.uLampC.value[n].set(...FLAME.map(c => c * l.power), l.shade); U.uLampO.value[n].set(...l.top.slice(0, 4)); U.uLampY.value[n] = l.top[4]; }); this.glow = glow;
-    this.clock = clockWorks(R); this.groups.study.add(this.clock.group); this.annex = buildAnnex(); this.attic = mesh(new THREE.BoxGeometry(15.0, 1.15, 8.7).translate(0, 4.02, 6.8), new THREE.MeshBasicMaterial(), { name: 'чердак' }); this.log = mesh(logWalls(), new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }), { name: 'сруб' }); this.root.add(this.attic, this.log); floorAO(); await breathe(); this.light.lamps(LAMPS.map(l => ({ room: l.room, p: l.p, shade: l.shade }))); this.tris = tris; this.mirror = this.groups.dining.children.find(m => /mirror/.test(m.name));
+    this.clock = clockWorks(R); this.groups.study.add(this.clock.group);
+    this.horse = rockingHorseLive(R); this.groups.nursery.add(this.horse.group);
+    this.annex = buildAnnex(); this.attic = mesh(new THREE.BoxGeometry(15.0, 1.15, 8.7).translate(0, 4.02, 6.8), new THREE.MeshBasicMaterial(), { name: 'чердак' }); this.log = mesh(logWalls(), new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }), { name: 'сруб' }); this.root.add(this.attic, this.log); floorAO(); await breathe(); this.light.lamps(LAMPS.map(l => ({ room: l.room, p: l.p, shade: l.shade }))); this.tris = tris; this.mirror = this.groups.dining.children.find(m => /mirror/.test(m.name));
     // Предрасчитываем таблицы рассеянного света всех 5 настроений под завесой (~150 мс разово): смена часа в кадре проходит без единой паузы.
     for (const k of Object.keys(MOODS)) { this.light.get(k, MOODS[k]); await breathe(); }
     return this;
@@ -61,7 +63,7 @@ export class Rooms {
     LAMPS.forEach((l, i) => { const was = this.level[i], v = this.level[i] = damp(was, this.goal[i], this.goal[i] > was ? 1.5 : 2.8, dt), f = v * (1 + .020 * Math.sin(t * 8.7 + i * 2) + .014 * Math.sin(t * 22.1 + i)); this.lit[i].value = f; U.uLampP.value[index(l.room)].w = f < .003 ? 0 : f; this.glow[i].fire.visible = v > .015; if (Math.abs(v - (this.sent?.[i] ?? -1)) > .012) stir = true; });
     if (w) { this.k = w.e ?? 0; stir = true; } else if (this.k !== 1 && this.to) { this.k = 1; stir = true; }
     if (stir && this.to && (this.dirty || this.age > .07 || !w)) { this.dirty = false; this.age = 0; const n = this.to.length, m = this.mixed ??= new Float32Array(n), a = this.from, b = this.to, k = this.k; if (k >= 1) m.set(b); else for (let i = 0; i < n; i++) m[i] = a[i] + (b[i] - a[i]) * k; this.light.levels = this.level.slice(); this.sent = this.level.slice(); this.light.mix(m, m, 0); this.light.windows(s); this.mirrorAge = 0; this.wantMirror = true; }
-    const d = atmosphere.sunDir, a = altOf([d.x, d.y, d.z]); U.uAltDir.value.set(...a).normalize(); U.uLowDir.value.set(...lowOf([d.x, d.y, d.z])); this.hour = damp(this.hour, s.hour, 1.4, dt); this.clock.set(this.hour + t / 3600, t);
+    const d = atmosphere.sunDir, a = altOf([d.x, d.y, d.z]); U.uAltDir.value.set(...a).normalize(); U.uLowDir.value.set(...lowOf([d.x, d.y, d.z])); this.hour = damp(this.hour, s.hour, 1.4, dt); this.clock.set(this.hour + t / 3600, t); this.horse?.update(dt);
   }
   /** Зеркало столовой: один снимок комнаты после каждой перемены света. */
   reflect(renderer, scene, dt) {

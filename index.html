@@ -5,7 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Вишнёвый сад</title>
 <meta name="description" content="Старая подмосковная усадьба, летний стол на веранде и цветущий вишнёвый сад.">
-<meta name="theme-color" content="#d9c7a4">
+<meta name="theme-color" content="#5b8075">
+<link rel="preload" as="image" href="./assets/loader-branch.webp" fetchpriority="high">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M17 4c-1 7-5 10-7 15M17 4c2 6 5 9 5 14' fill='none' stroke='%23586a34' stroke-width='1.6'/%3E%3Ccircle cx='10' cy='23' r='5.5' fill='%23701420'/%3E%3Ccircle cx='22' cy='22' r='5.5' fill='%23861a28'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="./src/ui/style.css">
 <script type="importmap">{ "imports": { "three": "./vendor/three/three.module.js", "three/addons/": "./vendor/three/addons/" } }</script>
@@ -13,12 +14,15 @@
 <body>
 <canvas id="scene" tabindex="0" aria-label="Трёхмерная сцена: веранда усадьбы и вишнёвый сад"></canvas>
 <div id="veil" role="status" aria-live="polite">
-  <div class="veil-frame" aria-hidden="true"></div>
+  <div class="veil-frame" id="veil-frame" aria-hidden="true"></div>
   <div class="veil-petals" id="veil-petals" aria-hidden="true"></div>
   <div class="veil-stage">
-    <div class="veil-branch" id="veil-branch" aria-hidden="true"></div>
+    <div class="veil-branch" id="veil-branch" aria-hidden="true">
+      <img class="veil-art" src="./assets/loader-branch.webp" alt="" width="1024" height="554" decoding="sync" fetchpriority="high">
+    </div>
     <p class="veil-title">Вишнёвый сад</p>
-    <p class="veil-note" id="veil-note">открываем ставни</p>
+    <div class="veil-orn" aria-hidden="true"><span></span><i></i><span></span></div>
+    <p class="veil-note" id="veil-note">собираем травы и цвет</p>
     <i class="veil-line"><b id="veil-bar"></b></i>
   </div>
 </div>

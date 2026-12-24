@@ -1,13 +1,15 @@
 // Детская — «комната, которая до сих пор называется детскою». Шкаф, лошадка, кровать, кубики у окна в сад.
 import * as THREE from 'three';
 import { occupy, room, opening } from './plan.js';
-import { C, bar, run, frame, fielded, plane, onSheet, V, put, lathe, tube, sheet, sawn, shelfOfBooks, lerp, TAU } from './kit.js';
+import { C, bar, run, frame, fielded, plane, onSheet, V, put, lathe, tube, sheet, sawn, shelfOfBooks, lerp, TAU, Kit } from './kit.js';
 import { AT, CLOTH_AT } from './textures.js';
 import { BRASS, squircle, ball, plainChair, table, drape, rod, rug, picture, blossomBranch, flameGeo, chimney } from './furnish.js';
 import { rng, smooth } from '../core/util.js';
 
 const PI = Math.PI, r = rng(831);
 export const NIGHT_AT = [-7.10, 1.08, 3.30];
+export const HORSE_AT = [-4.55, 0, 4.62];
+const HORSE_RY = -.68;
 
 /** «Дорогой, многоуважаемый шкаф!» Сто лет тёмному дереву: колонки, стёкла, выцветшие книги и коробки. */
 function dearCupboard(kit, x, z) {
@@ -58,8 +60,32 @@ function bed(kit, x, z, ry) {
     kit.tilt([0, .505, -L / 2 + .24], [-.20, 0, 0], () => kit.add('cloth', put(lathe([[0, -.060], [.60, -.052], [.90, -.022], [1, 0], [.90, .030], [.60, .066], [0, .078]], 48, { smoothPts: 22, shape: squircle(3.4, .285, .19), uvScale: [2, 1] }), [0, .055, 0]), C('#e6dfcd'))); for (let i = 0; i < 2; i++) kit.at([.01 - .012 * i, .512 + i * .036, .52 - i * .015], .03 - .05 * i, () => kit.add('weave', onSheet(sheet(34, 18, (u, v) => { const a = u * 2 - 1, b = v * 2 - 1, e = Math.max(Math.abs(a), Math.abs(b)), s = Math.abs(a) - .86; return s > 0 && !i ? V(Math.sign(a) * (.335 + .02 * Math.min(1, s * 20)), .030 - s * 1.5, b * .19) : V(a * (i ? .36 : .385), .034 - .026 * smooth(.88, 1, e) + .005 * Math.sin(a * 9 + b * 7), b * .19); }, { up: true }), CLOTH_AT.quilt.map((q, k) => k === 3 ? q * .5 : k === 1 ? q + i * 368 : q)), i ? [1, 1, 1] : [.86, .84, .82])); });
 }
 
+/** Живая лошадка-качалка: отдельная группа, которая плавно качается на полозьях от прикосновения. */
+export function rockingHorseLive(R) {
+  const k = new Kit();
+  rockingHorse(k, 0, 0, 0);
+  const g = k.build('лошадка', R);
+  const root = new THREE.Group(); root.name = 'лошадка-качалка';
+  root.position.set(...HORSE_AT); root.rotation.y = HORSE_RY;
+  const pivot = new THREE.Group(); pivot.add(g); root.add(pivot);
+  let angle = 0, vel = 0;
+  return {
+    group: root,
+    kick(v = .78) { vel = Math.sign(vel || 1) * Math.min(1.15, Math.abs(vel) + v); },
+    update(dt) {
+      if (Math.abs(angle) < 1e-4 && Math.abs(vel) < 1e-4) return;
+      // Физический затухающий маятник полозьев (радиус кривизны полоза R ≈ 2.5 м → честный перекат без провала в пол)
+      const acc = -7.8 * angle - .62 * vel;
+      vel += acc * dt; angle = Math.max(-.16, Math.min(.16, angle + vel * dt));
+      pivot.rotation.x = angle;
+      pivot.position.z = angle * .36;
+      pivot.position.y = angle * angle * .06;
+    },
+  };
+}
+
 export function buildNursery(kit) {
-  const R = room('nursery'); dearCupboard(kit, -4.38, R.z0 + .014); bed(kit, -6.90, 5.42, PI); rockingHorse(kit, -4.55, 4.62, -.78 + PI * 0 + .1); rug(kit, -4.05, 5.52, 3.5, .66, CLOTH_AT.runner, { ry: .04, fringe: false });
+  const R = room('nursery'); dearCupboard(kit, -4.38, R.z0 + .014); bed(kit, -6.90, 5.42, PI); occupy(HORSE_AT[0], HORSE_AT[2], .34, .92, { ry: HORSE_RY, y0: .05, y1: .6 }); rug(kit, -4.05, 5.52, 3.5, .66, CLOTH_AT.runner, { ry: .04, fringe: false });
   // ── Столик у окна в сад ──
   const o = opening('nursery-1'), X = o.c + .02, Z = 3.26; occupy(X, Z, .86, .56, { y0: .48, y1: .58 }); table(kit, X, Z, .86, .56, { h: .575, tone: C('#cfc4a8'), bin: 'paint', r: .03, legR: .024, apron: .07 }); plainChair(kit, X + .30, Z + .52, PI - .5, .70, C('#b9ad90')); occupy(X + .30, Z + .52, .30, .30, { y0: .28, y1: .33 });
   kit.at([X, .5765, Z], 0, () => { const s = .052; const block = (x, y, z, a, faces) => kit.at([x, y + s / 2, z], a, () => { const f = [[0, 0, 0], [0, PI / 2, 0], [0, PI, 0], [0, -PI / 2, 0], [-PI / 2, 0, 0]], g = f.map((q, i) => onSheet(put(plane(s, s, 0, 0, s / 2, false), [0, 0, 0], q), AT.block(faces[i % faces.length]))); kit.add('print', g); });

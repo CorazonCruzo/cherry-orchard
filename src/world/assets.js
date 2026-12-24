@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { ANISO } from './textures.js';
 import { foliageTex } from './flora-textures.js';
+import { paintFrame } from '../core/util.js';
 
 export const ASSETS = {
   blossoms: null,
@@ -15,6 +16,7 @@ export const ASSETS = {
   walnut: null,
   oak: null,
   upholstery: null,
+  cherryBark: null,
 };
 
 function loadImage(url) {
@@ -52,8 +54,8 @@ async function safeLoad(url) {
   try { return await loadImage(url); } catch (e) { console.warn(e.message); return null; }
 }
 
-/** Загрузить и подготовить все художественные текстуры перед сборкой сцены. */
-export async function preloadAssets() {
+/** Загрузить и подготовить все художественные текстуры перед сборкой сцены с плавной уступкой кадров заставке. */
+export async function preloadAssets(onProgress) {
   const urls = {
     blossoms: './assets/cherry-blossoms.webp',
     sprays: './assets/cherry-sprays.webp',
@@ -70,15 +72,25 @@ export async function preloadAssets() {
     oakR: './assets/oak-rough.jpg',
     uphA: './assets/upholstery-albedo.jpg',
     uphN: './assets/upholstery-normal.jpg',
+    cbA: './assets/cherry-bark-albedo.jpg',
+    cbN: './assets/cherry-bark-normal.jpg',
+    cbR: './assets/cherry-bark-rough.jpg',
   };
   const entries = await Promise.all(Object.entries(urls).map(async ([k, u]) => [k, await safeLoad(u)]));
   const im = Object.fromEntries(entries);
+  onProgress?.(.06); await paintFrame();
 
-  if (im.blossoms) ASSETS.blossoms = foliageTex(imgToCanvas(im.blossoms), { alphaTest: .30, tiles: [4, 2] });
-  if (im.sprays) ASSETS.sprays = foliageTex(imgToCanvas(im.sprays), { alphaTest: .30, tiles: [4, 2] });
-  if (im.birch) ASSETS.birch = foliageTex(imgToCanvas(im.birch), { alphaTest: .30, tiles: [4, 1] });
-  if (im.linden) ASSETS.linden = foliageTex(imgToCanvas(im.linden), { alphaTest: .32, tiles: [4, 1] });
-  if (im.meadowGrass) ASSETS.meadowGrass = foliageTex(imgToCanvas(im.meadowGrass), { alphaTest: .30, tiles: [4, 1] });
+  const steps = [
+    ['blossoms', .30, [4, 2], .08],
+    ['sprays', .30, [4, 2], .10],
+    ['birch', .30, [4, 1], .12],
+    ['linden', .32, [4, 1], .13],
+    ['meadowGrass', .30, [4, 1], .15],
+  ];
+  for (const [key, alphaTest, tiles, p] of steps) {
+    if (im[key]) ASSETS[key] = foliageTex(imgToCanvas(im[key]), { alphaTest, tiles });
+    onProgress?.(p); await paintFrame();
+  }
   if (im.horizonForest) {
     ASSETS.horizonForest = pbrTex(im.horizonForest, { srgb: true, wrapS: THREE.RepeatWrapping, wrapT: THREE.ClampToEdgeWrapping });
   }
@@ -101,6 +113,13 @@ export async function preloadAssets() {
     ASSETS.upholstery = {
       map: pbrTex(im.uphA, { srgb: true, repeat: [1.35, 1.35] }),
       normalMap: im.uphN ? pbrTex(im.uphN, { srgb: false, repeat: [1.35, 1.35] }) : null,
+    };
+  }
+  if (im.cbA) {
+    ASSETS.cherryBark = {
+      map: pbrTex(im.cbA, { srgb: true, repeat: [1, 1] }),
+      normalMap: im.cbN ? pbrTex(im.cbN, { srgb: false, repeat: [1, 1] }) : null,
+      roughnessMap: im.cbR ? pbrTex(im.cbR, { srgb: false, repeat: [1, 1] }) : null,
     };
   }
   return ASSETS;

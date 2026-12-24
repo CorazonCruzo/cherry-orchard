@@ -106,13 +106,16 @@ function meadowClumpMaterial(map) {
         vec3 invScale2 = vec3(dot(im[0], im[0]), dot(im[1], im[1]), dot(im[2], im[2]));
         transformed += transpose(im) * (o * length(im[1])) / invScale2;
         vTip = t; vG = vec3(aG.x, aG.z, clamp(s + wave * .18 * th, 0., 1.4)); }`,
-    leaf: true, glow: { back: .52, fwd: .92, pow: 3.6 }, soft: true, hemi: '(.30 + .70*vTip)', shade: true,
-    dew: '(.14 + .86*vTip*vTip)', dewUV: 'vWPos.xz * 78. + vec2(vTip * 12., vG.y * 31.)',
+    leaf: true, glow: { back: .22, fwd: .38, pow: 3.4 }, soft: true, hemi: '(.34 + .66*vTip)', shade: true,
+    dew: '(.06 + .36*vTip*vTip)', dewUV: 'vWPos.xz * 78. + vec2(vTip * 12., vG.y * 31.)',
     fPars: 'varying vec3 vG; varying float vTip;',
     fColor: /* glsl */`{
-      vec3 tint = mix(vec3(.82, .94, .76), vec3(1.16, 1.07, .82), vG.x);
-      float baseAO = mix(.62, 1.06, smoothstep(0., .72, vTip));
-      diffuseColor.rgb *= tint * baseAO * (1. + vG.z * .10 * vTip);
+      vec3 tint = mix(vec3(.74, .85, .68), vec3(.98, .94, .75), vG.x);
+      float baseAO = mix(.60, .96, smoothstep(0., .74, vTip));
+      // Мягкое гашение микро-контраста травы вдали — убирает рябь и пересвет на лугу
+      float far = smoothstep(7., 22., length(vWPos - cameraPosition));
+      vec3 c = diffuseColor.rgb * tint * mix(baseAO, mix(.74, .92, vTip), far) * (1. + vG.z * .06 * vTip);
+      diffuseColor.rgb = c;
     }`,
   });
 }
@@ -166,8 +169,11 @@ export function buildGrass(treesNear) {
       const plots = new Map(), m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = V(0, 1, 0); let n = 0;
       for (let g = 0; n < count && g < count * 6; g++) {
         const x = r.range(x0, x1), z = lerp(z1, z0, Math.pow(r(), 1.18)); if (inHouse(x, z, .02) || onSteps(x, z)) continue; const e = pathEdge(x, z); if (e < r.range(-.10, .28)) continue;
+        // Прямо под пледом в траве (-2.25, -6.55) мягкая примятая прогалина, а по её краям — высокая мягкая трава вровень со взглядом
+        const dBlanket = Math.hypot(x + 2.25, z + 6.55); if (dBlanket < .62) continue;
         const meadow = fbm2(x * .35 + 7, z * .35, 3), edgeTaper = smooth(-.05, 1.65, e), tall = edgeTaper * (.52 + 1.08 * smooth(.32, .72, meadow));
-        const sy = r.range(...hs) * (.44 + .78 * tall), sx = r.range(...ws) * (.72 + .40 * tall), sz = sx * r.range(.80, 1.24);
+        const blanketEdge = smooth(.60, 1.05, dBlanket);
+        const sy = r.range(...hs) * (.44 + .78 * tall) * (.68 + .32 * blanketEdge), sx = r.range(...ws) * (.72 + .40 * tall), sz = sx * r.range(.80, 1.24);
         q.setFromAxisAngle(up, r() * TAU);
         m.compose(V(x, groundY(x, z) - .024, z), q, V(sx, sy, sz));
         const key = `${Math.floor(x / cell)}_${Math.floor(z / cell)}`;

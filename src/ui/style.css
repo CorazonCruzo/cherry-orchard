@@ -4,59 +4,54 @@ html, body { height: 100%; overflow: hidden; background: #2a2018; color: var(--i
 #scene { background: #2a2018; position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; outline: none; cursor: grab; }
 #scene:active { cursor: grabbing; } #scene.can-touch { cursor: pointer; }
 
-/* Завеса-увертюра на время сборки: тёплая бумага верже, расцветающая ветвь вишни и кружащиеся лепестки */
-#veil { position: fixed; inset: 0; z-index: 9; display: flex; align-items: center; justify-content: center; overflow: hidden; background: radial-gradient(112% 86% at 58% 36%, #fbf3e0 0%, #ede0c4 52%, #d4be96 100%); transition: opacity 2.5s ease, visibility 0s 2.5s; }
-#veil::before { content: ""; position: absolute; inset: -12%; pointer-events: none; background: radial-gradient(46% 42% at 34% 30%, rgba(255, 250, 236, .62) 0%, rgba(255, 248, 228, 0) 70%), radial-gradient(52% 44% at 74% 66%, rgba(196, 164, 118, .18) 0%, rgba(196, 164, 118, 0) 72%); animation: veilGlow 12s ease-in-out infinite alternate; }
-#veil::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: radial-gradient(100% 95% at 50% 48%, transparent 56%, rgba(68, 46, 28, .19) 100%), repeating-linear-gradient(0deg, rgba(110, 82, 54, .018) 0 1px, transparent 1px 4px); }
+/* Завеса-увертюра La Belle Époque по триаде Матюшина (ЗОРВЕД / ВХУТЕМАС, 1932):
+   Среда B = #5B8075 (Таблица № 3, усадебный селадон), Сцепляющий I = #D2E1A1 / #7EA870, Основной M = #F7DFDD / #FFFBF5 (Таблица № 11).
+   Только GPU-композитор (transform + opacity), без фильтров blur/drop-shadow — 60 FPS даже во время сборки сцены. */
+#veil { position: fixed; inset: 0; z-index: 9; display: flex; align-items: center; justify-content: center; overflow: hidden; background: radial-gradient(108% 84% at 50% 42%, #688e83 0%, #5b8075 48%, #425f57 100%); transition: opacity 2.3s ease, visibility 0s 2.3s; }
+#veil::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: radial-gradient(100% 94% at 50% 46%, transparent 54%, rgba(28, 44, 40, .28) 100%), repeating-linear-gradient(0deg, rgba(247, 223, 221, .016) 0 1px, transparent 1px 4px); }
 #veil.gone { opacity: 0; visibility: hidden; pointer-events: none; }
-#veil.gone .veil-stage { transform: translateY(-10px) scale(1.015); }
+#veil.gone .veil-stage { transform: translate3d(0, -10px, 0) scale(1.015); }
 #veil.off { display: none; }
 
-.veil-frame { position: absolute; inset: clamp(14px, 2.5vw, 30px); border: 1px solid rgba(56, 41, 31, .14); pointer-events: none; }
-.veil-frame::before { content: ""; position: absolute; inset: 5px; border: 1px solid rgba(56, 41, 31, .06); }
+/* Орнаментальная двойная рамка модерна (сцепляющий фисташково-золотистый тон #D2E1A1) */
+.veil-frame { position: absolute; inset: clamp(16px, 2.6vw, 32px); border: 1px solid rgba(210, 225, 161, .34); pointer-events: none; z-index: 1; }
+.veil-frame::before { content: ""; position: absolute; inset: 6px; border: 1px solid rgba(210, 225, 161, .16); }
+.vf-corner { position: absolute; width: clamp(46px, 5.2vw, 72px); height: clamp(46px, 5.2vw, 72px); overflow: visible; }
+.vf-tl { left: 4px; top: 4px; } .vf-tr { right: 4px; top: 4px; } .vf-bl { left: 4px; bottom: 4px; } .vf-br { right: 4px; bottom: 4px; }
 
-.veil-stage { position: relative; z-index: 2; display: flex; flex-direction: column; align-items: center; width: min(720px, 94vw); padding: 0 1rem 2vh; transition: transform 2.4s cubic-bezier(.22, 1, .36, 1); }
-.veil-branch { width: min(650px, 92vw); margin-bottom: -1.4rem; pointer-events: none; filter: drop-shadow(0 9px 20px rgba(72, 48, 30, .10)); }
-.veil-svg { display: block; width: 100%; height: auto; overflow: visible; }
-.veil-sway { transform-box: view-box; transform-origin: 12px 152px; animation: branchSway 7.8s ease-in-out infinite alternate; }
+.veil-stage { position: relative; z-index: 2; display: flex; flex-direction: column; align-items: center; width: min(740px, 94vw); padding: 0 1rem 1.8vh; transition: transform 2.2s cubic-bezier(.22, 1, .36, 1); }
+.veil-branch { width: min(640px, 90vw); margin-bottom: -.35rem; pointer-events: none; }
+.veil-art { display: block; width: 100%; height: auto; transform-origin: 12% 72%; will-change: transform; animation: branchSway 7.6s ease-in-out infinite alternate; }
 
-.vb-stem { opacity: 0; transition: opacity .75s ease; }
-.vb-stem.open { opacity: 1; }
-.vb-bloom { transform: translate(var(--bx), var(--by)) rotate(var(--br)) scale(var(--bs), calc(var(--bs) * var(--bt))); }
-.vb-bloom-in { opacity: 0; transform: scale(.12) rotate(-24deg); transition: transform 1.15s cubic-bezier(.2, 1.16, .34, 1), opacity .75s ease; }
-.vb-bloom.open .vb-bloom-in { opacity: 1; transform: scale(1) rotate(0deg); }
-.vb-bud { transform: translate(var(--bx), var(--by)) rotate(var(--br)) scale(var(--bs)); }
-.vb-bud-in { opacity: 0; transform: scale(.25); transition: transform .9s cubic-bezier(.22, 1.1, .36, 1), opacity .6s ease; }
-.vb-bud.open .vb-bud-in { opacity: 1; transform: scale(1); }
-.vb-leaf { transform: translate(var(--bx), var(--by)) rotate(var(--br)) scale(var(--bs)); }
-.vb-leaf-in { opacity: 0; transform: scale(.2) rotate(-14deg); transition: transform 1.05s cubic-bezier(.22, 1.08, .36, 1), opacity .7s ease; }
-.vb-leaf.open .vb-leaf-in { opacity: 1; transform: scale(1) rotate(0deg); }
+.veil-title { font-size: clamp(2.15rem, 4.4vw, 3.3rem); font-style: italic; font-weight: 400; letter-spacing: .028em; color: #fbf3e8; text-shadow: 0 2px 14px rgba(26, 42, 38, .34); }
+.veil-orn { display: flex; align-items: center; gap: .65rem; width: min(12rem, 42vw); margin: .42rem 0 .26rem; opacity: .78; }
+.veil-orn span { flex: 1; height: 1px; background: linear-gradient(90deg, transparent, rgba(210, 225, 161, .55), transparent); }
+.veil-orn i { width: 5px; height: 5px; transform: rotate(45deg); background: #d2e1a1; box-shadow: 0 0 0 2px rgba(91, 128, 117, .9), 0 0 0 3px rgba(210, 225, 161, .38); }
+.veil-note { font-size: 1.02rem; font-style: italic; color: rgba(247, 223, 221, .86); min-height: 1.5em; letter-spacing: .018em; }
+.veil-line { position: relative; width: min(17rem, 56vw); height: 1px; background: rgba(210, 225, 161, .24); margin-top: .78rem; overflow: visible; }
+.veil-line b { position: relative; display: block; height: 1px; width: 100%; transform-origin: left center; transform: scaleX(.03); will-change: transform; background: linear-gradient(90deg, rgba(210, 225, 161, .55), #f7dfdd 74%, #d58c90 100%); transition: transform .42s cubic-bezier(.22, 1, .36, 1); }
+.veil-line::after { content: ""; position: absolute; left: calc(var(--p, .03) * 100%); top: -2.5px; margin-left: -3px; width: 6px; height: 6px; border-radius: 50%; background: #d58c90; box-shadow: 0 0 0 2px rgba(247, 223, 221, .86); transition: left .42s cubic-bezier(.22, 1, .36, 1); }
 
-.veil-title { font-size: clamp(2.05rem, 4.5vw, 3.25rem); font-style: italic; font-weight: 400; letter-spacing: .015em; color: var(--ink); text-shadow: 0 1px 0 rgba(255, 250, 238, .65); }
-.veil-note { font-size: 1.02rem; font-style: italic; color: var(--ink-soft); min-height: 1.5em; margin-top: .28rem; letter-spacing: .01em; }
-.veil-line { position: relative; width: min(16rem, 54vw); height: 1px; background: rgba(56, 41, 31, .20); margin-top: .85rem; }
-.veil-line b { position: relative; display: block; height: 1px; width: 0; background: linear-gradient(90deg, rgba(56, 41, 31, .35), #5d3629 72%, #7a1a26 100%); transition: width .55s cubic-bezier(.22, 1, .36, 1); }
-.veil-line b::after { content: ""; position: absolute; right: -2.5px; top: -2.5px; width: 6px; height: 6px; border-radius: 50%; background: #8a2c38; box-shadow: 0 0 0 2.5px rgba(247, 236, 214, .82); opacity: .9; }
-
-/* Падающие лепестки: чистые compositor-анимации (transform + opacity) */
+/* Невесомые падающие лепестки: единый векторный спрайт + чистые transform3d/opacity без фильтров */
 .veil-petals { position: absolute; inset: 0; z-index: 3; pointer-events: none; overflow: hidden; }
 .vp-fall { position: absolute; left: var(--x); top: var(--y); opacity: 0; will-change: transform, opacity; animation: petalFall var(--dur) linear var(--del) infinite; }
-.vp-fall.far { filter: blur(.55px); }
-.vp-sway { display: block; will-change: transform; animation: petalSway var(--sdur) ease-in-out var(--sdel) infinite alternate; }
-.vp-sway svg { display: block; filter: drop-shadow(0 2px 3px rgba(72, 46, 28, .12)); }
+.vp-fall.far { opacity: 0; }
+.vp-sway { display: block; width: var(--w); height: var(--w); will-change: transform; background-size: contain; background-repeat: no-repeat; background-position: center; animation: petalSway var(--sdur) ease-in-out var(--sdel) infinite alternate; }
+.vp-t0 { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12,22.5 C6,18.5 2,11.5 4.2,5.8 C5.6,2.2 9.2,1.8 11.4,4 C12,4.5 12.6,4.5 13.2,4 C15.4,1.8 19,2.2 20.4,5.8 C22.4,11.5 18,18.5 12,22.5 Z' fill='%23fbf0ec' stroke='%234a2e28' stroke-opacity='.38' stroke-width='.75'/%3E%3C/svg%3E"); }
+.vp-t1 { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12,22 C5.4,17.5 2,10.5 5,5.2 C7,2 10.6,2.2 12,4.6 C13.5,2.2 17.4,2.4 19.2,6.2 C21.2,11.4 17.4,18 12,22 Z' fill='%23f7dfdd' stroke='%234a2e28' stroke-opacity='.34' stroke-width='.75'/%3E%3C/svg%3E"); }
+.vp-t2 { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M11.6,22.2 C6.2,18 3.2,11.6 5.4,6 C6.6,2.4 10.2,2.2 11.8,4.4 C13.6,2 17.2,2.8 18.8,7 C20.4,12 16.4,18.2 11.6,22.2 Z' fill='%23f1cbca' stroke='%234a2e28' stroke-opacity='.36' stroke-width='.75'/%3E%3C/svg%3E"); }
 
-@keyframes veilGlow { from { transform: translate3d(-1.5%, -1%, 0); } to { transform: translate3d(2%, 1.5%, 0); } }
-@keyframes branchSway { from { transform: rotate(-1.35deg); } to { transform: rotate(1.45deg); } }
+@keyframes branchSway { from { transform: rotate(-1.05deg) translate3d(0, 0, 0); } to { transform: rotate(1.15deg) translate3d(3px, 2px, 0); } }
 @keyframes petalFall {
   0%   { opacity: 0; transform: translate3d(0, 0, 0); }
   10%  { opacity: var(--op); }
   84%  { opacity: var(--op); }
-  100% { opacity: 0; transform: translate3d(var(--dx), 112vh, 0); }
+  100% { opacity: 0; transform: translate3d(var(--dx), 110vh, 0); }
 }
 @keyframes petalSway {
-  0%   { transform: translate3d(calc(var(--amp) * -1), 0, 0) rotate(var(--r0)) rotateY(-34deg) rotateX(16deg); }
-  50%  { transform: translate3d(0, 5px, 0) rotate(calc((var(--r0) + var(--r1)) * .5)) rotateY(22deg) rotateX(-18deg); }
-  100% { transform: translate3d(var(--amp), 0, 0) rotate(var(--r1)) rotateY(46deg) rotateX(24deg); }
+  0%   { transform: translate3d(calc(var(--amp) * -1), 0, 0) rotate(var(--r0)) rotateY(-30deg); }
+  50%  { transform: translate3d(0, 4px, 0) rotate(calc((var(--r0) + var(--r1)) * .5)) rotateY(20deg); }
+  100% { transform: translate3d(var(--amp), 0, 0) rotate(var(--r1)) rotateY(42deg); }
 }
 
 #ui { position: fixed; inset: 0; pointer-events: none; z-index: 3; transition: opacity .7s ease; }
@@ -85,4 +80,4 @@ input[type=range] { -webkit-appearance: none; appearance: none; width: 6.4rem; h
 @media (max-width: 1080px) { .bar { flex-wrap: wrap; justify-content: center; } .group { gap: 1.05rem; padding: .66rem 1rem; } .group + .group { border-left: 0; border-top: 1px solid var(--rule); flex: 1 0 100%; justify-content: center; } .rite { bottom: 7.6rem; } .remark { bottom: 8.4rem; } }
 @media (max-width: 640px) { .title { left: 1rem; top: .9rem; } .title h1 { font-size: 1.32rem; } .title p { font-size: .9rem; } .moods { right: .75rem; top: .75rem; padding: .5rem .8rem .6rem; font-size: .94rem; } .bar { width: calc(100vw - 1.2rem); max-width: none; bottom: max(.6rem, env(safe-area-inset-bottom)); } .group.zones { flex: 1 0 100%; overflow-x: auto; justify-content: flex-start; scrollbar-width: none; } .group.zones::-webkit-scrollbar { display: none; } .wind span { display: none; } input[type=range] { width: 5rem; } .rite { left: .6rem; bottom: 7.4rem; width: 13.6rem; padding: .7rem .9rem; } .remark { bottom: 7.4rem; font-size: 1.05rem; } .rite.on ~ .remark { bottom: 17rem; } }
 @media (max-height: 520px) { .moods { flex-direction: row; gap: 1rem; } .group { padding: .45rem .9rem; } .rite { bottom: 4.4rem; } }
-@media (prefers-reduced-motion: reduce) { * { transition-duration: .01s !important; } #veil::before, .veil-sway, .vp-fall, .vp-sway { animation: none !important; } .vp-fall { opacity: calc(var(--op) * .55); } }
+@media (prefers-reduced-motion: reduce) { * { transition-duration: .01s !important; } .veil-art, .vp-fall, .vp-sway { animation: none !important; } .vp-fall { opacity: calc(var(--op) * .55); } }

@@ -3,7 +3,7 @@
 // (448 px/ракурс, 1792×1344) с аппаратными мипами и объёмными нормалями. ~210 деревьев занимают ~420 треугольников,
 // выглядят живо и объёмно с любого окна и дорожки, качаются от ветра и принимают все 5 настроений света.
 import * as THREE from 'three';
-import { TAU } from '../core/util.js';
+import { TAU, paintFrame } from '../core/util.js';
 import { G, WIND_GLSL, FOG_FN, SQUEEZE_GLSL } from '../render/shading.js';
 
 const COLS = 4, ROWS = 3, VIEWS = COLS * ROWS; // 12 ракурсов (шаг 30°), компактный атлас <= 2048px
@@ -63,8 +63,8 @@ const bakeMat = (map, tint, { foliage = false, normalPass = false, cut = .30 } =
   toneMapped: false,
 });
 
-/** Запечь один сорт дерева с 12 ракурсов (сетка 4×3) в два чётких атласа (без MSAA-scissor конфликтов). */
-export function bakeTreeImpostor(renderer, { woodGeo, woodMap, woodTint = 0xffffff, foliageGeo, foliageMap, foliageTint = 0xffffff, bgColor = 0xd8dcd0, tile = 448, glow = [.56, .82, 3.8], bloom = false, cut = .30, swayK = 1 } = {}) {
+/** Запечь один сорт дерева с 12 ракурсов (сетка 4×3) в два чётких атласа без заморозки заставки. */
+export async function bakeTreeImpostor(renderer, { woodGeo, woodMap, woodTint = 0xffffff, foliageGeo, foliageMap, foliageTint = 0xffffff, bgColor = 0xd8dcd0, tile = 448, glow = [.56, .82, 3.8], bloom = false, cut = .30, swayK = 1 } = {}) {
   woodGeo.computeBoundingBox(); foliageGeo.computeBoundingBox();
   const box = woodGeo.boundingBox.clone().union(foliageGeo.boundingBox);
   const y0 = Math.min(0, box.min.y), y1 = box.max.y + (box.max.y - y0) * .06, H = y1 - y0, yMid = (y0 + y1) * .5;
@@ -87,6 +87,9 @@ export function bakeTreeImpostor(renderer, { woodGeo, woodMap, woodTint = 0xffff
   const oldCol = new THREE.Color(), oldAlpha = renderer.getClearAlpha(); renderer.getClearColor(oldCol);
   const bg = new THREE.Color(bgColor), dist = R * 2.5 + 2;
   const bgSrgb = new THREE.Color(Math.pow(bg.r, 1 / 2.2), Math.pow(bg.g, 1 / 2.2), Math.pow(bg.b, 1 / 2.2));
+  await renderer.compileAsync(scA, cam);
+  await renderer.compileAsync(scN, cam);
+  await paintFrame();
   renderer.autoClear = false; renderer.shadowMap.autoUpdate = false;
 
   try {
@@ -106,6 +109,10 @@ export function bakeTreeImpostor(renderer, { woodGeo, woodMap, woodTint = 0xffff
         renderer.render(sc, cam);
       }
       rt.viewport.set(0, 0, w, h); rt.scissorTest = false;
+      renderer.setRenderTarget(oldRT); renderer.setClearColor(oldCol, oldAlpha);
+      renderer.autoClear = oldClear; renderer.shadowMap.autoUpdate = oldShadow;
+      await paintFrame();
+      renderer.autoClear = false; renderer.shadowMap.autoUpdate = false;
     }
   } finally {
     renderer.setRenderTarget(oldRT); renderer.setClearColor(oldCol, oldAlpha);
@@ -166,12 +173,12 @@ export function bakeTreeImpostor(renderer, { woodGeo, woodMap, woodTint = 0xffff
     void main(){
       vec4 alb = texture2D(tAlbedo, vUv);
       float cut = .30;
-      float w = fwidth(alb.a);
-      float alpha = smoothstep(cut - .5 * w, cut + 1.5 * w, alb.a);
+      float w = max(fwidth(alb.a), .05);
+      float alpha = smoothstep(max(cut - .50 * w, .12), cut + 1.55 * w, alb.a);
       if (alpha < .01) discard;
       vec4 nd = texture2D(tNormal, vUv);
       float isLeaf = step(.28, nd.a);
-      float ao = isLeaf > .5 ? mix(.46, 1., clamp((nd.a - .44) / .56, 0., 1.)) : .70;
+      float ao = isLeaf > .5 ? mix(.62, 1., clamp((nd.a - .44) / .56, 0., 1.)) : .74;
       vec3 n = normalize(nd.rgb * 2. - 1.);
       float ca = cos(vRot), sa = sin(vRot);
       vec3 wn = normalize(vec3(n.x * ca + n.z * sa, n.y, -n.x * sa + n.z * ca));

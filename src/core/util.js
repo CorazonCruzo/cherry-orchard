@@ -254,5 +254,17 @@ export function mesh(geometry, material, { cast = true, receive = true, name, p,
   return m;
 }
 
-/** Уступить кадр браузеру между тяжёлыми шагами сборки. */
-export const breathe = () => new Promise(r => { const c = new MessageChannel(); c.port1.onmessage = () => r(); c.port2.postMessage(0); });
+/** Отдать реальный кадр анимации браузеру, чтобы заставка жила плавно на 60 FPS во время сборки. */
+export const paintFrame = () => new Promise(r => (typeof document === 'undefined' || document.hidden) ? setTimeout(r, 0) : requestAnimationFrame(() => setTimeout(r, 0)));
+
+/** Уступить кадр браузеру между тяжёлыми шагами сборки (не реже раза в ~28 мс отдаёт настоящий rAF-кадр). */
+let lastPaint = 0;
+export const breathe = () => new Promise(r => {
+  const now = typeof performance !== 'undefined' ? performance.now() : 0;
+  if (typeof document !== 'undefined' && !document.hidden && typeof requestAnimationFrame === 'function' && now - lastPaint > 28) {
+    lastPaint = now;
+    requestAnimationFrame(() => { lastPaint = performance.now(); setTimeout(r, 0); });
+    return;
+  }
+  const c = new MessageChannel(); c.port1.onmessage = () => r(); c.port2.postMessage(0);
+});

@@ -247,8 +247,8 @@ const SHADE_FN = /* glsl */`
   }`;
 
 const C = THREE.ShaderChunk;
-// Край карточки переходит в пустоту шире одной точки: четырём отсчётам есть из чего сложить полутон, и крона на ходу не искрит
-C.alphatest_fragment = C.alphatest_fragment.replace('smoothstep( alphaTest, alphaTest + fwidth( diffuseColor.a ), diffuseColor.a )', 'smoothstep( alphaTest - .5*fwidth( diffuseColor.a ), alphaTest + 1.5*fwidth( diffuseColor.a ), diffuseColor.a )');
+// Край карточки переходит в пустоту мягко (4× MSAA alphaToCoverage не «кипит» на ветру), но нижний порог >= 0.12 гарантирует discard пустых пикселей без лишнего overdraw
+C.alphatest_fragment = C.alphatest_fragment.replace('smoothstep( alphaTest, alphaTest + fwidth( diffuseColor.a ), diffuseColor.a )', 'smoothstep( max(alphaTest - .50*max(fwidth( diffuseColor.a ), .05), .12), alphaTest + 1.55*max(fwidth( diffuseColor.a ), .05), diffuseColor.a )');
 C.fog_pars_vertex = FOG_PARS_V; C.fog_vertex = FOG_V; C.fog_pars_fragment = FOG_PARS_F; C.fog_fragment = FOG_F;
 {
   const src = C.shadowmap_pars_fragment, a = src.indexOf('float getShadow('), b = src.indexOf('vec2 cubeToUV(');

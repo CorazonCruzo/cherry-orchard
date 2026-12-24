@@ -5,6 +5,7 @@ import { rng, V, merge, tube, clamp, lerp, TAU, smooth } from '../core/util.js';
 import { enliven, shadowTwin, lamb } from '../render/shading.js';
 import { cherryBark, birchBark } from './textures.js';
 import { blossomTex, sprayTex, birchTex, lindenTex } from './flora-textures.js';
+import { ASSETS } from './assets.js';
 
 // Качание: ствол стоит, концы ветвей ходят за порывом. Одна формула для древесины и для цветов на ней.
 // Карта теней хранит деревья в покое (STILL): ей не нужно перерисовываться за каждым порывом, а тень на лепестке всё равно идёт вместе с ним.
@@ -22,24 +23,68 @@ vec3 treeSway(vec3 wp, float bend, float s){
 #endif
 }`;
 
-/** Скелет дерева. Возвращает геометрию древесины и точки, где сидят цветы и листья. */
+/** Скелет дерева. Для геройских вишен (hero:true) — скульптурный корявый ствол, корневые лапы, плавные сплайн-сучья и наплывы коры. */
 export function grow(o) {
-  const r = rng(o.seed), tubes = [], sites = [], up = V(0, 1, 0), L = o.levels, reach = o.reach ? V(...o.reach) : null;
+  const r = rng(o.seed), tubes = [], sites = [], up = V(0, 1, 0), L = o.levels, reach = o.reach ? V(...o.reach) : null, hero = !!o.hero;
   const total = o.height;
   const branch = (p, dir, rad, len, lv, bend0) => {
     const c = L[lv], n = Math.max(3, Math.round(len / c.step)), pts = [p.clone()], dirs = [dir.clone()]; let d = dir.clone(), q = p.clone(), curl = V(r.gauss(), r.gauss() * .4, r.gauss()).multiplyScalar(c.wob);
-    for (let i = 1; i <= n; i++) { const t = i / n; if (i % 3 === 0) curl = V(r.gauss(), r.gauss() * .4, r.gauss()).multiplyScalar(c.wob); d.add(curl).addScaledVector(up, c.up * (1 - t * (c.sag ?? 0) * 2)); if (reach && lv === 1) d.addScaledVector(reach, .05); d.normalize(); q = q.clone().addScaledVector(d, len / n); if (q.y < (o.floor ?? .7) && lv > 0) d.y = Math.abs(d.y) * .6 + .1; pts.push(q); dirs.push(d.clone()); }
-    const end = rad * (c.taper ?? .45), R = t => lerp(rad, end, Math.pow(t, .85)) * (lv === 0 ? 1 + .55 * Math.pow(1 - t, 7) : 1), bendAt = t => bend0 + (c.bend ?? .2) * t * t * (len / 1.2);
-    const g = tube(pts, R, c.sides, { uvScale: [Math.max(1, Math.round(rad * TAU / .3)), 1.5], caps: lv > 1, rough: lv < 2 ? (i, j) => 1 + (lv ? .09 : .17) * Math.sin(j * 2.4 + i * .9) * Math.sin(i * 1.7 + j) : null });
-    const cnt = g.attributes.position.count, B = new Float32Array(cnt), S = c.sides + 1; for (let i = 0; i < cnt; i++) B[i] = bendAt(Math.min(1, (i / S | 0) / n)); g.setAttribute('aBend', new THREE.BufferAttribute(B, 1)); (tubes[lv] ??= []).push(g);
+    const twistSign = r.sign(), arch = hero && lv === 1 ? r.range(.08, .18) : 0;
+    for (let i = 1; i <= n; i++) {
+      const t = i / n;
+      if (i % (hero ? 2 : 3) === 0) curl = V(r.gauss(), r.gauss() * .42, r.gauss()).multiplyScalar(c.wob);
+      d.add(curl).addScaledVector(up, c.up * (1 - t * (c.sag ?? 0) * 2) - arch * t * t);
+      if (hero && lv === 0) { d.x += Math.sin(t * 4.5 + o.seed) * .045 * twistSign; d.z += Math.cos(t * 3.8 + o.seed) * .045; }
+      if (reach && lv === 1) d.addScaledVector(reach, .055);
+      d.normalize(); q = q.clone().addScaledVector(d, len / n);
+      if (q.y < (o.floor ?? .7) && lv > 0) d.y = Math.abs(d.y) * .6 + .1;
+      pts.push(q); dirs.push(d.clone());
+    }
+    const end = rad * (c.taper ?? .45);
+    const R = t => {
+      const base = lerp(rad, end, Math.pow(t, .82));
+      if (lv === 0) return base * (1 + (hero ? .68 : .55) * Math.pow(1 - t, hero ? 4.2 : 7) + (hero ? .08 * Math.sin(t * 9.5 + o.seed) : 0));
+      if (hero && lv === 1) return base * (1 + .24 * Math.pow(1 - t, 5)); // естественный наплыв развилки сука
+      return base;
+    };
+    const bendAt = t => bend0 + (c.bend ?? .2) * t * t * (len / 1.2);
+    const smoothSteps = hero ? (lv === 0 ? n * 2 : lv === 1 ? Math.round(n * 1.5) : 0) : 0;
+    const roughFn = lv < 2 ? (i, j, _len) => {
+      if (!hero) return 1 + (lv ? .09 : .17) * Math.sin(j * 2.4 + i * .9) * Math.sin(i * 1.7 + j);
+      const a = j / c.sides * TAU, m = Math.max(1, (smoothSteps || n)), t = i / m;
+      const flute = lv === 0 ? .26 * Math.pow(1 - t, 3.2) * Math.cos(a * 5 + Math.sin(a * 2) * .7 + o.seed) : 0;
+      const burl = (lv === 0 ? .095 : .065) * Math.sin(a * 3 + t * 8.5 + o.seed) * Math.sin(t * 14 + j * .7);
+      return 1 + flute + burl;
+    } : null;
+    const g = tube(pts, R, c.sides, { steps: smoothSteps, uvScale: [Math.max(1, Math.round(rad * TAU / .26)), 1.4], caps: false, rough: roughFn });
+    const cnt = g.attributes.position.count, B = new Float32Array(cnt), S = c.sides + 1, rows = Math.max(1, (cnt / S | 0) - 1);
+    for (let i = 0; i < cnt; i++) B[i] = bendAt(Math.min(1, (i / S | 0) / rows));
+    g.setAttribute('aBend', new THREE.BufferAttribute(B, 1)); (tubes[lv] ??= []).push(g);
     const at = t => { const f = t * n, i = Math.min(n - 1, f | 0); return [pts[i].clone().lerp(pts[i + 1], f - i), dirs[Math.min(n, i + 1)]]; };
     if (c.bloom) { const k = Math.round(len * c.bloom); for (let i = 0; i < k; i++) { const t = lerp(c.bloomFrom ?? 0, 1, (i + r()) / k), [a, b] = at(t); sites.push({ p: a, d: b, bend: bendAt(t), lv, t }); } }
     if (lv + 1 < L.length) {
       const k = L[lv + 1], m = c.kids(len, r); let az = r() * TAU;
-      for (let i = 0; i < m; i++) { const t = clamp(lerp(c.from, 1, (i + r.range(.2, .8)) / m)), [a, b] = at(t); az += 2.4 + r.range(-.5, .5); const side = V(1, 0, 0).cross(b); if (side.lengthSq() < .01) side.set(0, 0, 1); side.normalize().applyAxisAngle(b, az); const an = r.range(...c.angle), nd = b.clone().multiplyScalar(Math.cos(an)).addScaledVector(side, Math.sin(an)); if (lv >= 1) nd.y = nd.y * .8 + .12; nd.normalize(); branch(a, nd, Math.max(.0016, R(t) * r.range(.5, .72)), k.len(r) * (lv === 0 ? 1 - (c.narrow ?? 0) * t * t : 1.12 - .5 * t), lv + 1, bendAt(t)); }
+      for (let i = 0; i < m; i++) { const t = clamp(lerp(c.from, 1, (i + r.range(.2, .8)) / m)), [a, b] = at(t); az += 2.4 + r.range(-.5, .5); const side = V(1, 0, 0).cross(b); if (side.lengthSq() < .01) side.set(0, 0, 1); side.normalize().applyAxisAngle(b, az); const an = r.range(...c.angle), nd = b.clone().multiplyScalar(Math.cos(an)).addScaledVector(side, Math.sin(an)); if (lv >= 1) nd.y = nd.y * .8 + .12; nd.normalize(); branch(a, nd, Math.max(.0022, R(t) * r.range(.54, .74)), k.len(r) * (lv === 0 ? 1 - (c.narrow ?? 0) * t * t : 1.12 - .5 * t), lv + 1, bendAt(t)); }
     }
   };
   branch(V(), V(...(o.lean ?? [0, 1, 0])).normalize(), o.radius, L[0].len(r), 0, 0);
+  // Скульптурные корневые лапы у основания старых вишен: вросли в траву и землю
+  if (hero) {
+    const roots = 5;
+    for (let k = 0; k < roots; k++) {
+      const a = k / roots * TAU + r.range(-.28, .28), reachR = o.radius * r.range(4.2, 6.2), startY = r.range(.20, .34);
+      const ca = Math.cos(a), sa = Math.sin(a), sw = r.range(-.18, .18);
+      const rp = [
+        V(ca * o.radius * .55, startY, sa * o.radius * .55),
+        V(ca * reachR * .38 - sa * sw * .3, startY * .48, sa * reachR * .38 + ca * sw * .3),
+        V(ca * reachR * .74 - sa * sw, .04, sa * reachR * .74 + ca * sw),
+        V(ca * reachR, -.14, sa * reachR),
+      ];
+      const rg = tube(rp, t => o.radius * (.44 * Math.pow(1 - t, .85) + .06), 8, { steps: 10, uvScale: [1, 1.4], caps: false });
+      rg.setAttribute('aBend', new THREE.BufferAttribute(new Float32Array(rg.attributes.position.count), 1));
+      (tubes[0] ??= []).push(rg);
+    }
+  }
   // Середина кроны для «объёмных» нормалей
   const c = V(); sites.forEach(s => c.add(s.p)); c.multiplyScalar(1 / Math.max(1, sites.length)); const ext = V(); sites.forEach(s => ext.max(V(Math.abs(s.p.x - c.x), Math.abs(s.p.y - c.y), Math.abs(s.p.z - c.z))));
   for (const s of sites) { const q = s.p.clone().sub(c).divide(ext); s.out = clamp(q.length()); s.n = q.clone().multiply(V(1, 1.1, 1)).add(V(0, .22, 0)).normalize(); }
@@ -48,14 +93,14 @@ export function grow(o) {
   return { wood, sites, center: c, extent: ext, height: total };
 }
 
-/** Старая садовая вишня: ствол короткий, крона раскидистая, концы ветвей слегка поникают. */
-export const cherrySpec = (seed, { scale = 1, lean = [.18, 1, .05], reach = null, dense = 1, lod = 0 } = {}) => ({
-  seed, lean, reach, radius: .098 * scale, height: 4.4 * scale, floor: 1.0,
+/** Старая садовая вишня: корявый атласный ствол с корневыми лапами, раскидистые сучья, поникающие цветущие ветки. */
+export const cherrySpec = (seed, { scale = 1, lean = [.18, 1, .05], reach = null, dense = 1, lod = 0, hero = false } = {}) => ({
+  seed, lean, reach, hero, radius: (hero ? .132 : .098) * scale, height: 4.4 * scale, floor: 1.0,
   levels: [
-    { len: r => r.range(1.15, 1.45) * scale, step: .15, wob: .115, up: .05, sides: lod ? 6 : 10, taper: .74, from: .72, kids: (l, r) => r.int(4, 5), angle: [.5, 1.0], bend: .02 },
-    { len: r => r.range(1.8, 2.5) * scale, step: .21, wob: .085, up: .062, sag: .75, sides: lod ? 4 : 6, taper: .34, from: .2, kids: (l, r) => Math.round(l * (lod ? 2.6 : 3.4)), angle: [.5, 1.05], bend: .16, bloom: lod ? 0 : 6 * dense, bloomFrom: .5 },
-    { len: r => r.range(.85, 1.35) * scale, step: .17, wob: .1, up: .045, sag: .95, sides: lod ? 3 : 4, taper: .3, from: .16, kids: (l, r) => Math.round(l * (lod ? 3.4 : 6.0)), angle: [.45, 1.05], bend: .22, bloom: (lod ? 6 : 14) * dense, bloomFrom: .22 },
-    { len: r => r.range(.26, .58) * scale, step: .14, wob: .11, up: .03, sag: 1.1, sides: 3, taper: .3, from: .3, kids: () => 0, angle: [.4, .9], bend: .3, bloom: (lod ? 5 : 22) * dense, bloomFrom: .05 },
+    { len: r => r.range(1.18, 1.48) * scale, step: hero ? .14 : .15, wob: hero ? .135 : .115, up: .05, sides: hero ? 14 : lod ? 6 : 10, taper: .70, from: .68, kids: (l, r) => hero ? 5 : r.int(4, 5), angle: [.48, 1.02], bend: .02 },
+    { len: r => r.range(1.85, 2.55) * scale, step: hero ? .19 : .21, wob: hero ? .105 : .085, up: .062, sag: .78, sides: hero ? 9 : lod ? 4 : 6, taper: .34, from: .18, kids: (l, r) => Math.round(l * (lod ? 2.6 : 3.4)), angle: [.48, 1.04], bend: .15, bloom: lod ? 0 : 6 * dense, bloomFrom: .48 },
+    { len: r => r.range(.85, 1.38) * scale, step: hero ? .17 : .17, wob: .105, up: .042, sag: .98, sides: hero ? 5 : lod ? 3 : 4, taper: .30, from: .16, kids: (l, r) => Math.round(l * (lod ? 3.4 : 5.4)), angle: [.44, 1.05], bend: .22, bloom: (lod ? 6 : 14) * dense, bloomFrom: .20 },
+    { len: r => r.range(.28, .58) * scale, step: .17, wob: .15, up: .02, sag: 1.25, sides: 3, taper: .18, from: .3, kids: () => 0, angle: [.4, .9], bend: .28, bloom: (lod ? 5 : 24) * dense, bloomFrom: .02 },
   ],
 });
 export const birchSpec = seed => ({
@@ -86,7 +131,7 @@ const WOOD_V = /* glsl */`
       mat3 im = mat3(instanceMatrix); o = transpose(im) * o / vec3(dot(im[0], im[0]), dot(im[1], im[1]), dot(im[2], im[2]));   // деревья вытянуты по высоте: у каждой оси свой масштаб
     #endif
     transformed += o; }`;
-const bark = (set, color = 0xffffff) => { const m = enliven(new THREE.MeshStandardMaterial({ map: set.map, normalMap: set.normalMap, normalScale: new THREE.Vector2(1.5, 1.5), roughness: .92, color }), { vPars: 'attribute float aBend;\n' + SWAY, vMain: WOOD_V, soft: true, still: true }); m.userData.depth = shadowTwin(m, { still: true }); return m; };
+const bark = (set, color = 0xffffff, nScale = 1.4) => { const m = enliven(new THREE.MeshStandardMaterial({ map: set.map, normalMap: set.normalMap, normalScale: new THREE.Vector2(nScale, nScale), ...(set.roughnessMap ? { roughnessMap: set.roughnessMap, roughness: 1.0 } : { roughness: .90 }), color }), { vPars: 'attribute float aBend;\n' + SWAY, vMain: WOOD_V, soft: true, still: true }); m.userData.depth = shadowTwin(m, { still: true }); return m; };
 let mats = null;
 // Мипы теперь сами сохраняют площадь покрытия (flora-textures.js), поэтому искусственная dFdx/dFdy-подкрутка не нужна и не кипит на 2×2 квадах.
 const LOD_ALPHA = () => '';
@@ -130,13 +175,15 @@ export function cards(list, material, { cast = true, bowl = true } = {}) {
 }
 export const TILE4x2 = (i) => [(i % 4) / 4 + .002, .5 - (i >> 2) * .5 + .002, .246, .496];
 
-/** Соцветия на побегах ближней вишни: живые фотографические пучки соцветий и молодых листьев. */
-export function blossomCards(sites, seed, { size = [.19, .30], leafy = .10, keep = .74 } = {}) {
+/** Соцветия на побегах ближней вишни: куполообразные мягкие нормали (без «шахматного» контраста карточек) и тёплый просвет. */
+export function blossomCards(sites, seed, { size = [.24, .37], leafy = .11, keep = .80 } = {}) {
   const r = rng(seed), out = [];
   for (const s of sites) {
-    if (r() > keep) continue; const isLeaf = r() < leafy + (s.lv === 1 ? .1 : 0), off = V(r.gauss(), r.gauss(), r.gauss()).multiplyScalar(.036), face = V(r.gauss(), r.gauss() * .8 + .25, r.gauss()).normalize();
-    face.addScaledVector(s.n, .7).normalize(); const n = s.n.clone().addScaledVector(face, .55).addScaledVector(V(r.gauss(), r.gauss(), r.gauss()), .16).normalize();
-    out.push({ p: s.p.clone().add(off), face, roll: r() * TAU, size: r.range(...size) * (isLeaf ? .86 : 1), bend: s.bend, ao: .44 + .56 * smooth(.1, .95, s.out), phase: r(), n, tile: TILE4x2(isLeaf ? r.int(6, 7) : r.int(0, 5)) });
+    if (r() > keep) continue; const isLeaf = r() < leafy + (s.lv === 1 ? .1 : 0), off = V(r.gauss(), r.gauss(), r.gauss()).multiplyScalar(.042), face = V(r.gauss(), r.gauss() * .8 + .25, r.gauss()).normalize();
+    face.addScaledVector(s.n, .72).normalize();
+    // Единая мягкая макро-нормаль кроны (86% сферы кроны + 14% локальный наклон) убирает резкую пестроту и рябь соцветий
+    const n = s.n.clone().addScaledVector(face, .14).addScaledVector(V(r.gauss(), r.gauss(), r.gauss()), .08).normalize();
+    out.push({ p: s.p.clone().add(off), face, roll: r() * TAU, size: r.range(...size) * (isLeaf ? .84 : 1), bend: s.bend, ao: .72 + .28 * smooth(.05, .95, s.out), phase: r(), n, tile: TILE4x2(isLeaf ? r.int(6, 7) : r.int(0, 5)) });
   }
   return out;
 }
@@ -148,7 +195,7 @@ export function farTree(tree, seed, { size = [.5, .8], tiles = 8, tile = TILE4x2
     const sz = r.range(...size), f = hang ? V(r.gauss(), 0, r.gauss()).normalize() : V(r.gauss(), r.gauss() * .8 + .2, r.gauss()).addScaledVector(s.n, .6).normalize(), x = V(0, 1, 0).cross(f).normalize(), y = f.clone().cross(x);
     if (!hang) { const a = r() * TAU, cx = x.clone(); x.multiplyScalar(Math.cos(a)).addScaledVector(y, Math.sin(a)); y.multiplyScalar(Math.cos(a)).addScaledVector(cx, -Math.sin(a)); }
     const w = hang ? .26 + sz * .16 : sz, h = sz, t = tile(r.int(0, tiles - 1)), base = P.length / 3, c = s.p.clone().addScaledVector(V(r.gauss(), r.gauss(), r.gauss()), spread); if (hang) c.y -= h * .46;
-    const ph = r(), n = s.n.clone().addScaledVector(f, .45).normalize(), ao = .4 + .6 * smooth(.1, .95, s.out);
+    const ph = r(), n = s.n.clone().addScaledVector(f, .16).normalize(), ao = .64 + .36 * smooth(.08, .95, s.out);
     for (const [u, v] of [[0, 0], [1, 0], [1, 1], [0, 1]]) { const p = c.clone().addScaledVector(x, (u - .5) * w).addScaledVector(y, (v - .5) * h); P.push(p.x, p.y, p.z); N.push(n.x, n.y, n.z); U.push(t[0] + u * t[2], t[1] + v * t[3]); B.push(s.bend + (hang ? (1 - v) * .5 : 0)); A.push(ao, ph, c.x, c.y, c.z); }
     I.push(base, base + 1, base + 2, base, base + 2, base + 3);
   }
@@ -191,10 +238,12 @@ export class Stand extends THREE.Group {
 const _look = new THREE.Matrix4(), _frame = new THREE.Frustum();
 export function treeMaterials() {
   return mats ??= {
-    cherryWood: bark(cherryBark(), 0xb9b6ba), birchWood: bark(birchBark()), lindenWood: bark(cherryBark(), 0x9a948a),
-    blossom: cardMaterial(blossomTex(), { part: true, glow: { back: .85, fwd: 1.05, pow: 3.6 } }),
-    spray: farMaterial(sprayTex(), { px: '2048., 1024.', bloom: true, alphaTest: .30, glow: { back: .68, fwd: .88, pow: 3.6 } }),
-    birch: farMaterial(birchTex(), { px: '1024., 1024.', alphaTest: .30, glow: { back: .42, fwd: .68, pow: 4.5 }, tint: 0xd0d4b8 }),
-    linden: farMaterial(lindenTex(), { px: '2048., 512.', alphaTest: .32, glow: { back: .24, fwd: .48, pow: 4.5 }, tint: 0xb0bc9e }),
+    cherryWood: bark(ASSETS.cherryBark ?? cherryBark(), ASSETS.cherryBark ? 0xdfd4cc : 0xb9b6ba, ASSETS.cherryBark ? 1.25 : 1.5),
+    birchWood: bark(birchBark()),
+    lindenWood: bark(cherryBark(), 0x9a948a),
+    blossom: cardMaterial(blossomTex(), { part: true, tint: 0xfff8f4, glow: { back: .44, fwd: .58, pow: 3.4 } }),
+    spray: farMaterial(sprayTex(), { px: '2048., 1024.', bloom: true, alphaTest: .30, tint: 0xfdf5f0, glow: { back: .38, fwd: .52, pow: 3.4 } }),
+    birch: farMaterial(birchTex(), { px: '1024., 1024.', alphaTest: .30, glow: { back: .18, fwd: .28, pow: 4.5 }, tint: 0xa5b092 }),
+    linden: farMaterial(lindenTex(), { px: '2048., 512.', alphaTest: .32, glow: { back: .20, fwd: .36, pow: 4.5 }, tint: 0xa2ae92 }),
   };
 }
