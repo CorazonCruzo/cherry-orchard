@@ -68,7 +68,7 @@ export class Atmosphere {
     let scene = null; const rooms = () => this.rooms, tasks = [
       [() => solid.old, () => { draw(solid, scene, this.sunDir); G.uSunNearM.value.copy(solid.l.shadow.matrix); G.uSunNear.value.set(this.span / solid.h, 1 / solid.l.shadow.mapSize.x); }],
       [() => crowns.old, () => { draw(crowns, scene, this.sunDir); this.crowns.take(this.r, crowns.tex); G.uCrownM.value.copy(crowns.l.shadow.matrix); }],
-      [() => wideOld, () => { sm.needsUpdate = true; render(this.sunOnly ??= [this.sun], scene, wideEye); wideOld = false; }],
+      [() => wideOld, () => { sm.needsUpdate = true; render(this.sunOnly ??= [this.sun], scene, wideEye); G.uSunWideM.value.copy(this.sun.shadow.matrix); wideOld = false; }],
       [() => study.old && this.area === 'study', () => { draw(study, scene, ROOM.uAltDir.value); ROOM.uStudyM.value.copy(study.l.shadow.matrix); }],
       [() => low.old && rooms()?.shown.dining, () => { draw(low, scene, ROOM.uLowDir.value); ROOM.uLowM.value.copy(low.l.shadow.matrix); ROOM.uLowOn.value = 1; }],
     ]; let turn = 0;

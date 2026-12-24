@@ -58,12 +58,13 @@ export class Pipeline {
       ${DEPTH}
       varying vec2 vUv; uniform highp sampler2D tShadow, tLow; uniform mediump sampler3D tNoise; uniform mat4 uShadowM, uCamM, uLowM; uniform vec2 uRes; uniform float uAO, uRays, uFar, uMist, uDust, uBeam, uHouse, uLowOn, uTime; uniform vec3 uSunDir, uAltDir; uniform vec4 uWind;
       ${BEAM_GLSL}
-      ${disc(8, 'AOD')}
+      ${disc(6, 'AOD')}
       float mn(vec3 p){ vec3 i = floor(p), f = p - i; return texture(tNoise, (i + f*f*(3. - 2.*f) + .5)/32.).r; }
       float hg(float c){ float g = .62; return (1. - g*g) / pow(1. + g*g - 2.*g*c, 1.5); }
       // Туман лежит в низине: высота отсчитывается от склона, слой толще вдали, клочья плывут за ветром. У дома его нет.
-      float mistAt(vec3 p){ float fz = -p.z - 4., side = abs(p.x) - 7., d = max(fz, side + 2.2), g = -.72 - .075*clamp(fz - 1., 0., 45.)*smoothstep(0., 10., fz) - .0012*max(side, 0.)*max(side, 0.), h = p.y - g, top = mix(.34, 1.5, smoothstep(6., 46., d));
-        float n = mn(vec3(p.x*.16 - uWind.w*.05, h*.55 - uTime*.012, p.z*.13 + uTime*.018))*.68 + mn(vec3(p.x*.47 + uTime*.03, h*1.3, p.z*.42 - uWind.w*.07))*.32;
+      float mistAt(vec3 p, bool fine){ float fz = -p.z - 4., side = abs(p.x) - 7., d = max(fz, side + 2.2), g = -.72 - .075*clamp(fz - 1., 0., 45.)*smoothstep(0., 10., fz) - .0012*max(side, 0.)*max(side, 0.), h = p.y - g, top = mix(.34, 1.5, smoothstep(6., 46., d));
+        float n = mn(vec3(p.x*.16 - uWind.w*.05, h*.55 - uTime*.012, p.z*.13 + uTime*.018));
+        if (fine) n = n * .68 + mn(vec3(p.x*.47 + uTime*.03, h*1.3, p.z*.42 - uWind.w*.07)) * .32;
         return smoothstep(.26, .74, n)*exp(-max(h, 0.)*max(h, 0.)/(top*top))*smoothstep(3., 13., d)*mix(.42, 1., smoothstep(8., 34., d)); }
       void main(){
         float z = viewZ(vUv); vec3 p = viewAt(vUv, z);
@@ -75,47 +76,47 @@ export class Pipeline {
           vec3 N = normalize(cross(dx, dy));
           float occ = 0., R = mix(.16, .9, smoothstep(1., 14., z)), a = n*6.2831853, ca = cos(a), sa = sin(a);
           float rad = clamp(R / (z * uLens.y) * .5, .004, .12); mat2 rot = mat2(ca, sa, -sa, ca); vec2 asp = vec2(uRes.y/uRes.x, 1.)*rad*(.72 + .28*n);
-          for (int i = 0; i < 8; i++) {
+          for (int i = 0; i < 6; i++) {
             vec2 o = rot*AOD[i]*length(AOD[i])*asp;   // гуще у самой точки: контактная тень
             vec3 q = viewPos(vUv + o) - p; float len = length(q);
             occ += max(0., dot(q/len, N) - .12) * (1. - smoothstep(R*.2, R, len));
           }
-          ao = clamp(1. - occ / 8. * 2.3, 0., 1.);
+          ao = clamp(1. - occ / 6. * 2.3, 0., 1.);
           ao = mix(ao, 1., smoothstep(30., 60., z));
         }
         vec3 eye = uCamM[3].xyz, dir = (uCamM * vec4(p, 0.)).xyz; float far = length(dir); dir /= far;
         float ray = 0.;
         if (uRays > 0.) {
           float len = min(far, uFar), acc = 0., dusty = 0., room = 0.;
-          for (int i = 0; i < 10; i++) {
-            float k = (float(i) + n) * .1, t = k*k*len, seg = k * len * .2 * exp(-t*.045);
-            vec3 q = eye + dir*t; vec4 s = uShadowM * vec4(q, 1.); vec2 e = abs(s.xy - .5);
+          for (int i = 0; i < 8; i++) {
+            float k = (float(i) + n) * .125, t = k*k*len, seg = k * len * .25 * exp(-t*.045);
+            vec3 q = eye + dir*t;
             bool home = uHouse > .5 && q.z > 2.62 && q.z < 11.06 && abs(q.x) < 7.36 && q.y < 3.3;
             if (home && q.x < -1.5 && q.z > 6.68) continue;
             float lit;
             if (home && uLowOn > .5 && q.x > -1.34 && q.x < 4.9 && q.z < 7.9) { vec4 l = uLowM * vec4(q, 1.); lit = step(l.z - .0004, texture2D(tLow, l.xy).r); }
-            else lit = max(e.x, e.y) < .499 ? step(s.z - .0004, texture2D(tShadow, s.xy).r) : home ? 0. : 1.;
+            else { vec4 s = uShadowM * vec4(q, 1.); vec2 e = abs(s.xy - .5); lit = max(e.x, e.y) < .499 ? step(s.z - .0004, texture2D(tShadow, s.xy).r) : home ? 0. : 1.; }
             if (home) dusty += lit*seg; else acc += lit*seg;
           }
-          if (uBeam > .01) { vec2 b = beamSpan(eye, dir, len, uAltDir); if (b.y > b.x) { float st = (b.y - b.x)/7.; for (int i = 0; i < 7; i++) { vec3 q = eye + dir*(b.x + (float(i) + n)*st); room += st*studyBeam(q, uAltDir)*(.55 + .9*mn(q*vec3(2.1, 2.6, 2.1) + vec3(uTime*.03, -uTime*.02, uTime*.017))); } } }
+          if (uBeam > .01) { vec2 b = beamSpan(eye, dir, len, uAltDir); if (b.y > b.x) { float st = (b.y - b.x)/6.; for (int i = 0; i < 6; i++) { vec3 q = eye + dir*(b.x + (float(i) + n)*st); float mote = mn(q*vec3(2.3, 2.8, 2.3) + vec3(uTime*.03, -uTime*.02, uTime*.017)) * .7 + mn(q*vec3(5.1, 4.4, 5.1) - vec3(uTime*.02, uTime*.015, 0.)) * .3; room += st*studyBeam(q, uAltDir)*(.38 + 1.15*mote); } } }
           float k = hg(dot(dir, uSunDir))*.08 + .018; ray = (acc + dusty*uDust)*k + room*uDust*uBeam*(hg(dot(dir, uAltDir))*.05 + .035);
         }
         float mist = 0.;
         if (uMist > .002) {
           float len = min(far, 110.), acc = 0.;
           float t0 = 0.; if (eye.y > .9) t0 = dir.y < -.001 ? min((eye.y - .9)/-dir.y, len) : len; if (dir.z < -.01) t0 = max(t0, (eye.z + 6.)/-dir.z); else if (eye.z > -6.) t0 = len;
-          if (t0 < len) { float span = len - t0; for (int i = 0; i < 8; i++) { float a = (float(i) + n)*.125; acc += mistAt(eye + dir*(t0 + a*a*span))*a*span*.25; } mist = 1. - exp(-acc*uMist*.105); }
+          if (t0 < len) { float span = len - t0; for (int i = 0; i < 6; i++) { float a = (float(i) + n)/6.; acc += mistAt(eye + dir*(t0 + a*a*span), i < 3)*a*span*(2./6.); } mist = 1. - exp(-acc*uMist*.105); }
         }
         gl_FragColor = vec4(ao, ray, z, mist);
-      }`, { ...D, uCamM: A.uCamM, tShadow: G.tSunWide, tNoise: { value: noiseTex() }, uShadowM: { value: new THREE.Matrix4() }, uRes: { value: new THREE.Vector2() }, uAO: { value: 1 }, uRays: { value: 1 }, uFar: { value: 34 }, uSunDir: G.uSunDir, uAltDir: ROOM.uAltDir, tLow: ROOM.tLow, uLowM: ROOM.uLowM, uLowOn: ROOM.uLowOn, uWind: G.uWind, uTime: G.uTime, uMist: { value: 0 }, uDust: { value: 5 }, uBeam: { value: 14 }, uHouse: { value: 1 } });
+      }`, { ...D, uCamM: A.uCamM, tShadow: G.tSunWide, tNoise: { value: noiseTex() }, uShadowM: { value: new THREE.Matrix4() }, uRes: { value: new THREE.Vector2() }, uAO: { value: 1 }, uRays: { value: 1 }, uFar: { value: 34 }, uSunDir: G.uSunDir, uAltDir: ROOM.uAltDir, tLow: ROOM.tLow, uLowM: ROOM.uLowM, uLowOn: ROOM.uLowOn, uWind: G.uWind, uTime: G.uTime, uMist: { value: 0 }, uDust: { value: 5 }, uBeam: { value: 11.8 }, uHouse: { value: 1 } });
 
     this.mBlur = pass(/* glsl */`
       varying vec2 vUv; uniform sampler2D tA; uniform vec2 uStep;
       void main(){
         vec4 c = T(tA, vUv); vec3 s = c.xyw; float w = 1., k0 = 1./(c.z*.03 + .01);
-        for (int i = -3; i <= 3; i++) { if (i == 0) continue;
+        for (int i = -2; i <= 2; i++) { if (i == 0) continue;
           vec4 q = T(tA, vUv + uStep*float(i));
-          float k = exp(-float(i*i)*.12 - abs(q.z - c.z)*k0); s += q.xyw*k; w += k; }
+          float k = exp(-float(i*i)*.22 - abs(q.z - c.z)*k0); s += q.xyw*k; w += k; }
         s /= w; gl_FragColor = vec4(s.xy, c.z, s.z);
       }`, { tA: { value: null }, uStep: { value: new THREE.Vector2() } });
 
@@ -140,7 +141,8 @@ export class Pipeline {
       varying vec2 vUv; uniform sampler2D tA, tB; uniform vec2 uPx; uniform float uMix;
       vec3 S(vec2 o){ return T(tA, vUv + o*uPx, uPx).rgb; }
       void main(){
-        vec3 c = S(vec2(0.))*.25 + (S(vec2(1.,0.)) + S(vec2(-1.,0.)) + S(vec2(0.,1.)) + S(vec2(0.,-1.)))*.125 + (S(vec2(1.,1.)) + S(vec2(-1.,1.)) + S(vec2(1.,-1.)) + S(vec2(-1.,-1.)))*.0625;
+        // Точная билинейная форма ядра [1,2,1]^2/16: 4 выборки вместо 9 с тем же самым ореолом
+        vec3 c = (S(vec2(-.5,-.5)) + S(vec2(.5,-.5)) + S(vec2(-.5,.5)) + S(vec2(.5,.5)))*.25;
         gl_FragColor = vec4(mix(T(tB, vUv, uPx*.5).rgb, c, uMix), 1.);
       }`, { tA: { value: null }, tB: { value: null }, uPx: { value: new THREE.Vector2() }, uMix: { value: .6 } });
 
@@ -151,9 +153,10 @@ export class Pipeline {
       float coc(float z){ return clamp(uAp * (1. - uFocus/max(z,.05)), -uMax*.7, uMax); }
       vec3 tame(vec3 q){ return q / (1. + max(q.r, max(q.g, q.b))); }
       void main(){
-        float z = viewZ(vUv), own = abs(coc(z)), most = own; vec3 c = tame(T(tHalf, vUv).rgb); float tot = 1.;
+        float z = viewZ(vUv), own = abs(coc(z)), most = own, maxC = max(uAp, .7 * uMax); vec3 c = tame(T(tHalf, vUv).rgb); float tot = 1.;
         for (int i = 0; i < 24; i++) {
-          float rad = sqrt(float(i + 1)/24.)*uMax; vec2 uv = vUv + BOKEH[i]*uPx*uMax;
+          float rad = sqrt(float(i + 1)/24.)*uMax; if (rad - 1.2 > maxC) break;
+          vec2 uv = vUv + BOKEH[i]*uPx*uMax;
           float sz = viewZ(uv), s = abs(coc(sz)); if (sz > z) s = min(s, own*2.); else if (sz < z - .02*z) most = max(most, s*smoothstep(rad - 1.2, rad + 1.2, s));
           c += mix(c/tot, tame(T(tHalf, uv).rgb), smoothstep(rad - 1.2, rad + 1.2, s)); tot += 1.;
         }
@@ -162,7 +165,7 @@ export class Pipeline {
 
     this.mSoft = pass(/* glsl */`
       varying vec2 vUv; uniform sampler2D tA; uniform vec2 uPx;
-      void main(){ vec4 s = T(tA, vUv)*4.; for (int i = 0; i < 4; i++) { vec2 o = i < 2 ? vec2(i == 0 ? 1. : -1., 0.) : vec2(0., i == 2 ? 1. : -1.); s += T(tA, vUv + o*uPx)*2. + T(tA, vUv + vec2(o.x - o.y, o.x + o.y)*uPx); } gl_FragColor = s/16.; }`, { tA: { value: null }, uPx: { value: new THREE.Vector2() } });
+      void main(){ gl_FragColor = (T(tA, vUv + vec2(-.5,-.5)*uPx) + T(tA, vUv + vec2(.5,-.5)*uPx) + T(tA, vUv + vec2(-.5,.5)*uPx) + T(tA, vUv + vec2(.5,.5)*uPx))*.25; }`, { tA: { value: null }, uPx: { value: new THREE.Vector2() } });
 
     this.mFinal = pass(/* glsl */`
       varying vec2 vUv; uniform sampler2D tCol, tBloom, tDof, tAir; uniform float uBloom, uDof, uSat, uContrast, uVig, uFade, uAspect, uHasAir, uRoll, uGrain; uniform vec3 uShT, uLiT; uniform vec2 uAirPx, uPx;
@@ -177,7 +180,7 @@ export class Pipeline {
           c = withAir(c, best/w, vUv);
         }
         if (uDof > .5) { vec4 d = T(tDof, vUv); c = mix(c, d.rgb, smoothstep(.55, 1.7, d.a)); }
-        c += T(tBloom, vUv, uAirPx).rgb * uBloom;
+        c += T(tBloom, vUv, uAirPx * 2.).rgb * uBloom;
         vec2 q = (vUv - .5) * vec2(mix(1., uAspect, .45), 1.); float v = smoothstep(.28, .95, length(q)); c *= 1. - uVig*v*v;
         c = ACESFilmicToneMapping(c);
         c = pow(clamp(c, 0., 1.), vec3(1./2.2));
@@ -218,7 +221,7 @@ export class Pipeline {
     this.main = new THREE.WebGLRenderTarget(w, h, { ...hdr, depthBuffer: true, depthTexture: depth, samples: this.opts.samples });
     // половинные и меньшие — от размера, кратного 32: тогда любая доля кадра делится пополам пять раз без остатка
     const W = Math.ceil(w / 32) * 32, H = Math.ceil(h / 32) * 32, rt = (k, o = hdr) => new THREE.WebGLRenderTarget(W >> k, H >> k, o), near = { ...hdr, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }, glow = { ...hdr, format: THREE.RGBFormat, internalFormat: 'R11F_G11F_B10F' };
-    this.air = [rt(1, near), rt(1, near)]; this.half = rt(1); this.dof = rt(1); this.soft = rt(1); this.page = new THREE.WebGLRenderTarget(w, h, { ...hdr, type: THREE.HalfFloatType }); this.down = [1, 2, 3, 4, 5].map(k => rt(k, glow)); this.up = [1, 2, 3, 4].map(k => rt(k, glow));
+    this.air = [rt(1, near), rt(1, near)]; this.half = rt(1); this.dof = rt(1); this.soft = rt(1); this.page = new THREE.WebGLRenderTarget(w, h, { ...hdr, type: THREE.HalfFloatType }); this.down = [2, 3, 4, 5].map(k => rt(k, glow)); this.up = [2, 3, 4].map(k => rt(k, glow));
     this.whole = [this.main, this.page]; this.parts = [...this.air, this.half, this.dof, this.soft, ...this.down, ...this.up]; this.setShare(this.share);
   }
   /** Доля полного кадра по стороне, 0…1. Меняется хоть каждый кадр и ничего не стоит: сдвигается только окно просмотра. Шаг — 32 точки. */
@@ -246,11 +249,11 @@ export class Pipeline {
     S.uRayCol.value.copy(L.raysCol).multiplyScalar(rays ? L.rays : 0);
     if (air) {
       const u = this.mAir.uniforms; u.uShadowM.value.copy(sun.shadow.matrix);
-      u.uRes.value.set(hw, hh); u.uAO.value = o.ao ? 1 : 0; u.uRays.value = rays ? 1 : 0; u.uMist.value = L.mist; u.uDust.value = L.dust; u.uBeam.value = L.beam && L.dust > .01 ? 14 : 0; u.uHouse.value = L.house ? 1 : 0;
+      u.uRes.value.set(hw, hh); u.uAO.value = o.ao ? 1 : 0; u.uRays.value = rays ? 1 : 0; u.uMist.value = L.mist; u.uDust.value = L.dust; u.uBeam.value = L.beam && L.dust > .01 ? 11.8 : 0; u.uHouse.value = L.house ? 1 : 0;
       this._draw(this.mAir, this.air[0]);
       const b = this.mBlur.uniforms;
-      b.tA.value = this.air[0].texture; b.uStep.value.set(1.25 / hw, 0); this._draw(this.mBlur, this.air[1]);
-      b.tA.value = this.air[1].texture; b.uStep.value.set(0, 1.25 / hh); this._draw(this.mBlur, this.air[0]);
+      b.tA.value = this.air[0].texture; b.uStep.value.set(1.55 / hw, 0); this._draw(this.mBlur, this.air[1]);
+      b.tA.value = this.air[1].texture; b.uStep.value.set(0, 1.55 / hh); this._draw(this.mBlur, this.air[0]);
     }
     S.tAir.value = this.air[0].texture; const c = this.mHalf.uniforms; c.tCol.value = this.main.texture; c.uHasAir.value = air ? 1 : 0;
     // боке — только на настоящих крупных планах (стол, самовар, порог), общие виды и комнаты остаются бритвенно живыми

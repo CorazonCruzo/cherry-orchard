@@ -81,7 +81,7 @@ float studySun(vec3 p, vec3 n){
 // Полутень честная — по расстоянию до преграды: переплёты читаются на паркете, у стены края тают.
 float lowSun(vec3 p, vec3 n){
   vec3 q = (uLowM*vec4(p, 1.)).xyz; vec2 c = abs(q.xy - .5); if (max(c.x, c.y) > .495) return 0.;
-  return sunTaps(tLow, q, sunSlope(n, uLowDir, uLowMeters), 1./float(textureSize(tLow, 0).x), 1./uLowMeters.y, .050, .0085);
+  return sunTaps(tLow, q, sunSlope(n, uLowDir, uLowMeters), 1./float(textureSize(tLow, 0).x), 1./uLowMeters.y, .062, .0115);
 }`;
 
 // ── Расчёт ───────────────────────────────────────────────────────────────────
@@ -91,7 +91,7 @@ export const altOf = d => [-Math.max(Math.abs(d[0]), .30), d[1], d[2]];
 export const lowOf = d => { const z = Math.max(.12, Math.abs(d[2])), x = clamp(d[0] / z, -.72, .72), y = clamp(.27 + (d[1] / z - .404) * .1, .25, .32), l = Math.hypot(x, y, 1); return [x / l, y / l, -1 / l]; };
 const ALB = { // отражающая способность: пол, низ стен, верх стен, потолок
   dining: [[.27, .17, .095], [.62, .58, .48], [.60, .54, .40], [.80, .78, .72]], kitchen: [[.30, .22, .14], [.74, .72, .66], [.74, .72, .66], [.72, .70, .64]],
-  seni: [[.24, .15, .085], [.46, .47, .40], [.62, .60, .53], [.56, .54, .46]], nursery: [[.44, .38, .28], [.68, .64, .54], [.62, .62, .56], [.82, .81, .76]], study: [[.11, .062, .034], [.10, .052, .028], [.26, .20, .12], [.62, .58, .50]],
+  seni: [[.24, .15, .085], [.46, .47, .40], [.62, .60, .53], [.56, .54, .46]], nursery: [[.44, .38, .28], [.68, .64, .54], [.62, .62, .56], [.82, .81, .76]], study: [[.23, .16, .10], [.58, .55, .46], [.54, .56, .48], [.80, .78, .72]],
 };
 
 export class RoomLight {

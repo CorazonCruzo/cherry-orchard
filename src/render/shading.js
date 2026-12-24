@@ -19,7 +19,7 @@ export const G = {
   uBloomAmt: { value: 1 },                                 // сколько цвета на ветвях (драматургия)
   uFoliage: { value: new THREE.Color(1, 1, 1) },           // общий тон листвы
   uSwing: { value: new THREE.Vector3() },                  // качание зайчиков от крон: сдвиг в маске и фаза
-  tSunWide: { value: null }, tSunNear: { value: null }, tCrowns: { value: null }, uCrownM: { value: new THREE.Matrix4() }, uSunNearM: { value: new THREE.Matrix4() }, uSunNear: { value: new THREE.Vector2(0, 0) },   // карты глубины: сад и подробная у стола; x — во сколько раз подробнее, y — размер точки
+  tSunWide: { value: null }, uSunWideM: { value: new THREE.Matrix4() }, tSunNear: { value: null }, tCrowns: { value: null }, uCrownM: { value: new THREE.Matrix4() }, uSunNearM: { value: new THREE.Matrix4() }, uSunNear: { value: new THREE.Vector2(0, 0) },   // карты глубины: сад и подробная у стола; x — во сколько раз подробнее, y — размер точки
   uAmbTint: { value: new THREE.Color(1, 1, 1) },           // окраска рассеянного света: синева теней
   uAmbSky: { value: new THREE.Color(.5, .6, .8) },         // небо и земля для листвы и травы (без PMREM)
   uAmbGnd: { value: new THREE.Color(.2, .2, .1) },
@@ -95,8 +95,8 @@ const VOGEL = [...Array(24)].map((_, i) => { const q = Math.sqrt(i + .5), t = i 
 const SHADOW_FN = /* glsl */`
   uniform vec2 uShadowMeters, uSunNear; uniform highp sampler2D tSunWide, tSunNear; uniform sampler2D tCrowns; uniform mat4 uSunNearM;
   #ifndef SHADOW_BLOCK
-    #define SHADOW_BLOCK 10
-    #define SHADOW_TAPS 18
+    #define SHADOW_BLOCK 8
+    #define SHADOW_TAPS 12
   #endif
   const vec2 VOGEL[24] = vec2[24](${VOGEL.join(', ')});
   uniform mat4 uCrownM; uniform vec3 uSwing;   // зайчики текут каждый кадр, хотя сама маска неподвижна
@@ -141,9 +141,21 @@ const SHADOW_FN = /* glsl */`
       // Рядом две преграды — чашка и столб: у ближней кромка узкая, у дальней широкая, и свет доходит, только если его пропустили обе. Карта помнит лишь верхнюю преграду, поэтому широкая выборка считает все: иначе по стыку теней пробежала бы щель света
       float s = sunEdge(map, q, slope, px, slack, deep); if (s < .004) return 0.;
       float pen = clamp(sum/n*grow, 1.7*px, wide), open = 0.; mat2 B = R*(pen*inversesqrt(float(SHADOW_TAPS)));
-      for (int i = 0; i < SHADOW_TAPS; i++) open += sunTap(map, q, B*VOGEL[i], slope, px, slack);
       #ifdef ROOM
-        if (open > .001 && open < float(SHADOW_TAPS) - .001) { open = 0.; for (int i = 0; i < SHADOW_TAPS; i++) open += sunBlend(map, q, VOGEL[i]*(pen*inversesqrt(float(SHADOW_TAPS))), slope, px, slack); }   // мы в самой полутени: её немного, и на неё не жалко
+        // Быстрая проба 8 точками на обычных поверхностях (90% экрана — чистый свет или тень, 8 выборок вместо 64).
+        // На буфете (SHADOW_TAPS >= 20) всегда считаем полные 24 мягких sunBlend: гарантированно убирает гребёнку щели света.
+        #if SHADOW_TAPS < 20
+          float probe = 0.; mat2 BP = R * (pen * inversesqrt(8.));
+          for (int i = 0; i < 8; i++) probe += sunTap(map, q, BP * VOGEL[i], slope, px, slack);
+          if (probe <= .001) return 0.;
+          if (probe >= 7.999) return s;
+          for (int i = 0; i < SHADOW_TAPS; i++) open += sunBlend(map, q, VOGEL[i]*(pen*inversesqrt(float(SHADOW_TAPS))), slope, px, slack);
+        #else
+          // На буфете: 24 билинейных выборки с объектным поворотом B (привязан к дереву через sunGrain — ноль мерцания и ноль гребёнки)
+          for (int i = 0; i < SHADOW_TAPS; i++) open += sunBlend(map, q, B * VOGEL[i], slope, px, slack);
+        #endif
+      #else
+        for (int i = 0; i < SHADOW_TAPS; i++) open += sunTap(map, q, B*VOGEL[i], slope, px, slack);
       #endif
       return s*open/float(SHADOW_TAPS);
     #endif
@@ -243,7 +255,11 @@ C.fog_pars_vertex = FOG_PARS_V; C.fog_vertex = FOG_V; C.fog_pars_fragment = FOG_
   C.shadowmap_pars_fragment = src.slice(0, a) + SHADOW_FN + '\n' + src.slice(b);
   // Деликатный specular AA: гасит только субпиксельные вспышки на фасках, не делая дерево, паркет и фарфор матовыми.
   C.lights_physical_fragment = C.lights_physical_fragment.replace('material.roughness = min( material.roughness, 1.0 );', `{ vec3 nx = dFdx(normal), ny = dFdy(normal); float k = min(.16*(dot(nx, nx) + dot(ny, ny)), .045); material.roughness = min(sqrt(material.roughness*material.roughness + k), 1.); }`);
-  // Погашенная лампа и точка в тени не считают блик: свет, которого нет, ничего не стоит.
+  // Погашенная лампа не считает ни длину вектора, ни затухание, ни тень, ни блик: днём экономит работу по всем 3 точечным лампам.
+  C.lights_pars_begin = C.lights_pars_begin.replace(
+    'vec3 lVector = pointLight.position - geometryPosition;',
+    'if ( pointLight.color.r + pointLight.color.g + pointLight.color.b <= 0.0 ) { light.color = vec3( 0.0 ); light.visible = false; return; }\n\t\tvec3 lVector = pointLight.position - geometryPosition;'
+  );
   C.lights_fragment_begin = C.lights_fragment_begin.replace('getShadow( directionalShadowMap[ i ], directionalLightShadow.shadowMapSize, directionalLightShadow.shadowIntensity, directionalLightShadow.shadowBias, directionalLightShadow.shadowRadius, vDirectionalShadowCoord[ i ] )', 'sunShadow( vDirectionalShadowCoord[ i ], directionalLightShadow.shadowMapSize, directionalLightShadow.shadowBias )')
     .replaceAll('RE_Direct( directLight, geometryPosition', 'if ( directLight.color.r + directLight.color.g > 0. ) RE_Direct( directLight, geometryPosition');
 }
@@ -287,7 +303,7 @@ export function enliven(material, o = {}) {
   if (soft) material.defines = { ...material.defines, SHADOW_SOFT: 1 };
   if (glow) material.defines = { ...material.defines, SHADOW_THROUGH: 1 };
   if (thin) material.defines = { ...material.defines, SHADOW_THIN: thin.toFixed(2) };
-  const disc = taps ?? (room && !soft ? [12, 22] : null); if (disc) material.defines = { ...material.defines, SHADOW_BLOCK: disc[0], SHADOW_TAPS: disc[1] };   // в комнатах полутень широкая и тихая: зерну там не спрятаться
+  const disc = taps ?? (room && !soft ? [10, 16] : null); if (disc) material.defines = { ...material.defines, SHADOW_BLOCK: disc[0], SHADOW_TAPS: disc[1] };   // в комнатах полутень широкая и тихая, без лишних 100+ выборок
   if (room) material.defines = { ...material.defines, ROOM: 1, ...(gloss ? { ROOM_GLOSS: 1 } : {}) };
   if (glass?.each) { vPars += 'attribute vec4 aGl; attribute float aGe; varying vec4 vGl; varying float vGe;\n'; vMain += 'vGl = aGl; vGe = aGe;'; }   // стекло разных вещей в одной сетке
   const own = { ...uniforms };

@@ -15,5 +15,5 @@ export function releaseTextures(renderer, scene, banks = []) {
   scene.traverse(o => { for (const m of [o.material, o.customDepthMaterial].flat()) { if (!m) continue; for (const k in m) take(m[k]); for (const u of Object.values(m.userData?.uniforms ?? {})) take(u.value); for (const u of Object.values(m.uniforms ?? {})) take(u.value); } });
   for (const b of banks) for (const u of Object.values(b)) take(u.value);
   for (const t of all) renderer.initTexture(t);
-  for (const t of all) { const i = t.image; if (typeof HTMLCanvasElement !== 'undefined' && i instanceof HTMLCanvasElement) i.width = i.height = 1; else if (t.isDataTexture && i.data) i.data = null; t.onUpdate = null; }
+  for (const t of all) { const i = t.image; if (typeof HTMLCanvasElement !== 'undefined' && i instanceof HTMLCanvasElement) i.width = i.height = 1; else if (t.isDataTexture && i.data) { i.data = null; if (t.mipmaps?.length) t.mipmaps = []; } t.onUpdate = null; }
 }

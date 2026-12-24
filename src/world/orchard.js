@@ -1,8 +1,11 @@
-// Посадка: геройские вишни у веранды, ряды старого сада на склоне, берёзы и липы по краю, скамья.
+// Посадка: геройские вишни у веранды, ряды старого сада на склоне (многоракурсные импосторы), берёзы и липы по краю, скамья.
 import * as THREE from 'three';
 import { rng, V, merge, put, beam, mesh, TAU } from '../core/util.js';
 import { groundY, pathX } from './layout.js';
 import { grow, cherrySpec, birchSpec, lindenSpec, blossomCards, cards, farTree, instanced, treeMaterials, Stand } from './trees.js';
+import { bakeTreeImpostor } from './impostor.js';
+import { cherryBark, birchBark } from './textures.js';
+import { sprayTex, birchTex, lindenTex } from './flora-textures.js';
 
 const at = (x, z) => V(x, groundY(x, z) - .04, z);
 export const HEROES = [
@@ -18,32 +21,55 @@ export function plan() {
     const z = -11.4 - row * 4.9 + r.range(-.7, .7), x = i * 4.7 + (row % 2) * 2.2 + r.range(-.8, .8); if (Math.abs(x - pathX(z)) < 2.05 || r() < .07) continue;
     const s = r.range(.92, 1.24), t = { p: at(x, z), ry: r() * TAU, s, sy: r.range(.9, 1.08) }, d = Math.hypot(x, z); (d < 19 ? near : d < 34 ? mid : far).push(t);
   }
-  for (const [x, z] of [[-11.5, -7.5], [-12.5, -.5], [10.8, -8.2], [11.6, -2.8]]) near.push({ p: at(x, z), ry: r() * TAU, s: r.range(.9, 1.1), sy: 1 });
+  for (const [x, z] of [[-11.5, -7.5], [-12.5, -.5], [10.8, -8.2], [11.6, -2.8], [-12.2, 8.8], [-13.6, 5.4]]) near.push({ p: at(x, z), ry: r() * TAU, s: r.range(.95, 1.15), sy: 1 });
   return { near, mid, far, heroes: HEROES.map(h => ({ p: at(h.x, h.z), s: h.s })) };
 }
 
-export async function buildOrchard(layout, breathe) {
+export async function buildOrchard(layout, breathe, renderer) {
   const group = new THREE.Group(), M = treeMaterials(); group.name = 'сад';
-  // Четыре вишни у веранды: каждая сама по себе, чтобы та, что за спиной, не рисовалась
+  // Четыре вишни у веранды: объёмные 3D с обрезанными шестиугольными соцветиями
   for (const h of HEROES) {
-    const t = grow(cherrySpec(h.seed, { scale: h.s, lean: h.lean, reach: h.reach, dense: 1 })), p = at(h.x, h.z), wood = mesh(merge([put(t.wood(), [p.x, p.y, p.z])], { aBend: 1 }), M.cherryWood, { name: 'вишня у веранды: ветви' }); // aBend сохраняется
+    const t = grow(cherrySpec(h.seed, { scale: h.s, lean: h.lean, reach: h.reach, dense: 1 })), p = at(h.x, h.z), wood = mesh(merge([put(t.wood(), [p.x, p.y, p.z])], { aBend: 1 }), M.cherryWood, { name: 'вишня у веранды: ветви' });
     wood.customDepthMaterial = M.cherryWood.userData.depth; wood.geometry.computeBoundingSphere(); wood.geometry.boundingSphere.radius += .6; group.add(wood);
     for (const s of t.sites) s.p.add(p); const bloom = cards(blossomCards(t.sites, h.seed + 1), M.blossom); bloom.name = 'вишня у веранды: цвет'; group.add(bloom); await breathe();
   }
-  const stand = group.userData.stand = new Stand(); group.add(stand); const third = (a, k) => a.filter((_, i) => i % 3 === k), half = (a, k) => a.filter((_, i) => i % 2 === k);
-  // Сад на склоне: три породы одного сорта, каждая размножена
-  for (let k = 0; k < 3; k++) {
-    const t = grow(cherrySpec(140 + k * 7, { lod: 1, scale: 1, lean: [.12 * (k - 1), 1, .08] })), close = third(layout.near, k);
-    group.add(instanced(t.wood(), M.cherryWood, close), instanced(farTree(t, k + 40, { size: [.41, .67], spread: .11 }), M.spray, close, { cast: true }));
-    stand.plant(third(layout.mid, k), [t.wood(3), M.cherryWood], [farTree(t, k + 50, { size: [.74, 1.16], count: 180, spread: .15 }), M.spray]);
-    stand.plant(third(layout.far, k), [t.wood(2), M.cherryWood], [farTree(t, k + 60, { size: [1.16, 1.80], count: 112, spread: .18 }), M.spray]); await breathe();
+  const stand = group.userData.stand = new Stand(), impostorMats = group.userData.impostorMats = []; group.add(stand);
+  const third = (a, k) => a.filter((_, i) => i % 3 === k), half = (a, k) => a.filter((_, i) => i % 2 === k);
+  // Ближние вишни вдоль дорожки + у окна кабинета и бокового крыла оставляем в лёгком объёмном 3D; остальные ~220 деревьев — 6-ракурсные импосторы
+  const safeFromOrchard = t => Math.hypot(t.p.x - 4.5, t.p.z + 10.5) > 2.4;
+  const nearWindow = t => (Math.hypot(t.p.x + 12.2, t.p.z - 8.8) < 1.5) || (Math.hypot(t.p.x - 11.6, t.p.z + 2.8) < 1.5);
+  const nearSafe = layout.near.filter(safeFromOrchard);
+  const winCherries = nearSafe.filter(nearWindow), otherNear = nearSafe.filter(t => !nearWindow(t)).sort((a, b) => Math.hypot(a.p.x, a.p.z + 6) - Math.hypot(b.p.x, b.p.z + 6));
+  const close3d = [...otherNear.slice(0, 4), ...winCherries], restCherries = [...otherNear.slice(4), ...layout.mid, ...layout.far];
+  {
+    const t = grow(cherrySpec(140, { lod: 1, scale: 1, lean: [-.12, 1, .08] }));
+    group.add(instanced(t.wood(3), M.cherryWood, close3d), instanced(farTree(t, 40, { size: [.41, .66], count: 220, spread: .11 }), M.spray, close3d, { cast: true }));
   }
-  // Берёзы и липы по краю усадьбы
+  const cb = cherryBark().map, bb = birchBark().map, sp = sprayTex(), bt = birchTex(), lt = lindenTex();
+  for (let k = 0; k < 3; k++) {
+    const t = grow(cherrySpec(140 + k * 7, { lod: 1, scale: 1, lean: [.12 * (k - 1), 1, .08] }));
+    const wG = t.wood(3), fG = farTree(t, k + 45, { size: [.50, .82], count: 290, spread: .13 });
+    const imp = bakeTreeImpostor(renderer, { woodGeo: wG, woodMap: cb, woodTint: 0xb9b6ba, foliageGeo: fG, foliageMap: sp, foliageTint: 0xffffff, bgColor: 0xe9e6e0, tile: 352, glow: [.62, .85, 4], bloom: true, cut: .32, swayK: 1.0 });
+    wG.dispose(); fG.dispose(); impostorMats.push(imp.mat);
+    stand.plant(third(restCherries, k), [imp.geo, imp.mat, true]);
+    await breathe();
+  }
+  // Берёзы и липы по краю усадьбы: две ближние липы напротив двери сеней оставляем в лёгком объёмном 3D, остальные — чёткие импосторы (416 px)
   const r = rng(9), birches = [], limes = []; for (const [x, z, n] of [[-17, -15, 5], [-22, -27, 5], [15.5, -20, 4], [24, -36, 5], [-13.5, 8, 2], [-9, -58, 4], [9, -62, 4]]) for (let i = 0; i < n; i++) birches.push({ p: at(x + r.gauss() * 3.2, z + r.gauss() * 3.4), ry: r() * TAU, s: r.range(.82, 1.12), sy: r.range(.95, 1.12) });
   for (const [x, z] of [[17, -9], [18, -2], [18.5, 5], [-17, 2], [-18, 9.5], [21, -15], [-24, -8], [13, 15], [-5, 17], [4, 18.5], [-13, 15], [30, -24], [-32, -20]]) limes.push({ p: at(x, z), ry: r() * TAU, s: r.range(.85, 1.12), sy: r.range(.92, 1.1) });
+  const closeLimes = limes.filter(t => t.p.x > 16 && t.p.z > -4 && t.p.z < 7), farLimes = limes.filter(t => !closeLimes.includes(t));
   for (let k = 0; k < 2; k++) {
-    const b = grow(birchSpec(31 + k * 5)); stand.plant(half(birches, k), [b.wood(2), M.birchWood], [farTree(b, 70 + k, { size: [.78, 2.1], tiles: 4, tile: i => [i * .25 + .004, .004, .242, .992], count: 440, hang: true, spread: .24 }), M.birch]); await breathe();
-    const l = grow(lindenSpec(51 + k * 5)); stand.plant(half(limes, k), [l.wood(2), M.lindenWood], [farTree(l, 80 + k, { size: [.84, 1.45], tiles: 4, tile: i => [i / 4 + .003, .005, .244, .99], count: 580, spread: .36 }), M.linden]); await breathe();
+    const b = grow(birchSpec(31 + k * 5)), bw = b.wood(2), bf = farTree(b, 70 + k, { size: [.80, 2.1], tiles: 4, tile: i => [i * .25 + .004, .004, .242, .992], count: 440, hang: true, spread: .24 });
+    const bi = bakeTreeImpostor(renderer, { woodGeo: bw, woodMap: bb, woodTint: 0xffffff, foliageGeo: bf, foliageMap: bt, foliageTint: 0xa9ad8a, bgColor: 0x8e9b64, tile: 416, glow: [.38, .65, 5], cut: .32, swayK: 1.35 });
+    bw.dispose(); bf.dispose(); impostorMats.push(bi.mat);
+    stand.plant(half(birches, k), [bi.geo, bi.mat, true]); await breathe();
+
+    const l = grow(lindenSpec(51 + k * 5)), lw = l.wood(2), lf = farTree(l, 80 + k, { size: [.84, 1.45], tiles: 4, tile: i => [i / 4 + .003, .005, .244, .99], count: 520, spread: .36 });
+    if (k === 0 && closeLimes.length) stand.plant(closeLimes, [lw, M.lindenWood, true], [lf, M.linden, true]);
+    const li = bakeTreeImpostor(renderer, { woodGeo: lw, woodMap: cb, woodTint: 0x9a948a, foliageGeo: lf, foliageMap: lt, foliageTint: 0x7f8c74, bgColor: 0x5c6e46, tile: 416, glow: [.20, .46, 5], cut: .34, swayK: .85 });
+    if (!(k === 0 && closeLimes.length)) { lw.dispose(); lf.dispose(); }
+    impostorMats.push(li.mat);
+    stand.plant(half(farLimes, k), [li.geo, li.mat, true]); await breathe();
   }
   return group;
 }

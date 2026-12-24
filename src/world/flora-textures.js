@@ -2,8 +2,60 @@
 import { canvas, tex, dataTex } from './textures.js';
 import { rng, TAU, clamp, lerp } from '../core/util.js';
 
-/** Canvas → текстура с дотянутым под прозрачность цветом: нет тёмной каймы на мипах. */
-export function foliageTex(cv) {
+// Таблицы sRGB ↔ линейный для честного усреднения цвета на мипах без тёмной каймы.
+const S2L = new Float32Array(256), L2S = new Uint8Array(4096);
+for (let i = 0; i < 256; i++) { const x = i / 255; S2L[i] = x <= .04045 ? x / 12.92 : Math.pow((x + .055) / 1.055, 2.4); }
+for (let i = 0; i < 4096; i++) { const x = i / 4095; L2S[i] = Math.round((x <= .0031308 ? x * 12.92 : 1.055 * Math.pow(x, 1 / 2.4) - .055) * 255); }
+const toSrgb = x => L2S[Math.min(4095, Math.max(0, Math.round(x * 4095)))];
+const covSmooth = (a, at) => { const t = Math.min(1, Math.max(0, (a - (at - .10)) / .20)); return t * t * (3 - 2 * t); };
+
+/** Построить цепочку мипов с сохранением площади покрытия (coverage-preserving mipmaps): дальняя листва не мерцает и не «худеет». */
+function buildCoverageMips(base, w, h, alphaTest, tiles) {
+  const mips = [{ data: base, width: w, height: h }], [tx, ty] = tiles ?? [1, 1], target = new Float32Array(tx * ty);
+  for (let tj = 0; tj < ty; tj++) for (let ti = 0; ti < tx; ti++) {
+    const x0 = ti * (w / tx) | 0, x1 = (ti + 1) * (w / tx) | 0, y0 = tj * (h / ty) | 0, y1 = (tj + 1) * (h / ty) | 0;
+    let sum = 0, cnt = 0;
+    for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { sum += covSmooth(base[(y * w + x) * 4 + 3] / 255, alphaTest); cnt++; }
+    target[tj * tx + ti] = cnt ? sum / cnt : 0;
+  }
+  let pw = w, ph = h, prev = base;
+  while (pw > 1 || ph > 1) {
+    const nw = Math.max(1, pw >> 1), nh = Math.max(1, ph >> 1), cur = new Uint8Array(nw * nh * 4), rawA = new Float32Array(nw * nh);
+    for (let y = 0; y < nh; y++) {
+      const sy0 = Math.min(ph - 1, y * 2), sy1 = Math.min(ph - 1, y * 2 + 1);
+      for (let x = 0; x < nw; x++) {
+        const sx0 = Math.min(pw - 1, x * 2), sx1 = Math.min(pw - 1, x * 2 + 1);
+        let r = 0, g = 0, b = 0, wa = 0, asum = 0;
+        for (const sy of [sy0, sy1]) for (const sx of [sx0, sx1]) {
+          const i = (sy * pw + sx) * 4, a = prev[i + 3] / 255, w_ = Math.max(a, .02);
+          r += S2L[prev[i]] * w_; g += S2L[prev[i + 1]] * w_; b += S2L[prev[i + 2]] * w_; wa += w_; asum += a;
+        }
+        const o = (y * nw + x) * 4;
+        cur[o] = toSrgb(r / wa); cur[o + 1] = toSrgb(g / wa); cur[o + 2] = toSrgb(b / wa);
+        rawA[y * nw + x] = asum * .25; cur[o + 3] = Math.round(asum * .25 * 255);
+      }
+    }
+    if (nw >= tx * 2 && nh >= ty * 2) {
+      for (let tj = 0; tj < ty; tj++) for (let ti = 0; ti < tx; ti++) {
+        const want = target[tj * tx + ti]; if (want < .002) continue;
+        const x0 = ti * (nw / tx) | 0, x1 = (ti + 1) * (nw / tx) | 0, y0 = tj * (nh / ty) | 0, y1 = (tj + 1) * (nh / ty) | 0, cnt = (x1 - x0) * (y1 - y0);
+        let lo = .85, hi = 1.95;
+        for (let it = 0; it < 7; it++) {
+          const mid = (lo + hi) * .5; let sum = 0;
+          for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) sum += covSmooth(Math.min(1, rawA[y * nw + x] * mid), alphaTest);
+          if (sum / cnt < want) lo = mid; else hi = mid;
+        }
+        const sc = (lo + hi) * .5;
+        for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) cur[(y * nw + x) * 4 + 3] = Math.min(255, Math.round(rawA[y * nw + x] * sc * 255));
+      }
+    }
+    mips.push({ data: cur, width: nw, height: nh }); prev = cur; pw = nw; ph = nh;
+  }
+  return mips;
+}
+
+/** Canvas → текстура с дотянутым под прозрачность цветом и мипами, сохраняющими покрытие (без ряби на дали). */
+export function foliageTex(cv, { alphaTest = .34, tiles = null } = {}) {
   const w = cv.width, h = cv.height, src = cv.getContext('2d').getImageData(0, 0, w, h).data, out = new Uint8Array(w * h * 4);
   const s = 16, W = w / s, H = h / s; let lo = new Float32Array(W * H * 4);
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const a = src[(y * w + x) * 4 + 3] / 255; if (!a) continue; const i = (y * w + x) * 4, o = ((y / s | 0) * W + (x / s | 0)) * 4; lo[o] += src[i] * a; lo[o + 1] += src[i + 1] * a; lo[o + 2] += src[i + 2] * a; lo[o + 3] += a; }
@@ -12,7 +64,9 @@ export function foliageTex(cv) {
   for (let y = 0; y < h; y++) { const row = (y / s | 0) * W, to = (h - 1 - y) * w; for (let x = 0; x < w; x++) {
     const v = S32[y * w + x], a = v >>> 24, m = cell[row + (x / s | 0)]; if (!a) { O32[to + x] = m; continue; } if (a >= 160) { O32[to + x] = v; continue; }
     const t = a / 159.4, k = 1 - t; O32[to + x] = ((v & 255) * t + (m & 255) * k & 255) | ((v >>> 8 & 255) * t + (m >>> 8 & 255) * k & 255) << 8 | ((v >>> 16 & 255) * t + (m >>> 16 & 255) * k & 255) << 16 | a << 24; } }
-  return dataTex(out, w, h, { srgb: true, wrap: false });
+  const t = dataTex(out, w, h, { srgb: true, wrap: false });
+  if (alphaTest > 0) { t.mipmaps = buildCoverageMips(out, w, h, alphaTest, tiles); t.generateMipmaps = false; }
+  return t;
 }
 
 function petal(c, r, rnd, warm) {
@@ -58,7 +112,7 @@ export const blossomCanvas = () => once('bc', () => {
   for (let i = 6; i < 8; i++) { const x = (i % 4 + .5) * S, y = 1.5 * S; stem(c, x - 20, y + 230, x + 10, y - 150, 6, '#5d4632'); for (let k = 0; k < 15; k++) { const t = k / 15, a = (k % 2 ? 1 : -1) * rnd.range(.5, 1.7); leaf(c, x - 14 + 24 * t, y + 210 - t * 380, rnd.range(96, 150) * (1 - t * .3), a, rnd, { bronze: t * .3, li: rnd.range(30, 48), hue: rnd.range(74, 92), w: .36 }); } leaf(c, x + 8, y - 150, 80, .1, rnd, { bronze: .35, li: 44 }); }
   return cv;
 });
-export const blossomTex = () => once('bt', () => foliageTex(blossomCanvas()));
+export const blossomTex = () => once('bt', () => foliageTex(blossomCanvas(), { alphaTest: .32, tiles: [4, 2] }));
 /** Дальний атлас 4×2: целые цветущие ветки ≈ 0.75 м из тех же соцветий. */
 export const sprayTex = () => once('sp', () => {
   const S = 512, [cv, c] = canvas(S * 4, S * 2), rnd = rng(202), src = blossomCanvas();
@@ -68,19 +122,19 @@ export const sprayTex = () => once('sp', () => {
     for (const [x, y] of spots) { const lf = rnd() < .14, t = lf ? rnd.int(6, 7) : rnd.int(0, 5), s = rnd.range(62, 104); c.save(); c.translate(x, y); c.rotate(rnd() * TAU); c.filter = `brightness(${rnd.range(.82, 1.03).toFixed(2)})`; c.drawImage(src, (t % 4) * S, (t >> 2) * S, S, S, -s / 2, -s / 2, s, s); c.restore(); }
     c.restore();
   }
-  return foliageTex(cv);
+  return foliageTex(cv, { alphaTest: .34, tiles: [4, 2] });
 });
 /** Берёзовые плети: 4 плитки 256×1024, тонкие повислые прутья разной длины с ромбическим листом. */
 export const birchTex = () => once('bi', () => {
   const [cv, c] = canvas(1024, 1024), rnd = rng(303), W = 256;
   for (let t = 0; t < 4; t++) { c.save(); c.beginPath(); c.rect(t * W, 0, W, 1024); c.clip(); for (let k = 0; k < 4; k++) { let x = t * W + W / 2 + (k - 1.5) * 30 + rnd.gauss() * 9, y = 4, a = Math.PI / 2 + (k - 1.5) * .10; const n = rnd.int(16, 38); for (let i = 0; i < n; i++) { const nx = x + Math.cos(a) * 25, ny = y + Math.sin(a) * 25; stem(c, x, y, nx, ny, 3 - i * .06, '#5b4136'); x = nx; y = ny; a = lerp(a, Math.PI / 2, .1) + rnd.range(-.08, .08); if (x < t * W + 26 || x > t * W + W - 26 || y > 985) break; for (const s of [-1, 1]) if (rnd() < .62) leaf(c, x, y, rnd.range(17, 30), Math.PI / 2 + a + s * rnd.range(.6, 2.3), rnd, { hue: rnd.range(68, 88), sat: 44, li: rnd.range(30, 54), w: .5 }); } } c.restore(); }
-  return foliageTex(cv);
+  return foliageTex(cv, { alphaTest: .34, tiles: [4, 1] });
 });
 /** Липа и кустарник: 4×1 плотных листовых масс. */
 export const lindenTex = () => once('li', () => {
   const S = 512, [cv, c] = canvas(S * 4, S), rnd = rng(404);
   for (let i = 0; i < 4; i++) { c.save(); c.beginPath(); c.rect(i * S, 0, S, S); c.clip(); const cx = (i + .5) * S, cy = S / 2; for (let k = 0; k < 6; k++) { const a = k * TAU / 6 + rnd(); stem(c, cx, cy, cx + Math.cos(a) * 170, cy + Math.sin(a) * 170, 4, '#4a3b28'); } for (let k = 0; k < 170; k++) { const a = rnd() * TAU, d = Math.sqrt(rnd()) * 218, li = 18 + 26 * k / 170 + rnd.range(-3, 7); leaf(c, cx + Math.cos(a) * d, cy + Math.sin(a) * d, rnd.range(36, 58), a + Math.PI / 2 + rnd.range(-1, 1), rnd, { hue: rnd.range(72, 98), sat: rnd.range(30, 44), li, w: .56 }); } c.restore(); }
-  return foliageTex(cv);
+  return foliageTex(cv, { alphaTest: .34, tiles: [4, 1] });
 });
 /** Луговой гербарий 4×1: зонтик сныти, одуванчик, ромашка-поповник, лист. */
 export const meadowTex = () => once('me', () => {
@@ -89,17 +143,51 @@ export const meadowTex = () => once('me', () => {
   for (let k = 0; k < 120; k++) { const a = rnd() * TAU, l = 104 - k * .75; c.strokeStyle = `hsl(${rnd.range(43, 52)},88%,${rnd.range(48, 62)}%)`; c.lineWidth = 8; c.beginPath(); c.moveTo(384, 128); c.lineTo(384 + Math.cos(a) * l, 128 + Math.sin(a) * l); c.stroke(); }
   for (let k = 0; k < 19; k++) { c.save(); c.translate(640, 128); c.rotate(k / 19 * TAU); c.fillStyle = k % 2 ? '#fbfaf4' : '#ebe9e4'; c.beginPath(); c.ellipse(0, -68, 13, 44, 0, 0, TAU); c.fill(); c.restore(); } c.fillStyle = '#dfae2c'; c.beginPath(); c.arc(640, 128, 27, 0, TAU); c.fill();
   for (let k = 0; k < 7; k++) leaf(c, 896, 236, 210 - Math.abs(k - 3) * 30, (k - 3) * .42, rnd, { hue: 84, li: 32, sat: 40, w: .26 });
-  return foliageTex(cv);
+  return foliageTex(cv, { alphaTest: .32, tiles: [4, 1] });
 });
 /** Одиночный лепесток, 2×1. */
-export const petalTex = () => once('pe', () => { const [cv, c] = canvas(256, 128), rnd = rng(606); for (let i = 0; i < 2; i++) { c.save(); c.translate(64 + i * 128, 122); petal(c, 112, rnd, i); c.restore(); } return foliageTex(cv); });
+export const petalTex = () => once('pe', () => { const [cv, c] = canvas(256, 128), rnd = rng(606); for (let i = 0; i < 2; i++) { c.save(); c.translate(64 + i * 128, 122); petal(c, 112, rnd, i); c.restore(); } return foliageTex(cv, { alphaTest: .34, tiles: [2, 1] }); });
 /** Россыпь опавших лепестков, бесшовная по обеим осям. */
-export const litterTex = () => once('lt', () => { const n = 1024, [cv, c] = canvas(n, n), rnd = rng(707); for (let i = 0; i < 520; i++) { const x = rnd() * n, y = rnd() * n, a = rnd() * TAU, r = rnd.range(8, 15), q = rnd.range(.5, 1), st = rnd.range(0, 1e6) | 0; for (const ox of [-n, 0, n]) for (const oy of [-n, 0, n]) { if (x + ox < -20 || x + ox > n + 20 || y + oy < -20 || y + oy > n + 20) continue; c.save(); c.translate(x + ox, y + oy); c.rotate(a); c.scale(1, q); petal(c, r, rng(st), st % 3 === 0); c.restore(); } } const t = foliageTex(cv); t.wrapS = t.wrapT = 1000; t.needsUpdate = true; return t; });
-/** Кромка дальнего леса: ели, берёзы, дубравы. */
+export const litterTex = () => once('lt', () => { const n = 1024, [cv, c] = canvas(n, n), rnd = rng(707); for (let i = 0; i < 520; i++) { const x = rnd() * n, y = rnd() * n, a = rnd() * TAU, r = rnd.range(8, 15), q = rnd.range(.5, 1), st = rnd.range(0, 1e6) | 0; for (const ox of [-n, 0, n]) for (const oy of [-n, 0, n]) { if (x + ox < -20 || x + ox > n + 20 || y + oy < -20 || y + oy > n + 20) continue; c.save(); c.translate(x + ox, y + oy); c.rotate(a); c.scale(1, q); petal(c, r, rng(st), st % 3 === 0); c.restore(); } } const t = foliageTex(cv, { alphaTest: 0 }); t.wrapS = t.wrapT = 1000; t.needsUpdate = true; return t; });
+/** Кромка дальнего подмосковного леса: слоистые дубравы, мягкие ельники и перелески с просветами берёз. */
 export const forestEdge = (seed = 1, tall = 1) => once('fe' + seed, () => {
   const w = 2048, h = 256, [cv, c] = canvas(w, h), rnd = rng(seed * 91);
-  for (let l = 0; l < 3; l++) for (let x = -30; x < w + 30;) { const spruce = rnd() < .3, H = (spruce ? rnd.range(70, 128) : rnd.range(46, 100)) * tall * (1 - l * .22) * (.72 + .5 * Math.abs(Math.sin(x * .004 + seed + l))), W = spruce ? H * .2 : H * rnd.range(.32, .56), li = 17 + l * 5 + rnd.range(-3, 5), hue = spruce ? rnd.range(110, 140) : rnd.range(72, 104); c.fillStyle = `hsl(${hue},${spruce ? 20 : 27}%,${li}%)`; const y = h;
-    if (spruce) { for (let k = 0; k < 9; k++) { const t = k / 9; c.beginPath(); c.moveTo(x, y - H * (1 - t * .9) - 6); c.lineTo(x + W * (.18 + t), y - H * (1 - t) * .88 + 8); c.lineTo(x - W * (.18 + t), y - H * (1 - t) * .88 + 8); c.fill(); } c.fillRect(x - W * .8, y - H * .2, W * 1.6, H * .3); }
-    else for (let k = 0; k < 46; k++) { const a = rnd() * TAU, d = Math.sqrt(rnd()); c.fillStyle = `hsl(${hue + rnd.range(-6, 8)},27%,${li + rnd.range(-3, 7) + Math.max(0, -Math.sin(a)) * 5}%)`; c.beginPath(); c.arc(x + Math.cos(a) * d * W, y - H * .58 + Math.sin(a) * d * H * .42, H * rnd.range(.05, .13), 0, TAU); c.fill(); } if (!spruce) c.fillRect(x - W * .8, y - H * .5, W * 1.6, H * .52); x += W * rnd.range(.5, 1.25); }
-  const t = foliageTex(cv); t.wrapS = 1000; t.needsUpdate = true; return t;
+  // Дальний мягкий вал рощ в дымке, средний хвойно-лиственный край, ближний тёплый ярус с берёзами и подлеском
+  for (let l = 0; l < 3; l++) for (let x = -30; x < w + 30;) {
+    const kind = rnd(), spruce = kind < .26, birch = !spruce && kind < .46 && l > 0;
+    const ridge = .68 + .52 * Math.abs(Math.sin(x * .0036 + seed * 1.7 + l * .9)) + .22 * Math.sin(x * .011 + seed);
+    const H = (spruce ? rnd.range(78, 140) : birch ? rnd.range(64, 114) : rnd.range(54, 116)) * tall * (1 - l * .18) * ridge;
+    const W = spruce ? H * .21 : birch ? H * .28 : H * rnd.range(.38, .62);
+    const li = (l === 0 ? 25 : l === 1 ? 21 : 17) + (birch ? 11 : spruce ? -3 : 2) + rnd.range(-3, 4);
+    const hue = spruce ? rnd.range(118, 144) : birch ? rnd.range(72, 92) : rnd.range(78, 108);
+    const sat = l === 0 ? 18 : birch ? 30 : spruce ? 22 : 27;
+    const y = h;
+    if (spruce) {
+      for (let k = 0; k < 10; k++) {
+        const t = k / 10, gy = y - H * (1 - t * .88) - 5, ww = W * (.16 + Math.pow(t, .85) * 1.05);
+        c.fillStyle = `hsl(${hue + (k < 3 ? -4 : 3)},${sat}%,${li + (1 - t) * 7 - 2}%)`;
+        c.beginPath(); c.moveTo(x, gy); c.quadraticCurveTo(x + ww * .5, gy + H * .09, x + ww, gy + H * .14); c.lineTo(x - ww, gy + H * .14); c.quadraticCurveTo(x - ww * .5, gy + H * .09, x, gy); c.fill();
+      }
+      c.fillStyle = `hsl(${hue},${sat}%,${li - 3}%)`; c.fillRect(x - W * .75, y - H * .22, W * 1.5, H * .28);
+    } else if (birch) {
+      c.strokeStyle = `rgba(226,222,212,${l === 2 ? .55 : .36})`; c.lineWidth = Math.max(1.2, W * .07);
+      c.beginPath(); c.moveTo(x, y); c.quadraticCurveTo(x + rnd.range(-4, 4), y - H * .45, x + rnd.range(-5, 5), y - H * .82); c.stroke();
+      for (let k = 0; k < 42; k++) {
+        const a = rnd() * TAU, d = Math.sqrt(rnd()), py = y - H * .64 + Math.sin(a) * d * H * .36;
+        const sun = Math.max(0, -Math.sin(a)) * 8 + (1 - (y - py) / H) * -5;
+        c.fillStyle = `hsl(${hue + rnd.range(-7, 7)},${sat}%,${li + sun + rnd.range(-3, 5)}%)`;
+        c.beginPath(); c.ellipse(x + Math.cos(a) * d * W, py, H * rnd.range(.04, .10), H * rnd.range(.06, .13), rnd.range(-.3, .3), 0, TAU); c.fill();
+      }
+    } else {
+      for (let k = 0; k < 56; k++) {
+        const a = rnd() * TAU, d = Math.sqrt(rnd()), py = y - H * .56 + Math.sin(a) * d * H * .44;
+        const sun = Math.max(0, -Math.sin(a)) * 8 - Math.max(0, Math.sin(a)) * 4;
+        c.fillStyle = `hsl(${hue + rnd.range(-8, 8)},${sat + rnd.range(-4, 5)}%,${li + sun + rnd.range(-3, 5)}%)`;
+        c.beginPath(); c.arc(x + Math.cos(a) * d * W, py, H * rnd.range(.055, .145), 0, TAU); c.fill();
+      }
+      c.fillStyle = `hsl(${hue},${sat - 3}%,${li - 4}%)`; c.fillRect(x - W * .82, y - H * .46, W * 1.64, H * .50);
+    }
+    x += W * rnd.range(.48, 1.05);
+  }
+  const t = foliageTex(cv, { alphaTest: .38 }); t.wrapS = 1000; t.needsUpdate = true; return t;
 });

@@ -24,7 +24,7 @@ export const OPENINGS = [
   { id: 'nursery-2', room: 'nursery', axis: 'z', at: H.wall, dir: 1, c: -2.55, w: 1.12, y0: .78, y1: 2.32, cover: true },
   { id: 'seni', room: 'seni', axis: 'z', at: H.wall, dir: 1, c: 6.3, w: .98, y0: .78, y1: 2.32 },
   { id: 'porch', room: 'seni', axis: 'x', at: 7.6, dir: -1, c: 4.86, w: .92, y0: 0, y1: 2.12 },
-  { id: 'study', room: 'study', axis: 'x', at: -7.6, dir: 1, c: 8.35, w: 1.02, y0: .74, y1: 2.42, gap: .40 },
+  { id: 'study', room: 'study', axis: 'x', at: -7.6, dir: 1, c: 8.35, w: 1.02, y0: .74, y1: 2.42, gap: .78 },
   { id: 'kitchen', room: 'kitchen', axis: 'z', at: 11.3, dir: -1, c: 3.52, w: .84, y0: 1.04, y1: 2.12 },
 ];
 export const opening = id => OPENINGS.find(o => o.id === id);
@@ -43,8 +43,8 @@ export const doorOf = (a, b) => DOORS.find(d => (d.a === a && d.b === b) || (d.a
 export const T = .16;                               // толщина перегородки
 export const CLOTH = { low: .10, high: .30 };       // косина просвета портьеры: внизу шире
 
-/** Просвет между портьерами кабинета на высоте y: [z от, z до]. Тот же контур у ткани и у луча в шейдере. */
-export const gapAt = y => { const o = opening('study'), t = Math.max(0, Math.min(1, (y - o.y0) / (o.y1 - o.y0))); return [o.c - .20 + .13 * t, o.c + .27 - .09 * t]; };
+/** Просвет между шторами кабинета на высоте y: [z от, z до]. Шире и воздушнее, чтобы в кабинет входил живой свет сада. */
+export const gapAt = y => { const o = opening('study'), t = Math.max(0, Math.min(1, (y - o.y0) / (o.y1 - o.y0))); return [o.c - .40 + .06 * t, o.c + .42 - .05 * t]; };
 
 // ── Где можно стоять ─────────────────────────────────────────────────────────
 const solids = [];

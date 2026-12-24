@@ -23,7 +23,7 @@ const FLAME = [1, .56, .225], QUIET = ['glass', 'crystal', 'parquet', 'parquetDa
 /** Верх и высота абажура: стекло у огня светится сильнее, к верху гаснет. */
 const span = list => { let a = 1e9, b = -1e9; for (const g of list) { g.computeBoundingBox(); a = Math.min(a, g.boundingBox.min.y); b = Math.max(b, g.boundingBox.max.y); } return [b, b - a]; };
 /** Во сколько раз поднят рассеянный свет каждой комнаты: глаз привыкает к полумраку кабинета сильнее, чем к светлой детской. */
-const EYE = { dining: 1.08, kitchen: 1.6, seni: .66, nursery: 1.02, study: 7 };
+const EYE = { dining: 1.08, kitchen: 1.6, seni: .68, nursery: 1.02, study: 1.85 };
 
 /** Сруб внутри наружных стен. Его не видно, он нужен теням: между досками тёса солнце не просочится. */
 function logWalls() {
@@ -41,7 +41,10 @@ export class Rooms {
     for (const r of ROOMS) { const g = this.groups[r.id] = kits[r.id].build(r.id, mats, { quiet: QUIET, order: { sheer: 3, glass: 4, crystal: 5 } }); tris += g.userData.tris; this.root.add(g); await breathe(); }
     LAMPS.forEach((l, i) => { const g = this.groups[l.room], u = this.lit[i], q = glow[i]; if (q.shade.length) g.add(mesh(merge(q.shade), l.shade === 2 ? R.green(u, span(q.shade)) : R.milk(u, span(q.shade)), { name: 'абажур', cast: false })); if (q.pane.length) { const m = mesh(merge(q.pane), R.pane(u, span(q.pane)), { name: 'стекло фонаря', cast: false }); m.renderOrder = 6; g.add(m); } const f = mesh(merge(q.flame), R.flame(u), { name: 'огонёк', cast: false, receive: false }); f.renderOrder = 7; g.add(f); q.fire = f;
       const n = index(l.room); U.uLampP.value[n].set(...l.p, 0); U.uLampC.value[n].set(...FLAME.map(c => c * l.power), l.shade); U.uLampO.value[n].set(...l.top.slice(0, 4)); U.uLampY.value[n] = l.top[4]; }); this.glow = glow;
-    this.clock = clockWorks(R); this.groups.study.add(this.clock.group); this.annex = buildAnnex(); this.attic = mesh(new THREE.BoxGeometry(15.0, 1.15, 8.7).translate(0, 4.02, 6.8), new THREE.MeshBasicMaterial(), { name: 'чердак' }); this.log = mesh(logWalls(), new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }), { name: 'сруб' }); this.root.add(this.attic, this.log); floorAO(); await breathe(); this.light.lamps(LAMPS.map(l => ({ room: l.room, p: l.p, shade: l.shade }))); this.tris = tris; this.mirror = this.groups.dining.children.find(m => /mirror/.test(m.name)); return this;
+    this.clock = clockWorks(R); this.groups.study.add(this.clock.group); this.annex = buildAnnex(); this.attic = mesh(new THREE.BoxGeometry(15.0, 1.15, 8.7).translate(0, 4.02, 6.8), new THREE.MeshBasicMaterial(), { name: 'чердак' }); this.log = mesh(logWalls(), new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }), { name: 'сруб' }); this.root.add(this.attic, this.log); floorAO(); await breathe(); this.light.lamps(LAMPS.map(l => ({ room: l.room, p: l.p, shade: l.shade }))); this.tris = tris; this.mirror = this.groups.dining.children.find(m => /mirror/.test(m.name));
+    // Предрасчитываем таблицы рассеянного света всех 5 настроений под завесой (~150 мс разово): смена часа в кадре проходит без единой паузы.
+    for (const k of Object.keys(MOODS)) { this.light.get(k, MOODS[k]); await breathe(); }
+    return this;
   }
   // ── Свет ──
   /** Начать переход света комнат к настроению; seconds = 0 — сразу. */
@@ -78,14 +81,40 @@ export class Rooms {
     const M = _m.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), eye = camera.position;
     if (this.seenFrom === this.area) { let d = 0; for (let i = 0; i < 16; i++) d = Math.max(d, Math.abs(M.elements[i] - _seen.elements[i])); if (d < .006) return; } this.seenFrom = this.area; _seen.copy(M);   // взгляд почти не сдвинулся (запас в .03 кадра это покрывает)
     const seen = {}; let out = !this.inside; const E = .03;
-    const through = (o, rect) => { const h = o.w / 2 + .02, y0 = o.y0 ?? 0, y1 = o.y1 ?? o.h, planes = o.b ? [o.at] : [o.at, inner(o)]; const dist = o.axis === 'x' ? Math.abs(eye.x - planes[0]) : Math.abs(eye.z - planes[0]), along = Math.abs((o.axis === 'x' ? eye.z : eye.x) - o.c); if (dist < .45 && along < h + .3) return rect; let q = rect; for (const at of planes) { let a = 9, b = 9, c = -9, d = -9, behind = 0; for (const u of [o.c - h, o.c + h]) for (const y of [y0, y1]) { o.axis === 'x' ? _v.set(at, y, u, 1) : _v.set(u, y, at, 1); _v.applyMatrix4(M); if (_v.w < .05) { behind++; continue; } const X = _v.x / _v.w, Y = _v.y / _v.w; a = Math.min(a, X); c = Math.max(c, X); b = Math.min(b, Y); d = Math.max(d, Y); } if (behind === 4) return null; if (behind) continue; q = [Math.max(q[0], a - E), Math.max(q[1], b - E), Math.min(q[2], c + E), Math.min(q[3], d + E)]; if (q[0] >= q[2] || q[1] >= q[3]) return null; } return q; };
+    const through = (o, rect) => {
+      const h = o.w / 2 + .02, y0 = o.y0 ?? 0, y1 = o.y1 ?? o.h, planes = o.b ? [o.at] : [o.at, inner(o)];
+      const dist = o.axis === 'x' ? Math.abs(eye.x - planes[0]) : Math.abs(eye.z - planes[0]), along = Math.abs((o.axis === 'x' ? eye.z : eye.x) - o.c);
+      if (dist < .45 && along < h + .3) return rect;
+      let q = rect;
+      for (const at of planes) {
+        // Отсекаем многоугольник проёма по ближней плоскости w >= 0.05 в однородных координатах, чтобы проём за спиной не открывал невидимые комнаты
+        const poly = [];
+        for (const [u, y] of [[o.c - h, y0], [o.c + h, y0], [o.c + h, y1], [o.c - h, y1]]) {
+          const p = o.axis === 'x' ? new THREE.Vector4(at, y, u, 1) : new THREE.Vector4(u, y, at, 1);
+          poly.push(p.applyMatrix4(M));
+        }
+        const clipped = [];
+        for (let i = 0; i < poly.length; i++) {
+          const A = poly[i], B = poly[(i + 1) % poly.length], aIn = A.w >= .05, bIn = B.w >= .05;
+          if (aIn) clipped.push(A);
+          if (aIn !== bIn) { const t = (.05 - A.w) / (B.w - A.w); clipped.push(new THREE.Vector4(A.x + (B.x - A.x) * t, A.y + (B.y - A.y) * t, A.z + (B.z - A.z) * t, .05)); }
+        }
+        if (!clipped.length) return null;
+        let a = 9, b = 9, c = -9, d = -9;
+        for (const v of clipped) { const X = v.x / v.w, Y = v.y / v.w; a = Math.min(a, X); c = Math.max(c, X); b = Math.min(b, Y); d = Math.max(d, Y); }
+        q = [Math.max(q[0], a - E), Math.max(q[1], b - E), Math.min(q[2], c + E), Math.min(q[3], d + E)];
+        if (q[0] >= q[2] || q[1] >= q[3]) return null;
+      }
+      return q;
+    };
     const walk = (id, rect, came, depth) => { seen[id] = true; if (depth > 4) return; for (const o of OPENINGS) if (o.room === id && o !== came && through(o, rect)) out = true; for (const d of DOORS) if ((d.a === id || d.b === id) && d !== came) { const q = through(d, rect); if (q) walk(d.a === id ? d.b : d.a, q, d, depth + 1); } };
     if (this.inside) walk(this.area, [-1, -1, 1, 1], null, 0); else if (eye.z > -16) for (const o of OPENINGS) { const front = o.axis === 'z' ? (eye.z - o.at) * o.dir < 0 : (eye.x - o.at) * o.dir < 0; if (front) { const q = through(o, [-1, -1, 1, 1]); if (q) walk(o.room, q, o, eye.z < -5 ? 4 : 1); } }
-    const far = !this.inside && eye.z < -4.5; for (const r of ROOMS) this.show(r.id, !!seen[r.id], far); this.shown = seen; this.setOutdoors(out);
+    // Снаружи на веранде и в саду (если не у самого порога столовой) достаточно крупного убранства комнат — мелочи книг и посуды в буфете издали не видны
+    const far = !this.inside && (eye.z < -1.2 || Math.hypot(eye.x - 1.1, eye.z - 2.4) > 2.5); for (const r of ROOMS) this.show(r.id, !!seen[r.id], far); this.shown = seen; this.setOutdoors(out);
   }
   /** far — взгляд из сада: в окнах видны стены, занавески, крупная мебель и лампы, мелочей не различить. */
   /** Комната вне кадра не рисуется, но её стены, двери и мебель продолжают держать солнце: иначе свет протёк бы к соседям. Поэтому гаснет только слой зрителя, и карты теней не зависят от того, куда он смотрит. */
-  show(id, seen, far = false) { const g = this.groups[id], want = seen ? far ? 1 : 2 : 0; if (g.userData.shown === want) return; g.userData.shown = want; g.traverse(m => { if (m.isMesh) seen && (!far || /damask|floral|stripes|plaster|paint|wood|cloth|sheer|parquet|boards|абажур|огонёк/.test(m.name)) ? m.layers.enable(0) : m.layers.disable(0); }); }
+  show(id, seen, far = false) { const g = this.groups[id], want = seen ? far ? 1 : 2 : 0; if (g.userData.shown === want) return; g.userData.shown = want; g.traverse(m => { if (m.isMesh) seen && (!far || /damask|floral|stripes|plaster|paint|wood|buffetWood|cloth|sheer|drape|parquet|boards|абажур|огонёк/.test(m.name)) ? m.layers.enable(0) : m.layers.disable(0); }); }
   /** Сад и фасад не рисуются, когда из комнаты их не видно; тени от них остаются. */
   setOutdoors(v) { if (this.outdoors === v) return; this.outdoors = v; for (const o of this.outside ?? []) o.traverse(m => { if ((m.isMesh || m.isPoints) && !m.userData.shade) v ? m.layers.enable(0) : m.layers.disable(0); }); }
 }

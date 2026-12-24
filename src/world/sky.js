@@ -24,7 +24,7 @@ float dens(vec3 p, int o){
 void main(){
   float az = vUv.x*6.2831853, el = vUv.y*vUv.y*1.5707963; vec3 d = vec3(cos(el)*sin(az), sin(el), cos(el)*cos(az));
   float t0 = BASE/max(d.y, .012), t1 = min((BASE + uShape.w)/max(d.y, .012), t0 + 14.);
-  float T = 1., lit = 0., amb = 0.; const int N = 44; float dt = (t1 - t0)/float(N);
+  float T = 1., lit = 0., amb = 0.; const int N = 30; float dt = (t1 - t0)/float(N);
   float j = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898,78.233)))*43758.5453);
   float c = dot(d, uL), hg = mix(.34, 1.7, pow(max(c*.5 + .5, 0.), 9.));
   for (int i = 0; i < N; i++) {
@@ -39,7 +39,7 @@ void main(){
 
 const SKY_FN = /* glsl */`
 uniform vec3 uZen, uMid, uHor, uMie, uGroundCol, uCloudLit, uCloudAmb, uSkyDir, uMoonDir; uniform vec4 uSkyK; uniform float uCloudMix, uDrift, uStars, uEnv; uniform sampler2D tCA, tCB; uniform float uTime;
-vec4 clouds(vec3 d){ float el = asin(clamp(d.y, 0., 1.)); vec2 uv = vec2(fract(atan(d.x, d.z)/6.2831853 + uDrift), sqrt(el/1.5707963)); return mix(textureLod(tCA, uv, 0.), textureLod(tCB, uv, 0.), uCloudMix); }
+vec4 clouds(vec3 d){ float el = asin(clamp(d.y, 0., 1.)); vec2 uv = vec2(fract(atan(d.x, d.z)/6.2831853 + uDrift), sqrt(el/1.5707963)); if (uCloudMix < .001) return textureLod(tCA, uv, 0.); if (uCloudMix > .999) return textureLod(tCB, uv, 0.); return mix(textureLod(tCA, uv, 0.), textureLod(tCB, uv, 0.), uCloudMix); }
 float h21(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
 vec3 estateSky(vec3 d){
   float y = max(d.y, 0.), c = dot(d, uSkyDir), path = 1./(y + .085);
@@ -58,15 +58,16 @@ vec3 estateSky(vec3 d){
 }`;
 
 export class Sky {
-  constructor(renderer, { width = 2048, height = 640 } = {}) {
+  constructor(renderer, { width = 1024, height = 384 } = {}) {
     this.r = renderer; this.bakes = new Map(); this.w = width; this.h = height;
     this.u = { uSqueeze: G.uSqueeze,
       uZen: { value: new THREE.Color() }, uMid: { value: new THREE.Color() }, uHor: { value: new THREE.Color() }, uMie: { value: new THREE.Color() }, uGroundCol: { value: new THREE.Color(.12, .13, .07) }, uCloudLit: { value: new THREE.Color() }, uCloudAmb: { value: new THREE.Color() },
       uSkyDir: { value: new THREE.Vector3(0, .3, -1) }, uMoonDir: { value: new THREE.Vector3(-.5, .42, -.75).normalize() }, uSkyK: { value: new THREE.Vector4(5, 30, 1, 0) }, uCloudMix: { value: 0 }, uDrift: { value: 0 }, uStars: { value: 0 }, uEnv: { value: 0 }, tCA: { value: null }, tCB: { value: null }, uTime: G.uTime,
     };
-    const make = env => new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, toneMapped: false, uniforms: env ? { ...this.u, uEnv: { value: 1 } } : this.u, vertexShader: 'varying vec3 vD; void main(){ vD = position; vec4 p = projectionMatrix * mat4(mat3(modelViewMatrix)) * vec4(position, 1.); gl_Position = p.xyww; }', fragmentShader: `varying vec3 vD;\n${SKY_FN}\n${SQUEEZE_GLSL}\nvoid main(){ gl_FragColor = vec4(squeeze(estateSky(normalize(vD))), 1.); }` });
+    const make = env => new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, depthTest: !env, depthFunc: THREE.LessEqualDepth, toneMapped: false, uniforms: env ? { ...this.u, uEnv: { value: 1 } } : this.u, vertexShader: 'varying vec3 vD; void main(){ vD = position; vec4 p = projectionMatrix * mat4(mat3(modelViewMatrix)) * vec4(position, 1.); gl_Position = p.xyww; }', fragmentShader: `varying vec3 vD;\n${SKY_FN}\n${SQUEEZE_GLSL}\nvoid main(){ gl_FragColor = vec4(squeeze(estateSky(normalize(vD))), 1.); }` });
     const geo = new THREE.SphereGeometry(10, 48, 32);
-    this.mesh = new THREE.Mesh(geo, make(false)); this.mesh.frustumCulled = false; this.mesh.renderOrder = -100; this.mesh.name = 'небо';
+    // Небо рисуется последним среди непрозрачных (строго до прозрачных): ранняя проверка глубины отбрасывает закрытые потолком, стенами и кронами пиксели.
+    this.mesh = new THREE.Mesh(geo, make(false)); this.mesh.frustumCulled = false; this.mesh.renderOrder = 1000; this.mesh.name = 'небо';
     this.env = new THREE.Scene(); const e = new THREE.Mesh(geo, make(true)); e.frustumCulled = false; this.env.add(e);
     this.bakeScene = new THREE.Scene(); this.cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
     this.bakeMat = new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, toneMapped: false, uniforms: { uL: { value: new THREE.Vector3() }, uShape: { value: new THREE.Vector4() }, uSeed: { value: new THREE.Vector3() } }, vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }', fragmentShader: BAKE });

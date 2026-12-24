@@ -52,10 +52,10 @@ export function grow(o) {
 export const cherrySpec = (seed, { scale = 1, lean = [.18, 1, .05], reach = null, dense = 1, lod = 0 } = {}) => ({
   seed, lean, reach, radius: .098 * scale, height: 4.4 * scale, floor: 1.0,
   levels: [
-    { len: r => r.range(1.15, 1.45) * scale, step: .13, wob: .115, up: .05, sides: lod ? 6 : 13, taper: .74, from: .72, kids: (l, r) => r.int(4, 5), angle: [.5, 1.0], bend: .02 },
-    { len: r => r.range(1.8, 2.5) * scale, step: .19, wob: .085, up: .062, sag: .75, sides: lod ? 4 : 8, taper: .34, from: .2, kids: (l, r) => Math.round(l * (lod ? 2.6 : 3.5)), angle: [.5, 1.05], bend: .16, bloom: lod ? 0 : 7 * dense, bloomFrom: .5 },
-    { len: r => r.range(.85, 1.35) * scale, step: .15, wob: .1, up: .045, sag: .95, sides: lod ? 3 : 5, taper: .3, from: .16, kids: (l, r) => Math.round(l * (lod ? 3.4 : 6.6)), angle: [.45, 1.05], bend: .22, bloom: (lod ? 6 : 17) * dense, bloomFrom: .22 },
-    { len: r => r.range(.26, .58) * scale, step: .12, wob: .11, up: .03, sag: 1.1, sides: 3, taper: .3, from: .3, kids: () => 0, angle: [.4, .9], bend: .3, bloom: (lod ? 5 : 26) * dense, bloomFrom: .05 },
+    { len: r => r.range(1.15, 1.45) * scale, step: .15, wob: .115, up: .05, sides: lod ? 6 : 10, taper: .74, from: .72, kids: (l, r) => r.int(4, 5), angle: [.5, 1.0], bend: .02 },
+    { len: r => r.range(1.8, 2.5) * scale, step: .21, wob: .085, up: .062, sag: .75, sides: lod ? 4 : 6, taper: .34, from: .2, kids: (l, r) => Math.round(l * (lod ? 2.6 : 3.4)), angle: [.5, 1.05], bend: .16, bloom: lod ? 0 : 6 * dense, bloomFrom: .5 },
+    { len: r => r.range(.85, 1.35) * scale, step: .17, wob: .1, up: .045, sag: .95, sides: lod ? 3 : 4, taper: .3, from: .16, kids: (l, r) => Math.round(l * (lod ? 3.4 : 6.0)), angle: [.45, 1.05], bend: .22, bloom: (lod ? 6 : 14) * dense, bloomFrom: .22 },
+    { len: r => r.range(.26, .58) * scale, step: .14, wob: .11, up: .03, sag: 1.1, sides: 3, taper: .3, from: .3, kids: () => 0, angle: [.4, .9], bend: .3, bloom: (lod ? 5 : 22) * dense, bloomFrom: .05 },
   ],
 });
 export const birchSpec = seed => ({
@@ -88,7 +88,8 @@ const WOOD_V = /* glsl */`
     transformed += o; }`;
 const bark = (set, color = 0xffffff) => { const m = enliven(new THREE.MeshStandardMaterial({ map: set.map, normalMap: set.normalMap, normalScale: new THREE.Vector2(1.5, 1.5), roughness: .92, color }), { vPars: 'attribute float aBend;\n' + SWAY, vMain: WOOD_V, soft: true, still: true }); m.userData.depth = shadowTwin(m, { still: true }); return m; };
 let mats = null;
-const LOD_ALPHA = px => /* glsl */`{ vec2 q = vMapUv * vec2(${px}); float lod = .5*log2(max(max(dot(dFdx(q),dFdx(q)), dot(dFdy(q),dFdy(q))), 1.)); diffuseColor.a = min(1., diffuseColor.a * (1. + lod*.24)); }`;
+// Мипы теперь сами сохраняют площадь покрытия (flora-textures.js), поэтому искусственная dFdx/dFdy-подкрутка не нужна и не кипит на 2×2 квадах.
+const LOD_ALPHA = () => '';
 
 /** Живая карточка ближних крон: InstancedMesh из одной слегка выгнутой пластинки. */
 export function cardMaterial(map, { px = '2048., 1024.', glow = { back: .80, fwd: 1.0, pow: 4 }, tint = 0xffffff, bloom = true, dew = null, part = false } = {}) {
@@ -111,8 +112,15 @@ export function cardMaterial(map, { px = '2048., 1024.', glow = { back: .80, fwd
   return m;
 }
 export function cards(list, material, { cast = true, bowl = true } = {}) {
-  const g = new THREE.BufferGeometry(), P = [-.5, -.5, 0, .5, -.5, 0, .5, .5, 0, -.5, .5, 0], U = [0, 0, 1, 0, 1, 1, 0, 1], I = bowl ? [0, 1, 4, 1, 2, 4, 2, 3, 4, 3, 0, 4] : [0, 1, 2, 0, 2, 3];
-  if (bowl) { for (let i = 2; i < 12; i += 3) P[i] = -.075; P.push(0, 0, .035); U.push(.5, .5); }   // чашечка: приподнятая середина и четыре лепестка-грани
+  // Обрезанный шестиугольник вместо квадрата: пустые прозрачные углы не перерисовываются (~30% меньше overdraw на кронах).
+  const g = new THREE.BufferGeometry(), P = [], U = [], I = [];
+  if (bowl) {
+    for (let i = 0; i < 6; i++) { const a = i * TAU / 6 + .5236, c = Math.cos(a), s = Math.sin(a); P.push(c * .54, s * .54, -.068); U.push(.5 + c * .482, .5 + s * .482); }
+    P.push(0, 0, .036); U.push(.5, .5);
+    for (let i = 0; i < 6; i++) I.push(i, (i + 1) % 6, 6);
+  } else {
+    P.push(-.5, -.5, 0, .5, -.5, 0, .5, .5, 0, -.5, .5, 0); U.push(0, 0, 1, 0, 1, 1, 0, 1); I.push(0, 1, 2, 0, 2, 3);
+  }
   g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(P.map((_, i) => i % 3 === 2 ? 1 : 0), 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); g.setIndex(I);
   const n = list.length, site = new Float32Array(n * 4), nor = new Float32Array(n * 3), tile = new Float32Array(n * 4), im = new THREE.InstancedMesh(g, material, n), m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = V();
   list.forEach((c, i) => { q.setFromUnitVectors(V(0, 0, 1), c.face); q.multiply(new THREE.Quaternion().setFromAxisAngle(V(0, 0, 1), c.roll)); s.setScalar(c.size); m.compose(c.p, q, s); im.setMatrixAt(i, m); site.set([c.bend, c.ao, c.phase, 0], i * 4); nor.set([c.n.x, c.n.y, c.n.z], i * 3); tile.set(c.tile, i * 4); });
@@ -122,7 +130,7 @@ export function cards(list, material, { cast = true, bowl = true } = {}) {
 export const TILE4x2 = (i) => [(i % 4) / 4 + .002, .5 - (i >> 2) * .5 + .002, .246, .496];
 
 /** Соцветия на побегах ближней вишни. */
-export function blossomCards(sites, seed, { size = [.105, .185], leafy = .11, keep = 1 } = {}) {
+export function blossomCards(sites, seed, { size = [.116, .202], leafy = .11, keep = .82 } = {}) {
   const r = rng(seed), out = [];
   for (const s of sites) {
     if (r() > keep) continue; const isLeaf = r() < leafy + (s.lv === 1 ? .1 : 0), off = V(r.gauss(), r.gauss(), r.gauss()).multiplyScalar(.032), face = V(r.gauss(), r.gauss() * .8 + .25, r.gauss()).normalize();
@@ -166,7 +174,7 @@ export function instanced(geometry, material, spots, { cast = false } = {}) {
 export class Stand extends THREE.Group {
   constructor() { super(); this.rows = []; this.seen = new THREE.Matrix4(); this.whole = true; }
   plant(spots, ...parts) {
-    if (!spots.length) return; const meshes = parts.map(([geometry, material]) => instanced(geometry, material, spots)), first = meshes[0], ball = parts.map(([g]) => { g.computeBoundingSphere(); return g.boundingSphere; }).reduce((a, b) => a.clone().union(b)), n = spots.length, all = first.instanceMatrix.array.slice();
+    if (!spots.length) return; const meshes = parts.map(([geometry, material, cast = false]) => instanced(geometry, material, spots, { cast })), first = meshes[0], ball = parts.map(([g]) => { g.computeBoundingSphere(); return g.boundingSphere; }).reduce((a, b) => a.clone().union(b)), n = spots.length, all = first.instanceMatrix.array.slice();
     const at = spots.map((s, i) => { const c = ball.clone().applyMatrix4(new THREE.Matrix4().fromArray(all, i * 16)); c.radius += 1.5; return c; }); first.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     for (const m of meshes) { m.instanceMatrix = first.instanceMatrix; m.frustumCulled = false; this.add(m); } this.rows.push({ meshes, all, at, n, mask: new Uint8Array(n).fill(1), order: [...at.keys()] });
   }
