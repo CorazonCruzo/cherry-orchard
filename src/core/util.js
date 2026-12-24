@@ -215,7 +215,17 @@ export function tube(points, radius, radial = 8, { steps = 0, closed = false, ca
   g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
   g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   g.setIndex(idx);
-  if (rough) g.computeVertexNormals();
+  if (rough) {
+    g.computeVertexNormals();
+    // Усредняем нормали по дублированному UV-шву каждого кольца, чтобы на стволах не было вертикального перелома
+    const n = g.attributes.normal;
+    for (let i = 0; i < m; i++) {
+      const a = i * (radial + 1), b = a + radial;
+      const vx = n.getX(a) + n.getX(b), vy = n.getY(a) + n.getY(b), vz = n.getZ(a) + n.getZ(b);
+      const l = Math.hypot(vx, vy, vz) || 1;
+      n.setXYZ(a, vx / l, vy / l, vz / l); n.setXYZ(b, vx / l, vy / l, vz / l);
+    }
+  }
   return g;
 }
 

@@ -7,8 +7,8 @@ import { paintFrame } from '../core/util.js';
 
 export const ASSETS = {
   blossoms: null,
-  cherryClusters: null,
-  sprays: null,
+  cherrySprigs: null,
+  cherrySprigsMat: null,
   birch: null,
   linden: null,
   meadowGrass: null,
@@ -59,8 +59,8 @@ async function safeLoad(url) {
 export async function preloadAssets(onProgress) {
   const urls = {
     blossoms: './assets/cherry-blossoms.webp',
-    cherryClusters: './assets/cherry-clusters.webp',
-    sprays: './assets/cherry-sprays.webp',
+    cherrySprigs: './assets/cherry-sprigs.webp',
+    cherrySprigsMat: './assets/cherry-sprigs-mat.webp',
     birch: './assets/birch-foliage.webp',
     linden: './assets/linden-foliage.webp',
     meadowGrass: './assets/meadow-grass.webp',
@@ -83,16 +83,18 @@ export async function preloadAssets(onProgress) {
   onProgress?.(.06); await paintFrame();
 
   const steps = [
-    ['blossoms', .30, [4, 2], .07],
-    ['cherryClusters', .32, [4, 2], .09],
-    ['sprays', .30, [4, 2], .11],
-    ['birch', .30, [4, 1], .13],
-    ['linden', .32, [4, 1], .14],
+    ['blossoms', .30, [4, 2], .075],
+    ['cherrySprigs', .30, [4, 4], .105],
+    ['birch', .30, [4, 1], .125],
+    ['linden', .32, [4, 1], .140],
     ['meadowGrass', .30, [4, 1], .155],
   ];
   for (const [key, alphaTest, tiles, p] of steps) {
     if (im[key]) ASSETS[key] = await foliageTexAsync(imgToCanvas(im[key]), { alphaTest, tiles });
     onProgress?.(p); await paintFrame();
+  }
+  if (im.cherrySprigsMat) {
+    ASSETS.cherrySprigsMat = pbrTex(im.cherrySprigsMat, { srgb: false, wrapS: THREE.ClampToEdgeWrapping, wrapT: THREE.ClampToEdgeWrapping });
   }
   if (im.horizonForest) {
     ASSETS.horizonForest = pbrTex(im.horizonForest, { srgb: true, wrapS: THREE.RepeatWrapping, wrapT: THREE.ClampToEdgeWrapping });

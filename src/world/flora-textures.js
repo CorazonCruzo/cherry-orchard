@@ -189,8 +189,10 @@ export const blossomCanvas = () => once('bc', () => {
   return cv;
 });
 export const blossomTex = () => once('bt', () => ASSETS.blossoms ?? foliageTex(blossomCanvas(), { alphaTest: .32, tiles: [4, 2] }));
-/** Чистый атлас соцветий и молодых листьев для крон вишен (без запечённых палок; букет на столе сохраняет blossomTex). */
-export const cherryClusterTex = () => once('cct', () => ASSETS.cherryClusters ?? blossomTex());
+/** Новый 16-тайловый снежно-белый атлас веточек русской вишни (Prunus cerasus, Владимирская) + карта материалов (нормаль/маска лепестков/просвет). */
+export const cherrySprigsTex = () => once('cst', () => ASSETS.cherrySprigs ?? blossomTex());
+export const cherrySprigsMatTex = () => once('csmt', () => ASSETS.cherrySprigsMat ?? null);
+export const cherryClusterTex = () => cherrySprigsTex();
 /** Дальний атлас 4×2: целые цветущие ветки ≈ 0.75 м из тех же соцветий. */
 export const sprayTex = () => once('sp', () => {
   if (ASSETS.sprays) return ASSETS.sprays;

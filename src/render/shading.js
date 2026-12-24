@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { frame } from './frame.js';
 import { U as ROOM, ROOM_GLSL, ROOM_SHADOW_GLSL, FLOOR_AO_GLSL } from '../rooms/light.js';
+import { CHERRY_LIGHT_GLSL } from './cherry-light.js';
 
 /** Общие uniform-ы: одни и те же объекты во всех программах, меняются в одном месте. */
 export const G = {
@@ -23,6 +24,7 @@ export const G = {
   uAmbTint: { value: new THREE.Color(1, 1, 1) },           // окраска рассеянного света: синева теней
   uAmbSky: { value: new THREE.Color(.5, .6, .8) },         // небо и земля для листвы и травы (без PMREM)
   uAmbGnd: { value: new THREE.Color(.2, .2, .1) },
+  uCherryLight: { value: new THREE.Vector3(.38, .17, .35) }, // skyChroma, multiScatter, transmission чеховского белого цветения
   uSqueeze: { value: 0 },                                  // сжатие яркости на время сглаживания; вне главного кадра — ноль
   uDew: { value: 0 },                                      // роса: 0 — сухо, 1 — раннее утро
   uDewSky: { value: new THREE.Color(.7, .8, .95) },
@@ -291,7 +293,7 @@ const DEW_LIT = /* glsl */`
     outgoingLight += (lit*.62 + uDewSky*.25)*dewDrops(DEW_UV, hv, dist)*w; } }
   #endif`;
 export function enliven(material, o = {}) {
-  let { shade = true, glow = null, glowTint = null, leaf = false, glass = null, hemi = null, vPars = '', vNormal = '', vMain = '', vUv = '', fPars = '', fColor = '', fRough = '', fNormal = '', fEmissive = '', fEnd = '', uniforms = {}, taps = null, soft = false, still = false, thin = 0, room = false, gloss = false, dew = null, dewUV = 'vWPos.xz*150.' } = o;
+  let { shade = true, glow = null, glowTint = null, leaf = false, cherry = false, glass = null, hemi = null, vPars = '', vNormal = '', vMain = '', vUv = '', fPars = '', fColor = '', fRough = '', fNormal = '', fEmissive = '', fEnd = '', uniforms = {}, taps = null, soft = false, still = false, thin = 0, room = false, gloss = false, dew = null, dewUV = 'vWPos.xz*150.' } = o;
   material.fog = true;
   if (leaf) material.defines = { ...material.defines, SHADOW_CARD: 1 };
   if (soft) material.defines = { ...material.defines, SHADOW_SOFT: 1 };
@@ -317,7 +319,7 @@ export function enliven(material, o = {}) {
     Object.assign(shader.uniforms, G, room ? ROOM : null, own);
     shader.vertexShader = patchVertex(shader.vertexShader);
     let f = shader.fragmentShader;
-    f = f.replace('#include <common>', `#include <common>\nuniform float uTime; uniform vec4 uWind;\n${room ? ROOM_GLSL + FLOOR_AO_GLSL : ''}\n${dew ? DEW_FN : ''}\n${SHADE_FN}\n${glow ? 'uniform vec3 uGlow;' : ''}${glowTint ? 'uniform vec3 uGlowTint;' : ''}${glass && !glass.each ? 'uniform vec4 uGlass;' : ''}\n${fPars}`);
+    f = f.replace('#include <common>', `#include <common>\nuniform float uTime; uniform vec4 uWind;${cherry ? '\nuniform vec3 uCherryLight, uAmbSky, uAmbGnd;\n' + CHERRY_LIGHT_GLSL : ''}\n${room ? ROOM_GLSL + FLOOR_AO_GLSL : ''}\n${dew ? DEW_FN : ''}\n${SHADE_FN}\n${glow ? 'uniform vec3 uGlow;' : ''}${glowTint ? 'uniform vec3 uGlowTint;' : ''}${glass && !glass.each ? 'uniform vec4 uGlass;' : ''}\n${fPars}`);
     if (fColor) f = f.replace('#include <map_fragment>', `#include <map_fragment>\n${fColor}`);
     if (fRough) f = f.replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${fRough}`);
     if (leaf) f = f.replace('#include <normal_fragment_begin>', 'float faceDirection = 1.; vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;');
@@ -334,11 +336,29 @@ export function enliven(material, o = {}) {
         reflectedLight.directDiffuse += directLight.color * through * RECIPROCAL_PI * (uGlow.x*(.35 + .65*bk) + uGlow.y*fw); }`;
     f = f.replace('#include <lights_fragment_begin>', `#include <lights_fragment_begin>\n#if NUM_DIR_LIGHTS > 0\n${after}\n#endif`);
     if (room) f = roomShader(f, material);
-    if (hemi) f = f.replace('#include <lights_fragment_end>', /* glsl */`#include <lights_fragment_end>
+    if (cherry) {
+      // Чеховская оптика белого цветения: заменяет Lambert-свет на лепестках (gPetalMask), сохраняя живой зелёный/древесный свет на веточках и листьях (0 двойного счёта солнца!)
+      f = f.replace('#include <lights_fragment_end>', /* glsl */`#include <lights_fragment_end>
+      {
+        vec3 wn = normalize(inverseTransformDirection(normal, viewMatrix));
+        vec3 ordinary = reflectedLight.directDiffuse + mix(uAmbGnd, uAmbSky, wn.y * .5 + .5) * diffuseColor.rgb * (${hemi || '1.'});
+        #if NUM_DIR_LIGHTS > 0
+          float shVis = clamp(cherryLum(directLight.color) / max(cherryLum(uSunCol), 1e-4), 0., 1.);
+          shVis = mix(shVis, sqrt(max(shVis, 0.)), .26);
+        #else
+          float shVis = 0.;
+        #endif
+        vec3 cV = normalize(cameraPosition - vWPos);
+        vec3 blossom = cherryIndirect(diffuseColor.rgb, gMacroN, gOpen, uCherryLight.x, uCherryLight.y)
+                     + cherryDirect(diffuseColor.rgb, gBlendN, gViewN, uSunDir, cV, uSunCol, shVis, uCherryLight.z * gTrans);
+        reflectedLight.directDiffuse = mix(ordinary, blossom, gPetalMask);
+        reflectedLight.indirectDiffuse = vec3(0.);
+      }`);
+    } else if (hemi) f = f.replace('#include <lights_fragment_end>', /* glsl */`#include <lights_fragment_end>
       { vec3 wn = inverseTransformDirection(normal, viewMatrix);
         reflectedLight.indirectDiffuse += mix(uAmbGnd, uAmbSky, wn.y*.5 + .5) * diffuseColor.rgb * (${hemi}); }`)
       .replace('#include <common>', '#include <common>\nuniform vec3 uAmbSky, uAmbGnd;');
-    if (!hemi && !room) f = f.replace('#include <aomap_fragment>', '#include <aomap_fragment>\nreflectedLight.indirectDiffuse *= uAmbTint;');
+    if (!hemi && !cherry && !room) f = f.replace('#include <aomap_fragment>', '#include <aomap_fragment>\nreflectedLight.indirectDiffuse *= uAmbTint;');
     if (shade && !room) f = f.replace('#include <aomap_fragment>', /* glsl */`#include <aomap_fragment>
       { vec3 wn = inverseTransformDirection(normal, viewMatrix);
         float vis = skyShare(vWPos, wn);
@@ -355,7 +375,7 @@ export function enliven(material, o = {}) {
     if (fEnd) f = f.replace('#include <opaque_fragment>', `${fEnd}\n#include <opaque_fragment>`);
     shader.fragmentShader = f; frame.adopt(shader);
   };
-  const key = hash([shade, glow && 1, glowTint && 1, leaf, still, glass ? (glass.each ? 2 : 1) : 0, hemi, vPars, vNormal, vMain, vUv, fPars, fColor, fRough, fNormal, fEmissive, fEnd, room, gloss, dew, dewUV]);
+  const key = hash([shade, glow && 1, glowTint && 1, leaf, cherry, still, glass ? (glass.each ? 2 : 1) : 0, hemi, vPars, vNormal, vMain, vUv, fPars, fColor, fRough, fNormal, fEmissive, fEnd, room, gloss, dew, dewUV]);
   material.customProgramCacheKey = () => key;
   material.userData.patchVertex = patchVertex; material.userData.vertexKey = hash([vPars, vNormal, vMain, vUv]);
   return material;
