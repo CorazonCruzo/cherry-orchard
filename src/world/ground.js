@@ -183,14 +183,18 @@ export function buildGrass(treesNear) {
       for (const P of plots.values()) {
         const g = new THREE.BufferGeometry(); g.setIndex(geo.index); for (const k of ['position', 'normal', 'uv']) g.setAttribute(k, geo.attributes[k]);
         g.setAttribute('aG', new THREE.InstancedBufferAttribute(new Float32Array(P.a), 4));
-        const im = new THREE.InstancedMesh(g, mat, P.m.length / 16); im.instanceMatrix.array.set(P.m); im.userData.full = im.count; im.receiveShadow = true; im.computeBoundingSphere(); im.boundingSphere.radius += .6; im.name = 'делянка'; im.matrixAutoUpdate = false; group.add(im);
+        const im = new THREE.InstancedMesh(g, mat, P.m.length / 16); im.instanceMatrix.array.set(P.m); im.userData.full = im.count; im.receiveShadow = true; im.computeBoundingSphere(); im.boundingSphere.radius += .6; im.name = 'делянка'; im.matrixAutoUpdate = false;
+        // Настоящий LOD для луговых пучков: вблизи 3 крестовые плоскости (18 вершин/индекс), вдали (>11 м) 2 плоскости (-33% overdraw!)
+        const idxCnt = geo.index.count;
+        if (idxCnt >= 18) im.userData.lod = { near: [0, idxCnt], far: [0, 12] };
+        group.add(im);
       }
     };
-    // Пышный луг вокруг веранды, вдоль дорожки, под вишнями + боковые поляны (без двойного перехлёста перед камерой сада)
-    scatterCards(3500, -11.8, 11.8, -13.6, 2.2, nearClump, [.82, 1.36], [.78, 1.36], 8.5);
-    scatterCards(2200, -23.5, 23.5, -28.5, -13.0, midClump, [.92, 1.48], [.86, 1.42], 16);
-    scatterCards(480, 8.2, 22.0, -11.0, 9.5, midClump, [.88, 1.38], [.82, 1.30], 14);
-    scatterCards(430, -22.0, -8.2, -5.0, 13.5, midClump, [.88, 1.38], [.82, 1.30], 14);
+    // Пышный луг вокруг веранды, вдоль дорожки, под пледом и вишнями с мелкой сеткой отсечения (4.5 м у ближнего плана)
+    scatterCards(3200, -11.8, 11.8, -13.6, 2.2, nearClump, [.84, 1.38], [.78, 1.36], 5.2);
+    scatterCards(1850, -23.5, 23.5, -26.5, -13.0, midClump, [.94, 1.50], [.86, 1.42], 12);
+    scatterCards(420, 8.2, 22.0, -11.0, 9.5, midClump, [.88, 1.38], [.82, 1.30], 11);
+    scatterCards(380, -22.0, -8.2, -5.0, 13.5, midClump, [.88, 1.38], [.82, 1.30], 11);
   } else {
     const mat = grassMaterial();
     const scatter = (count, x0, x1, z0, z1, geos, hs, cell) => {

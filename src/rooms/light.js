@@ -96,9 +96,15 @@ const ALB = { // отражающая способность: пол, низ с�
 
 export class RoomLight {
   constructor() {
-    this.rooms = ROOMS.map(r => this.patches(r)); this.cache = new Map(); this.now = new Float32Array(NR * CELL * CO); this.half = new Uint16Array(NR * CELL * 4 * 4); this.lampBounce = new Float32Array(NR * CELL * 4);
+    this.rooms = null; this.cache = new Map(); this.now = new Float32Array(NR * CELL * CO); this.half = new Uint16Array(NR * CELL * 4 * 4); this.lampBounce = new Float32Array(NR * CELL * 4);
     const t = this.tex = new THREE.Data3DTexture(this.half, NX, NY * 4, NZ * NR); t.format = THREE.RGBAFormat; t.type = THREE.HalfFloatType; t.minFilter = t.magFilter = THREE.LinearFilter; t.wrapS = t.wrapT = t.wrapR = THREE.ClampToEdgeWrapping; t.unpackAlignment = 1; t.needsUpdate = true; U.tRoom.value = t;
   }
+  async initAsync(breathe) {
+    if (this.rooms) return;
+    this.rooms = [];
+    for (const r of ROOMS) { this.rooms.push(this.patches(r)); await breathe(); }
+  }
+  ensureInit() { if (!this.rooms) this.rooms = ROOMS.map(r => this.patches(r)); }
   patches(r) {
     const P = [], W = r.x1 - r.x0, D = r.z1 - r.z0, n = l => Math.max(3, Math.round(l / .66)), al = ALB[r.id]; const holes = [...OPENINGS.filter(o => o.room === r.id).map(o => ({ axis: o.axis, at: inner(o), c: o.c, w: o.w, y0: o.y0, y1: o.y1 })), ...DOORS.filter(d => d.a === r.id || d.b === r.id).map(d => ({ axis: d.axis, at: d.axis === 'x' ? (d.at < (r.x0 + r.x1) / 2 ? r.x0 : r.x1) : (d.at < (r.z0 + r.z1) / 2 ? r.z0 : r.z1), c: d.c, w: d.w, y0: 0, y1: d.h }))];
     const add = (p, nrm, a, alb) => P.push({ p, n: nrm, a, alb }); const nx = n(W), nz = n(D), ny = 5;
@@ -125,6 +131,7 @@ export class RoomLight {
     return 0;
   }
   solve(m) {
+    this.ensureInit();
     const L0 = sunDir(m.sun), A = altOf(L0), W = lowOf(L0), B = this.rooms.map(q => new Float32Array(q.P.length * 3)), E0 = [], win = [];
     this.rooms.forEach((q, ri) => { const L = q.r.id === 'study' ? A : q.r.id === 'dining' ? W : L0, e = new Float32Array(q.P.length * 3), w = q.src.map(s => q.P.map((_, i) => s.g[i] > 0 ? this.outside(m, s.dy[i], s.o.cover) : null)); win.push(w);
       q.P.forEach((p, i) => { q.src.forEach((s, k) => { const c = w[k][i]; if (c) for (let a = 0; a < 3; a++) e[i * 3 + a] += c[a] * Math.PI * s.g[i]; }); const nl = p.n[0] * L[0] + p.n[1] * L[1] + p.n[2] * L[2]; if (nl > 0) { let v = 0; const t1 = p.n[1] ? [1, 0, 0] : [p.n[2], 0, p.n[0]].map(Math.abs), t2 = p.n[1] ? [0, 0, 1] : [0, 1, 0], h = Math.sqrt(p.a) / 4; for (let a = -1.5; a < 2; a++) for (let b = -1.5; b < 2; b++) v += this.sunAt([0, 1, 2].map(k => p.p[k] + t1[k] * a * h + t2[k] * b * h), L, q.r); v /= 16; for (let a = 0; a < 3; a++) e[i * 3 + a] += v * nl * m.sun.color[a] * m.sun.power; } }); E0.push(e); });
@@ -153,7 +160,16 @@ export class RoomLight {
   get(key, mood) { if (!this.cache.has(key)) this.cache.set(key, this.solve(mood)); return this.cache.get(key); }
   /** Отсвет ламп: каждая светит единицей, сила умножается на ходу. lamps: [{ room, p, down }] */
   lamps(list) {
-    this.lampAt = list; this.lampBounce.fill(0); list.forEach((l, li) => { const ri = index(l.room), B = this.rooms.map(q => new Float32Array(q.P.length * 3)), E0 = this.rooms.map((q, i) => { const e = new Float32Array(q.P.length * 3); if (i === ri) q.P.forEach((p, k) => { const dx = l.p[0] - p.p[0], dy = l.p[1] - p.p[1], dz = l.p[2] - p.p[2], r2 = dx * dx + dy * dy + dz * dz, ci = (dx * p.n[0] + dy * p.n[1] + dz * p.n[2]) / Math.sqrt(r2), y = dy / Math.sqrt(r2), sh = l.shade === 2 ? lerp(.14, 1, smooth(.1, .34, y)) : l.shade === 1 ? lerp(.34, 1, smooth(-.1, .22, y)) : 1; if (ci > 0) { const v = ci * sh / (r2 + .05); e[k * 3] = v; e[k * 3 + 1] = v; e[k * 3 + 2] = v; } }); return e; }); const doors = this.bounce(E0, B, null, 4), sh = this.gather(B, doors, null); for (let i = 0; i < NR * CELL; i++) this.lampBounce[i * 4 + li] = sh[i * 12] * .5 + sh[i * 12 + 4] * .4 + sh[i * 12 + 8] * .1; });
+    this.ensureInit();
+    this.lampAt = list; this.lampBounce.fill(0); list.forEach((l, li) => this._solveLamp(l, li));
+  }
+  async lampsAsync(list, breathe) {
+    this.ensureInit();
+    this.lampAt = list; this.lampBounce.fill(0);
+    for (let li = 0; li < list.length; li++) { this._solveLamp(list[li], li); await breathe(); }
+  }
+  _solveLamp(l, li) {
+    const ri = index(l.room), B = this.rooms.map(q => new Float32Array(q.P.length * 3)), E0 = this.rooms.map((q, i) => { const e = new Float32Array(q.P.length * 3); if (i === ri) q.P.forEach((p, k) => { const dx = l.p[0] - p.p[0], dy = l.p[1] - p.p[1], dz = l.p[2] - p.p[2], r2 = dx * dx + dy * dy + dz * dz, ci = (dx * p.n[0] + dy * p.n[1] + dz * p.n[2]) / Math.sqrt(r2), y = dy / Math.sqrt(r2), sh = l.shade === 2 ? lerp(.14, 1, smooth(.1, .34, y)) : l.shade === 1 ? lerp(.34, 1, smooth(-.1, .22, y)) : 1; if (ci > 0) { const v = ci * sh / (r2 + .05); e[k * 3] = v; e[k * 3 + 1] = v; e[k * 3 + 2] = v; } }); return e; }); const doors = this.bounce(E0, B, null, 4), sh = this.gather(B, doors, null); for (let i = 0; i < NR * CELL; i++) this.lampBounce[i * 4 + li] = sh[i * 12] * .5 + sh[i * 12 + 4] * .4 + sh[i * 12 + 8] * .1;
   }
   /** Смешать два состояния света и отправить в видеопамять. */
   mix(a, b, t) {
@@ -165,10 +181,27 @@ export class RoomLight {
   windows(m) { OPENINGS.forEach((o, i) => { const lo = this.outside(m, -.06, o.cover), hi = this.outside(m, o.cover ? .08 : .20, o.cover), d = o.room === 'kitchen' ? .8 : 1; U.uWinLo.value[i].set(...lo.map(v => v * d)); U.uWinHi.value[i].set(...hi.map(v => v * d)); }); }
 }
 
-/** Мягкая тень мебели на полу: доля полусферы, закрытая предметами. Одна карта на весь дом. */
+/** Мягкая тень мебели на полу: доля полусферы, закрытая предметами. Одна карта на весь дом (с пошаговой отдачей кадров под завесой). */
 export function floorAO() {
   const w = 192, h = 112, X0 = -7.6, Z0 = 2.4, SX = 15.2 / w, SZ = 8.9 / h, d = new Uint8Array(w * h * 4), box = furniture().filter(s => s.ao), dirs = [], n = 48; for (let i = 0; i < n; i++) { const r = Math.sqrt((i + .5) / n), a = i * 2.39996; dirs.push([r * Math.cos(a), Math.sqrt(1 - r * r), r * Math.sin(a)]); }
-  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { const x = X0 + (i + .5) * SX, z = Z0 + (j + .5) * SZ, near = box.filter(b => Math.hypot(b.x - x, b.z - z) < Math.hypot(b.hw, b.hd) + 1.6); let hit = 0; if (near.length) for (const q of dirs) for (const b of near) { const px = x - b.x, pz = z - b.z, ox = px * b.c - pz * b.s, oz = px * b.s + pz * b.c, dx = q[0] * b.c - q[2] * b.s, dz = q[0] * b.s + q[2] * b.c; let t0 = 0, t1 = 2.2; const slab = (o, v, lo, hi) => { if (Math.abs(v) < 1e-5) { if (o < lo || o > hi) t1 = -1; return; } let a = (lo - o) / v, c = (hi - o) / v; if (a > c) [a, c] = [c, a]; t0 = Math.max(t0, a); t1 = Math.min(t1, c); }; slab(ox, dx, -b.hw, b.hw); slab(oz, dz, -b.hd, b.hd); slab(.004, q[1], b.y0, b.y1); if (t1 > t0) { hit++; break; } } d[(j * w + i) * 4] = 255 * clamp(1 - hit / n * .94); d[(j * w + i) * 4 + 3] = 255; }
+  for (let j = 0; j < h; j++) floorAORow(j, w, X0, Z0, SX, SZ, d, box, dirs, n);
   const t = new THREE.DataTexture(d, w, h, THREE.RGBAFormat); t.minFilter = t.magFilter = THREE.LinearFilter; t.needsUpdate = true; U.tFloorAO.value = t; return t;
+}
+export async function floorAOAsync(breathe) {
+  const w = 192, h = 112, X0 = -7.6, Z0 = 2.4, SX = 15.2 / w, SZ = 8.9 / h, d = new Uint8Array(w * h * 4), box = furniture().filter(s => s.ao), dirs = [], n = 48; for (let i = 0; i < n; i++) { const r = Math.sqrt((i + .5) / n), a = i * 2.39996; dirs.push([r * Math.cos(a), Math.sqrt(1 - r * r), r * Math.sin(a)]); }
+  let t0 = performance.now();
+  for (let j = 0; j < h; j++) {
+    floorAORow(j, w, X0, Z0, SX, SZ, d, box, dirs, n);
+    if (performance.now() - t0 > 9) { await breathe(); t0 = performance.now(); }
+  }
+  const t = new THREE.DataTexture(d, w, h, THREE.RGBAFormat); t.minFilter = t.magFilter = THREE.LinearFilter; t.needsUpdate = true; U.tFloorAO.value = t; return t;
+}
+function floorAORow(j, w, X0, Z0, SX, SZ, d, box, dirs, n) {
+  const z = Z0 + (j + .5) * SZ;
+  for (let i = 0; i < w; i++) {
+    const x = X0 + (i + .5) * SX, near = box.filter(b => Math.hypot(b.x - x, b.z - z) < Math.hypot(b.hw, b.hd) + 1.6); let hit = 0;
+    if (near.length) for (const q of dirs) for (const b of near) { const px = x - b.x, pz = z - b.z, ox = px * b.c - pz * b.s, oz = px * b.s + pz * b.c, dx = q[0] * b.c - q[2] * b.s, dz = q[0] * b.s + q[2] * b.c; let t0 = 0, t1 = 2.2; const slab = (o, v, lo, hi) => { if (Math.abs(v) < 1e-5) { if (o < lo || o > hi) t1 = -1; return; } let a = (lo - o) / v, c = (hi - o) / v; if (a > c) [a, c] = [c, a]; t0 = Math.max(t0, a); t1 = Math.min(t1, c); }; slab(ox, dx, -b.hw, b.hw); slab(oz, dz, -b.hd, b.hd); slab(.004, q[1], b.y0, b.y1); if (t1 > t0) { hit++; break; } }
+    d[(j * w + i) * 4] = 255 * clamp(1 - hit / n * .94); d[(j * w + i) * 4 + 3] = 255;
+  }
 }
 export const FLOOR_AO_GLSL = 'float floorAO(vec2 p){ return texture2D(tFloorAO, (p - vec2(-7.6, 2.4))/vec2(15.2, 8.9)).r; }';

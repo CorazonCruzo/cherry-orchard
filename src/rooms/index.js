@@ -1,7 +1,7 @@
 // Дом внутри: собирает комнаты, ведёт их свет и лампы, решает, что видно сквозь проёмы.
 import * as THREE from 'three';
 import { ROOMS, OPENINGS, DOORS, index, roomOf, inner } from './plan.js';
-import { U, RoomLight, floorAO, altOf, lowOf } from './light.js';
+import { U, RoomLight, floorAOAsync, altOf, lowOf } from './light.js';
 import { Kit, merge } from './kit.js';
 import { R } from './materials.js';
 import { buildShell, buildAnnex } from './shell.js';
@@ -19,7 +19,7 @@ const LAMPS = [
   { id: 'nursery', room: 'nursery', p: [NIGHT_AT[0] + .02, .93, NIGHT_AT[2]], shade: 0, power: 1.25, mood: .8, top: [NIGHT_AT[0] - .02, NIGHT_AT[2], .22, .38, .80] },
   { id: 'study', room: 'study', p: [DESK_LAMP[0], DESK_LAMP[1] + .03, DESK_LAMP[2]], shade: 2, power: 6.0, mood: 1, top: [DESK_AT[0], DESK_AT[1], DESK[0] / 2, DESK[1] / 2, DESK[2]] },
 ];
-const FLAME = [1, .56, .225], QUIET = ['glass', 'crystal', 'parquet', 'parquetDark', 'boards', 'boardsSeni', 'bricks'];
+const FLAME = [1, .56, .225], QUIET = ['glass', 'crystal', 'sheer', 'parquet', 'parquetDark', 'boards', 'boardsSeni', 'bricks'];
 /** Верх и высота абажура: стекло у огня светится сильнее, к верху гаснет. */
 const span = list => { let a = 1e9, b = -1e9; for (const g of list) { g.computeBoundingBox(); a = Math.min(a, g.boundingBox.min.y); b = Math.max(b, g.boundingBox.max.y); } return [b, b - a]; };
 /** Во сколько раз поднят рассеянный свет каждой комнаты: глаз привыкает к полумраку кабинета сильнее, чем к светлой детской. */
@@ -36,14 +36,30 @@ export class Rooms {
   async build(breathe) {
     const kits = Object.fromEntries(ROOMS.map(r => [r.id, new Kit()])); buildShell(kits); await breathe(); buildDining(kits.dining); await breathe(); buildKitchen(kits.kitchen); buildSeni(kits.seni); await breathe(); buildNursery(kits.nursery); await breathe(); buildStudy(kits.study); await breathe();
     const glow = LAMPS.map(() => ({ shade: [], flame: [], pane: [] })); diningLamp(kits.dining, glow[0]); buildLantern(kits.seni, glow[1]); nightLight(glow[2]); deskLamp(glow[3]);
-    this.cube = new THREE.WebGLCubeRenderTarget(256, { type: THREE.HalfFloatType, generateMipmaps: false, minFilter: THREE.LinearFilter }); this.eye = new THREE.CubeCamera(.08, 700, this.cube); this.eye.position.set(3.0, 1.55, 6.3); const mirror = R.mirror({ value: this.cube.texture }); mirror.userData.uniforms.uFrom.value.copy(this.eye.position);
+    // Честное плоское отражение высокого разрешения (1024×576, 16:9) для зеркала столовой — живое, чёткое, без искажений
+    this.mirrorRT = new THREE.WebGLRenderTarget(1024, 576, { type: THREE.HalfFloatType, generateMipmaps: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
+    this.mirrorCam = new THREE.PerspectiveCamera(46, 1, .06, 800);
+    this.mirrorMat = new THREE.Matrix4();
+    const mirror = R.mirror({ value: this.mirrorRT.texture }, { value: this.mirrorMat });
     const mats = new Proxy({ mirror }, { get: (t, k) => t[k] ?? R[k] }); let tris = 0;
     for (const r of ROOMS) { const g = this.groups[r.id] = kits[r.id].build(r.id, mats, { quiet: QUIET, order: { sheer: 3, glass: 4, crystal: 5 } }); tris += g.userData.tris; this.root.add(g); await breathe(); }
     LAMPS.forEach((l, i) => { const g = this.groups[l.room], u = this.lit[i], q = glow[i]; if (q.shade.length) g.add(mesh(merge(q.shade), l.shade === 2 ? R.green(u, span(q.shade)) : R.milk(u, span(q.shade)), { name: 'абажур', cast: false })); if (q.pane.length) { const m = mesh(merge(q.pane), R.pane(u, span(q.pane)), { name: 'стекло фонаря', cast: false }); m.renderOrder = 6; g.add(m); } const f = mesh(merge(q.flame), R.flame(u), { name: 'огонёк', cast: false, receive: false }); f.renderOrder = 7; g.add(f); q.fire = f;
       const n = index(l.room); U.uLampP.value[n].set(...l.p, 0); U.uLampC.value[n].set(...FLAME.map(c => c * l.power), l.shade); U.uLampO.value[n].set(...l.top.slice(0, 4)); U.uLampY.value[n] = l.top[4]; }); this.glow = glow;
     this.clock = clockWorks(R); this.groups.study.add(this.clock.group);
     this.horse = rockingHorseLive(R); this.groups.nursery.add(this.horse.group);
-    this.annex = buildAnnex(); this.attic = mesh(new THREE.BoxGeometry(15.0, 1.15, 8.7).translate(0, 4.02, 6.8), new THREE.MeshBasicMaterial(), { name: 'чердак' }); this.log = mesh(logWalls(), new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }), { name: 'сруб' }); this.root.add(this.attic, this.log); floorAO(); await breathe(); this.light.lamps(LAMPS.map(l => ({ room: l.room, p: l.p, shade: l.shade }))); this.tris = tris; this.mirror = this.groups.dining.children.find(m => /mirror/.test(m.name));
+    this.annex = buildAnnex(); this.attic = mesh(new THREE.BoxGeometry(15.0, 1.15, 8.7).translate(0, 4.02, 6.8), new THREE.MeshBasicMaterial(), { name: 'чердак' }); this.log = mesh(logWalls(), new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }), { name: 'сруб' }); this.root.add(this.attic, this.log);
+    await this.light.initAsync(breathe);
+    await floorAOAsync(breathe);
+    await this.light.lampsAsync(LAMPS.map(l => ({ room: l.room, p: l.p, shade: l.shade })), breathe);
+    this.tris = tris;
+    this.mirror = this.groups.dining.children.find(m => /mirror/.test(m.name));
+    if (this.mirror) {
+      this.mirror.geometry.computeBoundingBox();
+      this.mirrorP = this.mirror.geometry.boundingBox.getCenter(new THREE.Vector3());
+      const na = this.mirror.geometry.attributes.normal;
+      this.mirrorN = new THREE.Vector3(na.getX(0), na.getY(0), na.getZ(0)).normalize();
+      this.mirrorFrame = 0;
+    }
     // Предрасчитываем таблицы рассеянного света всех 5 настроений под завесой (~150 мс разово): смена часа в кадре проходит без единой паузы.
     for (const k of Object.keys(MOODS)) { this.light.get(k, MOODS[k]); await breathe(); }
     return this;
@@ -65,15 +81,66 @@ export class Rooms {
     if (stir && this.to && (this.dirty || this.age > .07 || !w)) { this.dirty = false; this.age = 0; const n = this.to.length, m = this.mixed ??= new Float32Array(n), a = this.from, b = this.to, k = this.k; if (k >= 1) m.set(b); else for (let i = 0; i < n; i++) m[i] = a[i] + (b[i] - a[i]) * k; this.light.levels = this.level.slice(); this.sent = this.level.slice(); this.light.mix(m, m, 0); this.light.windows(s); this.mirrorAge = 0; this.wantMirror = true; }
     const d = atmosphere.sunDir, a = altOf([d.x, d.y, d.z]); U.uAltDir.value.set(...a).normalize(); U.uLowDir.value.set(...lowOf([d.x, d.y, d.z])); this.hour = damp(this.hour, s.hour, 1.4, dt); this.clock.set(this.hour + t / 3600, t); this.horse?.update(dt);
   }
-  /** Зеркало столовой: один снимок комнаты после каждой перемены света. */
-  reflect(renderer, scene, dt) {
-    this.mirrorAge = (this.mirrorAge ?? 0) + dt; if (!this.shown.dining) return; if (this.wantMirror && this.mirrorAge > .5 && !(this.face < 6)) { this.wantMirror = false; this.face = 0; } if (!(this.face < 6)) return;
-    const face = this.lit ? this.face++ : -1; if (face < 0) { this.lit = true; this.face = 6; }   // первый снимок сразу, следующие — по грани за кадр
+  /** Зеркало столовой: честное плоское отражение живой камеры с наклонной плоскостью отсечения. Рендерится только когда зеркало реально видимо в слое камеры. */
+  reflect(renderer, scene, camera, dt) {
+    void dt;
+    if (!this.mirror?.visible || !this.mirror.layers.test(camera.layers) || !this.shown.dining) return;
+    const P = this.mirrorP, N = this.mirrorN;
+    // Если камера позади плоскости зеркала — пропускаем
+    _mv.subVectors(P, camera.position);
+    if (_mv.dot(N) >= -.02) return;
+    // Проверяем, попадает ли зеркало в пирамиду видимости текущей камеры
+    _mf.setFromProjectionMatrix(_m.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    if (!this.mirror.geometry.boundingSphere) this.mirror.geometry.computeBoundingSphere();
+    if (!_mf.intersectsSphere(this.mirror.geometry.boundingSphere)) return;
+    // Когда камера неподвижна, обновляем отражение раз в 4 кадра (живое дыхание занавесок и огня без лишней нагрузки на GPU); при любом движении — мгновенно!
+    let camDelta = 0;
+    for (let i = 0; i < 16; i++) camDelta = Math.max(camDelta, Math.abs(camera.matrixWorld.elements[i] - _mCamLast.elements[i]));
+    const moved = camDelta > 1e-4;
+    if (!moved && !this.wantMirror && (++this.mirrorFrame & 3)) return;
+    _mCamLast.copy(camera.matrixWorld); this.wantMirror = false;
+    // Строим зеркальную виртуальную камеру (точное отражение положения, взгляда и вектора up)
+    const vc = this.mirrorCam;
+    vc.fov = camera.fov; vc.aspect = camera.aspect; vc.near = camera.near; vc.far = camera.far;
+    _mv.subVectors(P, camera.position).reflect(N).negate().add(P);
+    vc.position.copy(_mv);
+    _mRot.extractRotation(camera.matrixWorld);
+    _mLook.set(0, 0, -1).applyMatrix4(_mRot).add(camera.position).sub(P).negate().reflect(N).negate().add(P);
+    _mUp.set(0, 1, 0).applyMatrix4(_mRot).reflect(N);
+    vc.up.copy(_mUp);
+    vc.lookAt(_mLook);
+    vc.updateMatrixWorld(true);
+    vc.projectionMatrix.copy(camera.projectionMatrix);
+    // Матрица проекции для выборки зеркала в основном проходе (до oblique clip, чтобы z-проекция была стандартной)
+    this.mirrorMat.multiplyMatrices(vc.projectionMatrix, vc.matrixWorldInverse);
+    // Наклонная ближняя плоскость отсечения (Lengyel): отсекает стену и кухню позади зеркала
+    _mNView.copy(N).transformDirection(vc.matrixWorldInverse);
+    _mPView.copy(P).applyMatrix4(vc.matrixWorldInverse);
+    _mPlane.setFromNormalAndCoplanarPoint(_mNView, _mPView);
+    const e = vc.projectionMatrix.elements;
+    _mQ.set((Math.sign(_mPlane.normal.x) + e[8]) / e[0], (Math.sign(_mPlane.normal.y) + e[9]) / e[5], -1.0, (1.0 + e[10]) / e[14]);
+    const c = _mC.set(_mPlane.normal.x, _mPlane.normal.y, _mPlane.normal.z, _mPlane.constant);
+    const dot = c.dot(_mQ);
+    if (Math.abs(dot) > 1e-5) {
+      c.multiplyScalar(2.0 / dot);
+      e[2] = c.x; e[6] = c.y; e[10] = c.z + 1.0 - .002; e[14] = c.w;
+    }
     const auto = renderer.shadowMap.autoUpdate, was = renderer.getRenderTarget(), out = this.outdoors, keep = ROOMS.map(r => this.groups[r.id].userData.shown ?? 0);
+    const hidden = this.mirrorHide ?? [], prevVis = hidden.map(o => o.visible);
     try {
-      renderer.shadowMap.autoUpdate = false; for (const r of ROOMS) this.show(r.id, r.id === 'dining' || r.id === 'nursery' || r.id === 'seni'); this.mirror.visible = false; this.setOutdoors(true);
-      this.stand?.all(); if (face < 0) this.eye.update(renderer, scene); else { renderer.setRenderTarget(this.eye.renderTarget, face); renderer.render(scene, this.eye.children[face]); }
-    } finally { renderer.setRenderTarget(was); this.setOutdoors(out); this.mirror.visible = true; ROOMS.forEach((r, i) => this.show(r.id, keep[i] > 0, keep[i] === 1)); renderer.shadowMap.autoUpdate = auto; }   // комнаты возвращаются ровно такими, какими их видел зритель, в том числе издали
+      renderer.shadowMap.autoUpdate = false;
+      for (const r of ROOMS) this.show(r.id, r.id === 'dining');
+      for (const o of hidden) o.visible = false;
+      this.mirror.visible = false; this.setOutdoors(true);
+      this.stand?.see(vc);
+      renderer.setRenderTarget(this.mirrorRT);
+      renderer.render(scene, vc);
+    } finally {
+      for (let i = 0; i < hidden.length; i++) hidden[i].visible = prevVis[i];
+      renderer.setRenderTarget(was); this.setOutdoors(out); this.mirror.visible = true;
+      ROOMS.forEach((r, i) => this.show(r.id, keep[i] > 0, keep[i] === 1));
+      renderer.shadowMap.autoUpdate = auto;
+    }
   }
 
   // ── Что видно ──
@@ -121,3 +188,4 @@ export class Rooms {
   setOutdoors(v) { if (this.outdoors === v) return; this.outdoors = v; for (const o of this.outside ?? []) o.traverse(m => { if ((m.isMesh || m.isPoints) && !m.userData.shade) v ? m.layers.enable(0) : m.layers.disable(0); }); }
 }
 const _m = new THREE.Matrix4(), _seen = new THREE.Matrix4(), _v = new THREE.Vector4();
+const _mv = new THREE.Vector3(), _mLook = new THREE.Vector3(), _mUp = new THREE.Vector3(), _mRot = new THREE.Matrix4(), _mCamLast = new THREE.Matrix4(), _mf = new THREE.Frustum(), _mNView = new THREE.Vector3(), _mPView = new THREE.Vector3(), _mPlane = new THREE.Plane(), _mQ = new THREE.Vector4(), _mC = new THREE.Vector4();

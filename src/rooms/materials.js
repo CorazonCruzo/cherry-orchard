@@ -22,17 +22,18 @@ const paper = (map, size, o = {}) => std({ map: clone(map, 1 / size, 1 / size), 
     if (uGhost.z > 0. && vWPos.z > 9.) { vec2 d = abs(vWPos.xy - uGhost.xy) - uGhost.zw; float e = max(d.x, d.y), in1 = (1. - smoothstep(-.018, .018, e)); diffuseColor.rgb = mix(diffuseColor.rgb*.92, diffuseColor.rgb*vec3(1.24,1.23,1.18), in1); diffuseColor.rgb *= 1. - .22*(1. - smoothstep(.0, .022, abs(e)))*(.6 + .4*rn(vWPos.xy*9.)); } }` });
 const lit = (u, col, y) => ({ uniforms: { uLit: u, uLitCol: { value: v3(...col) }, uLitY: { value: v2(...y) } }, fPars: 'uniform float uLit; uniform vec3 uLitCol; uniform vec2 uLitY; varying float vHy;', vPars: 'varying float vHy;', vMain: 'vHy = position.y;', fEmissive: `{ float rim = .50 + .50*abs(dot(normalize(vViewPosition), normal)), low = clamp((uLitY.x - vHy)/uLitY.y, 0., 1.); totalEmissiveRadiance += uLitCol*rim*uLit*(.34 + 1.5*low*low); }` });
 
-// Вспомогательная сборка антикварной древесины (орех/дуб) из фото-текстур с точным нормированием к 1.0 перед умножением на vColor
-function antiqueWood(asset, { taps = null, nScale = .34, roughBase = .38, midTone = 'vec3(.1257, .0435, .0162)' } = {}) {
+// Вспомогательная сборка антикварной древесины (орех/дуб) из фото-текстур с единым шейдером через uniform-параметры
+function antiqueWood(asset, { taps = null, nScale = .34, roughBase = .38, midTone = [.1257, .0435, .0162] } = {}) {
   if (asset) {
     return std({
       map: asset.map, normalMap: asset.normalMap, roughnessMap: asset.roughnessMap,
       normalScale: v2(nScale, nScale), roughness: 1.0, vertexColors: true,
     }, {
       room: true, gloss: true, taps,
-      // diffuseColor.rgb здесь уже содержит sampled map (в линейном пространстве); нормируем его к ~1.0, чтобы color_fragment затем умножил на vColor без двойного затемнения!
-      fColor: `{ vec3 norm = clamp(diffuseColor.rgb / ${midTone}, vec3(.28), vec3(2.25)); float patina = rn(vWPos.xy * 2.1 + vWPos.z * 1.8); diffuseColor.rgb = mix(vec3(1.), norm, .88) * (.96 + .20 * patina); }`,
-      fRough: `roughnessFactor = clamp(roughnessFactor * ${(roughBase / .40).toFixed(2)} + (rn(vWPos.xy * 2.8 + vWPos.z * 2.4) - .5) * .10, .24, .78);`,
+      uniforms: { uWoodMid: { value: v3(...midTone) }, uWoodRK: { value: roughBase / .40 } },
+      fPars: 'uniform vec3 uWoodMid; uniform float uWoodRK;',
+      fColor: '{ vec3 norm = clamp(diffuseColor.rgb / uWoodMid, vec3(.28), vec3(2.25)); float patina = rn(vWPos.xy * 2.1 + vWPos.z * 1.8); diffuseColor.rgb = mix(vec3(1.), norm, .88) * (.96 + .20 * patina); }',
+      fRough: 'roughnessFactor = clamp(roughnessFactor * uWoodRK + (rn(vWPos.xy * 2.8 + vWPos.z * 2.4) - .5) * .10, .24, .78);',
     });
   }
   const w = W();
@@ -55,10 +56,10 @@ export const R = {
   // Масляная краска на панелях и вагонке: мягкий fwidth-переход сколов и матово-атласная шероховатость гасят искрение фасок в сенях
   get paint() { return once('paint', () => { const w = W(); return std({ map: w.map, normalMap: w.normalMap, roughnessMap: w.roughnessMap, normalScale: v2(.18, .18), vertexColors: true }, { room: true, gloss: true, fPars: 'float gPaint;', fColor: `{ vec4 k = texture2D(map, vMapUv); float big = rn(vWPos.xz*1.7 + vWPos.y*2.3)*.6 + rn(vWPos.xy*4.8 + vWPos.z*3.8)*.4, th = .075 + (big - .5)*.18 + .045*(1. - smoothstep(.02, .35, vWPos.y)); float pfw = max(.11, fwidth(k.a)*1.8); gPaint = smoothstep(th - pfw, th + pfw, k.a); vec3 g = k.rgb/${GRAIN}; diffuseColor.rgb = mix(g*mix(vec3(.24,.165,.10)/max(vColor, vec3(.03)), vec3(.64), .55), (.89 + .10*k.a + .07*big)*mix(vec3(1.), g, .06), gPaint); }`, fRough: 'roughnessFactor = mix(.84, .58 + .12*rn(vWPos.xy*2. + vWPos.z), gPaint);' }); }); },
   // благородная мебель: антикварный орех (стулья, бюро, часы, шкафы) и четвертной старый дуб (буфет, обеденный стол)
-  get wood() { return once('wood', () => antiqueWood(ASSETS.walnut, { nScale: .36, roughBase: .38, midTone: 'vec3(.1257, .0435, .0162)' })); },
-  get oak() { return once('oak', () => antiqueWood(ASSETS.oak, { nScale: .38, roughBase: .42, midTone: 'vec3(.2888, .1125, .0330)' })); },
+  get wood() { return once('wood', () => antiqueWood(ASSETS.walnut, { nScale: .36, roughBase: .38, midTone: [.1257, .0435, .0162] })); },
+  get oak() { return once('oak', () => antiqueWood(ASSETS.oak, { nScale: .38, roughBase: .42, midTone: [.2888, .1125, .0330] })); },
   // Нижняя часть буфета в столовой: четвертной старый дуб + 24-точечная фильтрация полутени без гребёнки
-  get buffetWood() { return once('buffetWood', () => antiqueWood(ASSETS.oak, { taps: [10, 24], nScale: .38, roughBase: .40, midTone: 'vec3(.2888, .1125, .0330)' })); },
+  get buffetWood() { return once('buffetWood', () => antiqueWood(ASSETS.oak, { taps: [10, 24], nScale: .38, roughBase: .40, midTone: [.2888, .1125, .0330] })); },
   // Антикварная тканая обивка стульев столовой и кресел (пыльно-терракотовый жаккардовый дамаст в чистом цвете без двойного затемнения)
   get upholstery() {
     return once('upholstery', () => {
@@ -130,6 +131,6 @@ export const R = {
   green: (u, y) => std({ color: 0x0e4a26, roughness: .10, side: THREE.DoubleSide }, { room: true, gloss: true, ...lit(u, [.030, .185, .045], y) }),
   pane: (u, y) => std({ color: 0xcfd6cf, roughness: .10, transparent: true, opacity: .34, side: THREE.DoubleSide, depthWrite: false }, { room: true, gloss: true, ...lit(u, [1.1, .55, .18], y) }),
   flame: u => new THREE.ShaderMaterial({ transparent: true, depthWrite: false, premultipliedAlpha: true, uniforms: { uSqueeze: G.uSqueeze, uTime: G.uTime, uLit: u }, vertexShader: 'varying float vY; varying vec3 vN, vV; uniform float uTime, uLit; void main(){ vY = uv.y; vec4 m = modelViewMatrix*vec4(position,1.); vN = normalize(normalMatrix*normal); vV = normalize(-m.xyz); gl_Position = projectionMatrix*m; }', fragmentShader: SQUEEZE_GLSL + 'varying float vY; varying vec3 vN, vV; uniform float uTime, uLit; void main(){ float f = pow(abs(dot(vN, vV)), .8); vec3 c = mix(vec3(6.5,3.6,1.1), vec3(6.,2.2,.35), vY); gl_FragColor = spark(c*f*uLit*(.92 + .08*sin(uTime*11.))); }' }),
-  mirror: tex => std({ color: 0xffffff, metalness: 1, roughness: .04 }, { room: true, uniforms: { tMirror: tex, tFox: { value: foxing() }, uFrom: { value: v3() } }, vPars: 'varying vec2 vMu;', vMain: 'vMu = uv;', fPars: 'uniform samplerCube tMirror; uniform sampler2D tFox; uniform vec3 uFrom; varying vec2 vMu;',
-    fEnd: '{ vec4 k = texture2D(tFox, vMu); vec3 wn = normalize(inverseTransformDirection(normal, viewMatrix)), r = reflect(normalize(vWPos - cameraPosition), wn); vec3 a = (uRoomLo[0] - vWPos)/r, b = (uRoomHi[0] - vWPos)/r, m = max(a, b); float t = min(m.x, min(m.y, m.z)); vec3 h = vWPos + r*t - uFrom; vec3 c = textureLod(tMirror, vec3(-h.x, h.yz), 0.).rgb; outgoingLight = mix(vec3(.05,.045,.035)*roomE(wn), c*vec3(.80,.79,.70), k.r) + roomE(wn)*.018*k.g; }' }),
+  mirror: (tex, mat4) => std({ color: 0xffffff, metalness: 1, roughness: .03 }, { room: true, uniforms: { tMirror: tex, tFox: { value: foxing() }, uMirrorM: mat4 }, vPars: 'varying vec2 vMu; varying vec4 vMClip; uniform mat4 uMirrorM;', vMain: 'vMu = uv; vMClip = uMirrorM * modelMatrix * vec4(position, 1.);', fPars: 'uniform sampler2D tMirror; uniform sampler2D tFox; varying vec2 vMu; varying vec4 vMClip;',
+    fEnd: '{ vec4 k = texture2D(tFox, vMu); vec3 wn = normalize(inverseTransformDirection(normal, viewMatrix)); vec2 muv = clamp(vMClip.xy / max(vMClip.w, 1e-4) * .5 + .5, vec2(.002), vec2(.998)); vec3 c = texture2D(tMirror, muv).rgb; float fres = .04 + .08 * pow(1. - abs(dot(normalize(vViewPosition), normal)), 3.); outgoingLight = mix(vec3(.06,.055,.045)*roomE(wn), c * vec3(.93, .92, .88), mix(.82, 1., k.r)) + roomE(wn) * (.012 * k.g + fres * .06); }' }),
 };

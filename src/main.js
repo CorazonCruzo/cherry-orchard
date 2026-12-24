@@ -49,24 +49,73 @@ async function open() {
   const scene = new THREE.Scene(); scene.fog = new THREE.FogExp2(0xffffff, .01); const camera = new THREE.PerspectiveCamera(46, innerWidth / innerHeight, .06, 1600), pipeline = new Pipeline(renderer), wind = new Wind();
   const sky = new Sky(renderer), quality = new Quality({ pipeline, fixed: query.get('q') }), atmosphere = new Atmosphere({ renderer, scene, sky, pipeline, wind }); scene.add(sky.mesh);
 
-  // Сначала предзагружаем художественные ботанические и мебельные текстуры, компилируем шейдеры асинхронно без фризов заставки
-  const pick = (k, has, d) => has(query.get(k)) ? query.get(k) : d, mood = pick('mood', k => MOODS[k], DEFAULT_MOOD), warm = async () => { await renderer.compileAsync(scene, camera); await paintFrame(); }; atmosphere.go(mood, 0);
-  await step(.04, 'собираем травы и цвет'); await preloadAssets(p => veil.progress(p));
-  await step(.16, 'накрываем на стол'); const table = await buildTable(breathe), samovar = new Samovar(), lamp = new Lamp(), chairs = buildChairs(); const [sx, sy, sz, sr] = table.samovarAt; samovar.group.position.set(sx, sy, sz); samovar.group.rotation.y = sr; table.root.add(samovar.group); lamp.group.position.set(...table.lampAt); table.root.add(lamp.group); scene.add(table.root, chairs); atmosphere.lamps = [lamp.light, samovar.ember, lamp.down]; fuse(table.detail, { eye: V(TABLE.x + .3, TABLE.y + .7, TABLE.z + 1.8) }); fuse(table.root, { live: [samovar.key, samovar.door, samovar.stream, samovar.teapot, samovar.brewStream, lamp.group, table.detail], keep: ['скатерть', 'кружево', 'столешница и ножки'], eye: V(TABLE.x + .3, TABLE.y + .7, TABLE.z + 1.8) }); fuse(chairs); await warm(); const small = []; let flew = false; table.root.traverse(o => { if (!o.isMesh || o.isInstancedMesh || o.userData.shade) return; o.geometry.computeBoundingSphere(); const r = o.geometry.boundingSphere.radius * o.getWorldScale(V()).x; if (r < .13) small.push([o, r]); });
-  await step(.24, 'открываем ставни'); const house = buildHouse(); fuse(house, { live: house.children.filter(o => /створка/.test(o.name)), keep: ['тёс', 'тёс мезонина', 'кровля', 'резьба мезонина', 'пропильная резьба', 'наличники', 'балясины'] }); scene.add(house, buildCurtain(), buildFarewell()); await warm();
-  await step(.32, 'отпираем комнаты'); const rooms = await new Rooms().build(breathe); scene.add(rooms.root, rooms.annex); atmosphere.rooms = rooms; await step(.46, 'зажигаем свет в доме'); await warm();
-  await step(.52, 'сажаем сад'); const layout = plan(), orchard = await buildOrchard(layout, breathe, renderer, p => veil.progress(p)); scene.add(orchard); setTreeObstacles(orchard.userData.obstacles ?? []); await warm();
-  await step(.78, 'стелим траву'); const trees = [...layout.heroes, ...layout.near, ...layout.mid]; scene.add(buildGround(trees)); await paintFrame(); const grass = buildGrass(), bench = buildBench(M.grey), blanket = buildMeadowBlanket(); scene.add(grass, buildFallen([...layout.heroes, ...layout.near], supportY), bench, blanket);
+  const pick = (k, has, d) => has(query.get(k)) ? query.get(k) : d, mood = pick('mood', k => MOODS[k], DEFAULT_MOOD), registry = new ZoneRegistry(ZONES), zone = pick('zone', k => registry.get(k), DEFAULT_ZONE);
+  const compiledMats = new WeakSet();
+  /** Пошаговая компиляция шейдеров (по 1 материалу за раз с отдачей живого кадра заставке), чтобы компилятор GPU не душил 60 FPS композитора. */
+  const collectMeshes = (roots, filter = null) => {
+    const out = [], seen = new Set();
+    for (const root of roots) root?.traverse(o => {
+      if (!(o.isMesh || o.isPoints || o.isLine)) return;
+      if (filter && !filter(o)) return;
+      const ms = Array.isArray(o.material) ? o.material : [o.material];
+      let fresh = false;
+      for (const m of ms) {
+        if (!m || compiledMats.has(m) || seen.has(m) || renderer.properties.get(m)?.currentProgram) continue;
+        seen.add(m); fresh = true;
+      }
+      if (fresh) out.push(o);
+    });
+    return out;
+  };
+  const pacedCompile = async (roots, p0, p1, filter = null) => {
+    const list = collectMeshes(roots, filter), n = list.length, BATCH = 6;
+    for (let i = 0; i < n; i += BATCH) {
+      const slice = list.slice(i, i + BATCH);
+      await Promise.all(slice.map(o => renderer.compileAsync(o, camera, scene)));
+      for (const o of slice) for (const m of Array.isArray(o.material) ? o.material : [o.material]) if (m) compiledMats.add(m);
+      if (p1 > p0) veil.progress(p0 + (p1 - p0) * (Math.min(n, i + BATCH) / n));
+      await paintFrame();
+    }
+  };
+  await step(.04, 'собираем травы и цвет'); atmosphere.go(mood, 0); await paintFrame(); await preloadAssets(p => veil.progress(p));
+  await step(.16, 'накрываем на стол'); const table = await buildTable(breathe), samovar = new Samovar(), lamp = new Lamp(), chairs = buildChairs(); await paintFrame();
+  const [sx, sy, sz, sr] = table.samovarAt; samovar.group.position.set(sx, sy, sz); samovar.group.rotation.y = sr; table.root.add(samovar.group); lamp.group.position.set(...table.lampAt); table.root.add(lamp.group); scene.add(table.root, chairs); atmosphere.lamps = [lamp.light, samovar.ember, lamp.down];
+  // Привязываем envMap стола заранее — материалы скомпилируются ровно один раз, без повторного стопа на 93%
+  atmosphere.useProbe(table.root); atmosphere.useProbe(chairs);
+  fuse(table.detail, { eye: V(TABLE.x + .3, TABLE.y + .7, TABLE.z + 1.8) }); await paintFrame();
+  fuse(table.root, { live: [samovar.key, samovar.door, samovar.stream, samovar.teapot, samovar.brewStream, lamp.group, table.detail], keep: ['скатерть', 'кружево', 'столешница и ножки'], eye: V(TABLE.x + .3, TABLE.y + .7, TABLE.z + 1.8) }); fuse(chairs);
+  await pacedCompile([sky.mesh, table.root, chairs], .17, .30);
+  const small = []; let flew = false; table.root.traverse(o => { if (!o.isMesh || o.isInstancedMesh || o.userData.shade) return; o.geometry.computeBoundingSphere(); const r = o.geometry.boundingSphere.radius * o.getWorldScale(V()).x; if (r < .13) small.push([o, r]); });
+  await step(.31, 'открываем ставни'); const house = buildHouse(); await paintFrame();
+  fuse(house, { live: house.children.filter(o => /створка/.test(o.name)), keep: ['тёс', 'тёс мезонина', 'кровля', 'резьба мезонина', 'пропильная резьба', 'наличники', 'балясины'] }); await paintFrame();
+  const curtain = buildCurtain(), farewell = buildFarewell(); atmosphere.useProbe(curtain); scene.add(house, curtain, farewell);
+  await pacedCompile([house, curtain, farewell], .32, .41);
+  await step(.42, 'отпираем комнаты'); const rooms = await new Rooms().build(breathe); scene.add(rooms.root, rooms.annex); atmosphere.rooms = rooms;
+  // Перед открытием веранды компилируем только видимую при старте комнату (столовую сквозь дверь или запрошенную в URL);
+  // остальные комнаты мягко догреются в фоне по 1 шейдеру в паузах, не тормозя заставку!
+  const startRooms = ['dining', 'seni', 'nursery', 'study'].includes(zone) ? [zone, 'dining'] : ['dining'];
+  const eagerRoomFilter = o => startRooms.length > 1 || /damask|floral|stripes|plaster|paint|wood|oak|buffetWood|upholstery|cloth|sheer|drape|parquet|boards|абажур|огонёк/.test(o.name);
+  await step(.48, 'зажигаем свет в доме');
+  await pacedCompile([rooms.annex, ...startRooms.map(id => rooms.groups[id])], .48, .54, eagerRoomFilter);
+  await step(.55, 'сажаем сад'); const layout = plan(), orchard = await buildOrchard(layout, breathe, renderer, p => veil.progress(.55 + (p - .54) * .72)); scene.add(orchard); setTreeObstacles(orchard.userData.obstacles ?? []);
+  await pacedCompile([orchard], .72, .77);
+  await step(.78, 'стелим траву'); const trees = [...layout.heroes, ...layout.near, ...layout.mid]; scene.add(buildGround(trees)); await paintFrame();
+  const grass = buildGrass(); await paintFrame();
+  const fallen = buildFallen([...layout.heroes, ...layout.near], supportY), bench = buildBench(M.grey), blanket = buildMeadowBlanket(); scene.add(grass, fallen, bench, blanket); await paintFrame();
   const stand = atmosphere.stand = rooms.stand = orchard.userData.stand, petals = buildPetals(), motes = buildMotes(); scene.add(petals, motes);
-  sides(scene); atmosphere.useProbe(table.root); atmosphere.useProbe(chairs); atmosphere.useProbe(scene.getObjectByName('кисея')); for (const o of table.root.children) if (!['скатерть', 'кружево', 'столешница и ножки'].includes(o.name) && o !== lamp.group) atmosphere.hideInProbe.push(o); atmosphere.hideInProbe.push(grass, petals, motes, rooms.root);
+  sides(scene);
+  await pacedCompile([grass, fallen, bench, blanket, petals, motes, scene.getObjectByName('земля'), table.root, house, curtain, farewell], .79, .86);
+  const deferredRoomMeshes = collectMeshes([rooms.root]);
+  for (const o of table.root.children) if (!['скатерть', 'кружево', 'столешница и ножки'].includes(o.name) && o !== lamp.group) atmosphere.hideInProbe.push(o); atmosphere.hideInProbe.push(grass, petals, motes, rooms.root);
 
   castAs(orchard, LAYER.crowns); castAs(orchard, LAYER.wide); castAs(bench, LAYER.wide); castAs(blanket, LAYER.wide); house.traverse(o => { if (o.isMesh && o.castShadow && !/резьба|наличник/.test(o.name)) o.layers.enable(LAYER.wide); }); for (const o of [house, table.root, chairs, bench, blanket, scene.getObjectByName('занавеска'), scene.getObjectByName('у порога')]) if (o) castAs(o, LAYER.solid);
   // комнаты: в подробную карту — всё, в общую — только стены (им хватает); кабинету нужна своя, из бокового окна
   castAs(rooms.root, LAYER.solid); castAs(rooms.annex, LAYER.solid); castAs(rooms.annex, LAYER.wide); rooms.root.traverse(o => { if (o.isMesh && o.castShadow && /damask|floral|stripes|plaster|чердак/.test(o.name)) o.layers.enable(LAYER.wide); }); castAs(rooms.groups.study, LAYER.study); house.traverse(o => { if (o.isMesh && /^(тёс|кровля)$/.test(o.name)) o.layers.enable(LAYER.study); }); castAs(rooms.annex, LAYER.study); for (const o of [rooms.attic, rooms.log]) { o.layers.enable(LAYER.wide); o.layers.enable(LAYER.study); o.layers.disable(0); } // чердак и сруб не видны, но не пускают солнце в комнаты через фронтоны и щели тёса
   rooms.outside = scene.children.filter(o => o !== rooms.root && !o.isLight && o !== sky.mesh && o.parent === scene);
+  rooms.mirrorHide = [grass, fallen, petals, motes, bench, blanket];
 
   // ── Сцена как целое ──
-  const registry = new ZoneRegistry(ZONES), rig = new CameraRig(camera, canvas, { reduced }), audio = new Soundscape(), cups = table.cups, touch = { petals: .5, petalsGoal: .5, petalBurst: 0, motes: 1, motesGoal: 1 };
+  const rig = new CameraRig(camera, canvas, { reduced }), audio = new Soundscape(), cups = table.cups, touch = { petals: .5, petalsGoal: .5, petalBurst: 0, motes: 1, motesGoal: 1 };
   const stage = { renderer, scene, camera, pipeline, wind, atmosphere, registry, rig, rooms, samovar, lamp, cups, audio, quality, book: table.book, ui: null, mix: { birds: 1, crickets: 0, thunder: 0 }, hint: { tap: 0, door: 0, lamp: 0 } }, director = new SceneDirector(stage); stage.windTouched = query.has('wind');
   stage.applyMoodSide = (id, sec) => { const m = MOODS[id]; stage.mix = m; if (!stage.windTouched) director.setWind(m.wind); touch.petalsGoal = m.petals; touch.motesGoal = m.motes; lamp.set(m.lamp); rooms.moodLamps(m.lamp, !sec); for (const k of ['mist', 'dew']) director.transform(k, m[k], { seconds: sec }); if (!sec) { touch.petals = m.petals; touch.motes = m.motes; lamp.level = m.lamp; wind.level = wind.target; } };
   stage.touchTeapot = () => {
@@ -125,8 +174,7 @@ async function open() {
   canvas.addEventListener('pointerup', e => { if (rig.moved > 7) return; mouse.x = e.clientX; mouse.y = e.clientY; const it = hit(); if (it) { it.act(); if (!/book|clock|cupboard|blanket|bench|bough|horse|win-/.test(it.id)) atmosphere.stir(); director.emit('touch', { id: it.id }); ui.hint(it.label()); stage.hintUntil = performance.now() + 1800; } });
 
   // ── Начальное состояние ──
-  const zone = pick('zone', k => registry.get(k), DEFAULT_ZONE);
-  await step(.88, 'ждём ветра'); samovar.settle(query.has('temp') ? clamp(+query.get('temp'), 22, 100) : 62, .2); if (query.has('cup')) { const lv = clamp(+query.get('cup')); cups.pour.teaAmt = lv * .32; cups.pour.waterAmt = lv * .68; cups.pour.temp = samovar.temp; } rig.set(registry.get(zone)); director.current.zone = zone; director.current.mood = mood; stage.applyMoodSide(mood, 0); atmosphere.go(mood, 0); if (query.has('wind')) { director.setWind(+query.get('wind')); wind.level = wind.target; } if (query.has('lamp')) { lamp.set(+query.get('lamp')); lamp.level = lamp.target; } wind.phase = 11.3; ui.setWind(wind.target); director.emit('zone:start', { zone }); director.emit('mood:start', { mood }); lamp.light.shadow.needsUpdate = true;
+  await step(.87, 'ждём ветра'); samovar.settle(query.has('temp') ? clamp(+query.get('temp'), 22, 100) : 62, .2); if (query.has('cup')) { const lv = clamp(+query.get('cup')); cups.pour.teaAmt = lv * .32; cups.pour.waterAmt = lv * .68; cups.pour.temp = samovar.temp; } rig.set(registry.get(zone)); director.current.zone = zone; director.current.mood = mood; stage.applyMoodSide(mood, 0); atmosphere.go(mood, 0); if (query.has('wind')) { director.setWind(+query.get('wind')); wind.level = wind.target; } if (query.has('lamp')) { lamp.set(+query.get('lamp')); lamp.level = lamp.target; } wind.phase = 11.3; ui.setWind(wind.target); director.emit('zone:start', { zone }); director.emit('mood:start', { mood }); lamp.light.shadow.needsUpdate = true;
   canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); renderer.setAnimationLoop(null); veil.show('Видеокарта взяла паузу. Сад откроется снова.'); }); canvas.addEventListener('webglcontextrestored', () => location.reload());
   // Холст и буферы получают размер здесь и больше нигде. Новое окно подхватывается в начале ближайшего кадра и тут же рисуется: пустого холста зритель не увидит.
   let resized = false; const fit = () => { resized = false; const [W, H] = quality.size(); if (canvas.width !== W || canvas.height !== H) renderer.setSize(W, H, false); pipeline.setSize(W, H, W, H); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); }; fit(); addEventListener('resize', () => resized = true); if (query.get('q') === 'low') grass.setDensity(.65);
@@ -175,7 +223,7 @@ async function open() {
     touch.petalBurst = Math.max(0, (touch.petalBurst ?? 0) - dt * .48);
     const inGrass = director.current.zone === 'grass';
     touch.petals = damp(touch.petals, touch.petalsGoal + (inGrass ? .35 : 0), .45, dt); touch.motes = damp(touch.motes, touch.motesGoal, .5, dt); petals.userData.amount.value = clamp((touch.petals * .62 + touch.petalBurst * .38) * (touch.petalsK ?? 1) * (.55 + .9 * wind.level)); motes.userData.u.uAmount.value = touch.motes; if (atmosphere.warm) { motes.userData.u.tShadow.value = G.tSunWide.value; motes.userData.u.uShadowM.value.copy(atmosphere.sun.shadow.matrix); if (stage.dustArea === 'dining' && ROOM.uLowOn.value) { motes.userData.u.tShadow.value = ROOM.tLow.value; motes.userData.u.uShadowM.value.copy(ROOM.uLowM.value); } } motes.visible = !!atmosphere.warm && touch.motes > .02;
-    dustIn(looksOut() ? null : rooms.area); rooms.reflect(renderer, scene, dt);
+    dustIn(looksOut() ? null : rooms.area); rooms.reflect(renderer, scene, camera, dt);
     const k = pipeline.look; k.focus = rig.lens.focus; k.aperture = rig.lens.aperture; k.beam = !!rooms.shown.study; k.house = rooms.inside || camera.position.z > -4.5;
     if (mouse.in && frames % 3 === 0) { const it = rig.busy ? null : hit(); if (registry.setHot(it)) canvas.classList.toggle('can-touch', !!it); if (it) ui.hint(it.label()); else if (!(stage.hintUntil > now)) ui.hint(''); } else if (!mouse.in && stage.hintUntil && stage.hintUntil < now) { ui.hint(''); stage.hintUntil = 0; }
     if (rig.flight) flew = true; else if (flew) { flew = false; quality.moved(); }
@@ -183,7 +231,29 @@ async function open() {
     if (frames % 6 === 0) ui.tick(samovar, c, lamp, director.current.zone === 'samovar' && !rig.flight); audio.update(dt, { camera, wind, samovar, cup: c, samPos, mix: stage.mix, area: rooms.area, clock: { at: CLOCK_AT, t: G.uTime.value } }); if (rig.stride > .72) { rig.stride = 0; camera.position.z > HOUSE.front - 1.4 ? audio.wood(rooms.inside) : audio.grassStep(); }
     if (rooms.outdoors) stand.see(camera); pipeline.render(scene, camera, atmosphere.sun); frames++; void focusV;
   };
-  await step(.90, 'ждём ветра'); releaseGeometry(scene); releaseTextures(renderer, scene, [G, ROOM]); await renderer.compileAsync(scene, camera); await step(.93, 'ждём ветра'); tick(performance.now(), .016); await paintFrame(); atmosphere.wantProbe = true; tick(performance.now(), .016); await step(.96, 'ждём ветра'); tick(performance.now(), .016); await paintFrame(); await step(.98, 'ждём ветра'); pipeline.warm(); await paintFrame(); await step(1);
+  await step(.88, 'ждём ветра');
+  releaseGeometry(scene);
+  await releaseTextures(renderer, scene, [G, ROOM], f => veil.progress(.88 + f * .04));
+  rooms.place(camera); rooms.update(0, G.uTime.value, atmosphere); rooms.see(camera);
+  atmosphere.setArea(rooms.area && looksOut() ? 'veranda' : rooms.area);
+  atmosphere.adaptTo(camera, rooms.inside, 0);
+  await atmosphere.warmShadowsAsync(scene, paintFrame); await step(.94, 'ждём ветра');
+  await atmosphere.bakeProbeAsync(paintFrame); await step(.96, 'ждём ветра');
+  tick(performance.now(), .016); await paintFrame(); await step(.98, 'ждём ветра');
+  await pipeline.warmAsync(paintFrame); await step(1);
   const loop = t => { if (resized) { fit(); quality.at = -1e9; } if (quality.due(t)) tick(t); }; window.estateDirector = director; director.debug = { stage, tick, loop, G }; await quality.learn(); last = performance.now(); renderer.setAnimationLoop(loop); veil.hide(query.get('ui') === '0'); window.__ready = true; dispatchEvent(new CustomEvent('estate:ready', { detail: director }));
+  // Тихий фоновый прогрев скрытых комнат: запускается только при переходе в дом, не мешая прогулке по веранде и саду
+  if (deferredRoomMeshes.length) {
+    let warming = false;
+    const warmDeferred = async () => {
+      if (warming) return; warming = true;
+      for (const o of deferredRoomMeshes) {
+        if (document.hidden) await new Promise(r => setTimeout(r, 400));
+        await renderer.compileAsync(o, camera, scene).catch(() => {});
+        await new Promise(r => setTimeout(r, 220));
+      }
+    };
+    director.on('zone:start', ({ zone: z }) => { if (['dining', 'seni', 'nursery', 'study'].includes(z)) warmDeferred(); });
+  }
 }
 open().catch(e => { console.error(e); veil.show(/WebGL/.test(e.message) ? 'Этому браузеру не хватает WebGL 2.' : 'Сад не открылся. Обновите страницу.'); });

@@ -14,16 +14,14 @@
 <body>
 <canvas id="scene" tabindex="0" aria-label="Трёхмерная сцена: веранда усадьбы и вишнёвый сад"></canvas>
 <div id="veil" role="status" aria-live="polite">
-  <div class="veil-frame" id="veil-frame" aria-hidden="true"></div>
   <div class="veil-petals" id="veil-petals" aria-hidden="true"></div>
+  <div class="veil-branch" id="veil-branch" aria-hidden="true">
+    <img class="veil-art" src="./assets/loader-branch.webp" alt="" width="1200" height="685" decoding="sync" fetchpriority="high">
+  </div>
   <div class="veil-stage">
-    <div class="veil-branch" id="veil-branch" aria-hidden="true">
-      <img class="veil-art" src="./assets/loader-branch.webp" alt="" width="1024" height="554" decoding="sync" fetchpriority="high">
-    </div>
     <p class="veil-title">Вишнёвый сад</p>
-    <div class="veil-orn" aria-hidden="true"><span></span><i></i><span></span></div>
     <p class="veil-note" id="veil-note">собираем травы и цвет</p>
-    <i class="veil-line"><b id="veil-bar"></b></i>
+    <i class="veil-line"><b id="veil-bar"></b><span class="veil-bud" id="veil-bud"></span></i>
   </div>
 </div>
 <div id="ui"></div>

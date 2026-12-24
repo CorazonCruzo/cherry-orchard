@@ -2,10 +2,10 @@
 import * as THREE from 'three';
 import { rng, V, merge, put, beam, lathe, sheet, mesh, TAU } from '../core/util.js';
 import { groundY, pathX } from './layout.js';
-import { grow, cherrySpec, birchSpec, lindenSpec, blossomCards, cards, farTree, instanced, treeMaterials, Stand } from './trees.js';
+import { grow, cherrySpec, birchSpec, lindenSpec, blossomCards, volumetricCards, buildSculptedHeroDetails, farTree, instanced, treeMaterials, Stand } from './trees.js';
 import { bakeTreeImpostor } from './impostor.js';
 import { cherryBark, birchBark, straw } from './textures.js';
-import { sprayTex, birchTex, lindenTex } from './flora-textures.js';
+import { cherryClusterTex, birchTex, lindenTex } from './flora-textures.js';
 import { ASSETS } from './assets.js';
 import { std } from '../render/shading.js';
 
@@ -29,14 +29,26 @@ export function plan() {
 
 export async function buildOrchard(layout, breathe, renderer, onProgress) {
   const group = new THREE.Group(), M = treeMaterials(); group.name = 'сад';
-  // Четыре геройские старые вишни у веранды: скульптурные стволы с корневыми лапами, живая кора с чечевичками и мягкие соцветия
+  // Четыре геройские старые вишни у веранды: непрерывные сплайн-развилины (без обрубленных торцов!),
+  // объёмные 3-веерные соцветия (0 плоских рёбер!) и настоящие 3D-скульптурные 5-лепестковые цветки на ближайших побегах
+  const closeTips = [];
   for (let hi = 0; hi < HEROES.length; hi++) {
     const h = HEROES[hi];
     const t = grow(cherrySpec(h.seed, { scale: h.s, lean: h.lean, reach: h.reach, dense: 1, hero: true })), p = at(h.x, h.z), wood = mesh(merge([put(t.wood(), [p.x, p.y, p.z])], { aBend: 1 }), M.cherryWood, { name: 'вишня у веранды: ветви' });
     wood.customDepthMaterial = M.cherryWood.userData.depth; wood.geometry.computeBoundingSphere(); wood.geometry.boundingSphere.radius += .6; group.add(wood);
-    for (const s of t.sites) s.p.add(p); const bloom = cards(blossomCards(t.sites, h.seed + 1), M.blossom); bloom.name = 'вишня у веранды: цвет'; group.add(bloom);
+    for (const s of t.sites) s.p.add(p);
+    const bloom = volumetricCards(blossomCards(t.sites, h.seed + 1), M.blossom); bloom.name = 'вишня у веранды: цвет'; group.add(bloom);
+    // Отбираем ближайшие к пледу («В траве») и к веранде побеги для настоящих 3D-скульптурных цветков и листьев
+    for (const tp of t.twigTips) {
+      const wp = tp.p.clone().add(p);
+      const dGrass = Math.hypot(wp.x + 2.25, wp.z + 6.55) + Math.max(0, wp.y - 2.6) * .9;
+      const dVeranda = Math.hypot(wp.x - .5, wp.z + 2.2) + Math.max(0, wp.y - 2.8) * .8;
+      if (dGrass < 2.85 || dVeranda < 3.6) closeTips.push({ ...tp, p: wp, score: Math.min(dGrass, dVeranda) });
+    }
     onProgress?.(.54 + hi * .02); await breathe();
   }
+  closeTips.sort((a, b) => a.score - b.score);
+  if (closeTips.length) group.add(buildSculptedHeroDetails(closeTips.slice(0, 150), 1904, M.sculpted));
   const stand = group.userData.stand = new Stand(), impostorMats = group.userData.impostorMats = []; group.add(stand);
   const third = (a, k) => a.filter((_, i) => i % 3 === k), half = (a, k) => a.filter((_, i) => i % 2 === k);
   // Ближние вишни вдоль дорожки + у окна кабинета и бокового крыла оставляем в лёгком объёмном 3D; остальные ~220 деревьев — 12-ракурсные импосторы
@@ -52,13 +64,13 @@ export async function buildOrchard(layout, breathe, renderer, onProgress) {
   ];
   {
     const t = grow(cherrySpec(140, { lod: 1, scale: 1, lean: [-.12, 1, .08] }));
-    group.add(instanced(t.wood(3), M.cherryWood, close3d), instanced(farTree(t, 40, { size: [.54, .86], count: 250, spread: .13 }), M.spray, close3d, { cast: true }));
+    group.add(instanced(t.wood(3), M.cherryWood, close3d), instanced(farTree(t, 40, { size: [.32, .48], count: 165, spread: .05 }), M.spray, close3d, { cast: true }));
   }
-  const cb = (ASSETS.cherryBark ?? cherryBark()).map, bb = birchBark().map, sp = sprayTex(), bt = birchTex(), lt = lindenTex();
+  const cb = (ASSETS.cherryBark ?? cherryBark()).map, bb = birchBark().map, sp = cherryClusterTex(), bt = birchTex(), lt = lindenTex();
   for (let k = 0; k < 3; k++) {
     const t = grow(cherrySpec(140 + k * 7, { lod: 1, scale: 1, lean: [.12 * (k - 1), 1, .08] }));
-    const wG = t.wood(3), fG = farTree(t, k + 45, { size: [.58, .92], count: 380, spread: .15 });
-    const imp = await bakeTreeImpostor(renderer, { woodGeo: wG, woodMap: cb, woodTint: 0xd8cec6, foliageGeo: fG, foliageMap: sp, foliageTint: 0xf7efea, bgColor: 0xe6e2dc, tile: 448, glow: [.36, .48, 3.6], bloom: true, cut: .28, swayK: 1.0 });
+    const wG = t.wood(3), fG = farTree(t, k + 45, { size: [.34, .50], count: 220, spread: .06 });
+    const imp = await bakeTreeImpostor(renderer, { woodGeo: wG, woodMap: cb, woodTint: 0xd8cec6, foliageGeo: fG, foliageMap: sp, foliageTint: 0xfff8f3, bgColor: 0xe8e4de, tile: 448, glow: [.42, .54, 3.5], bloom: true, cut: .30, swayK: 1.0 });
     wG.dispose(); fG.dispose(); impostorMats.push(imp.mat);
     stand.plant(third(restCherries, k), [imp.geo, imp.mat, true]);
     onProgress?.(.63 + k * .025); await breathe();

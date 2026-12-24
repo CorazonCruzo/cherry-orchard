@@ -142,16 +142,10 @@ const SHADOW_FN = /* glsl */`
       float s = sunEdge(map, q, slope, px, slack, deep); if (s < .004) return 0.;
       float pen = clamp(sum/n*grow, 1.7*px, wide), open = 0.; mat2 B = R*(pen*inversesqrt(float(SHADOW_TAPS)));
       #ifdef ROOM
-        // Быстрая проба 8 точками на обычных поверхностях (90% экрана — чистый свет или тень, 8 выборок вместо 64).
-        // На буфете (SHADOW_TAPS >= 20) всегда считаем полные 24 мягких sunBlend: гарантированно убирает гребёнку щели света.
+        // Гладкая билинейная полутень без рваной 8-точечной пробы: ровные края оконных теней на часах, стенах и буфете
         #if SHADOW_TAPS < 20
-          float probe = 0.; mat2 BP = R * (pen * inversesqrt(8.));
-          for (int i = 0; i < 8; i++) probe += sunTap(map, q, BP * VOGEL[i], slope, px, slack);
-          if (probe <= .001) return 0.;
-          if (probe >= 7.999) return s;
-          for (int i = 0; i < SHADOW_TAPS; i++) open += sunBlend(map, q, VOGEL[i]*(pen*inversesqrt(float(SHADOW_TAPS))), slope, px, slack);
+          for (int i = 0; i < SHADOW_TAPS; i++) open += sunBlend(map, q, VOGEL[i] * (pen * inversesqrt(float(SHADOW_TAPS))), slope, px, slack);
         #else
-          // На буфете: 24 билинейных выборки с объектным поворотом B (привязан к дереву через sunGrain — ноль мерцания и ноль гребёнки)
           for (int i = 0; i < SHADOW_TAPS; i++) open += sunBlend(map, q, B * VOGEL[i], slope, px, slack);
         #endif
       #else
@@ -309,6 +303,7 @@ export function enliven(material, o = {}) {
   const own = { ...uniforms };
   if (glow) own.uGlow = { value: new THREE.Vector3(glow.back ?? .5, glow.fwd ?? .5, glow.pow ?? 5) };
   if (glowTint) own.uGlowTint = { value: new THREE.Color(...glowTint) };
+  if (glass && !glass.each) own.uGlass = { value: new THREE.Vector4(glass.min ?? .05, glass.max ?? .8, glass.pow ?? 2.6, glass.spec ?? .5) };
   material.userData.uniforms = own; material.userData.moves = !!(vPars || vMain || vNormal); if (glass) material.userData.glass = glass;
   const patchVertex = s => {
     s = s.replace('#include <common>', `#include <common>\n${WIND_GLSL}\n${vPars}`);
@@ -322,7 +317,7 @@ export function enliven(material, o = {}) {
     Object.assign(shader.uniforms, G, room ? ROOM : null, own);
     shader.vertexShader = patchVertex(shader.vertexShader);
     let f = shader.fragmentShader;
-    f = f.replace('#include <common>', `#include <common>\nuniform float uTime; uniform vec4 uWind;\n${room ? ROOM_GLSL + FLOOR_AO_GLSL : ''}\n${dew ? DEW_FN : ''}\n${SHADE_FN}\n${glow ? 'uniform vec3 uGlow;' : ''}${glowTint ? 'uniform vec3 uGlowTint;' : ''}\n${fPars}`);
+    f = f.replace('#include <common>', `#include <common>\nuniform float uTime; uniform vec4 uWind;\n${room ? ROOM_GLSL + FLOOR_AO_GLSL : ''}\n${dew ? DEW_FN : ''}\n${SHADE_FN}\n${glow ? 'uniform vec3 uGlow;' : ''}${glowTint ? 'uniform vec3 uGlowTint;' : ''}${glass && !glass.each ? 'uniform vec4 uGlass;' : ''}\n${fPars}`);
     if (fColor) f = f.replace('#include <map_fragment>', `#include <map_fragment>\n${fColor}`);
     if (fRough) f = f.replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${fRough}`);
     if (leaf) f = f.replace('#include <normal_fragment_begin>', 'float faceDirection = 1.; vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;');
@@ -351,16 +346,16 @@ export function enliven(material, o = {}) {
         reflectedLight.indirectSpecular *= mix(vis, 1., .12); reflectedLight.indirectSpecular *= mix(vec3(1.), vec3(.55, .42, .28), inner);
         reflectedLight.indirectDiffuse += uBounce * bounceShare(vWPos, wn) * diffuseColor.rgb; }`);
     if (glass) f = f.replace('#include <opaque_fragment>', /* glsl */`
-      { float fr = pow(1. - saturate(abs(dot(normalize(vViewPosition), normal))), ${glass.each ? 'vGl.z' : (glass.pow ?? 2.6).toFixed(2)});
+      { float fr = pow(1. - saturate(abs(dot(normalize(vViewPosition), normal))), ${glass.each ? 'vGl.z' : 'uGlass.z'});
         float spec = dot(reflectedLight.directSpecular + reflectedLight.indirectSpecular, vec3(.33));
-        diffuseColor.a = saturate(${glass.each ? 'mix(vGl.x, vGl.y, fr) + spec*vGl.w' : `mix(${(glass.min ?? .05).toFixed(3)}, ${(glass.max ?? .8).toFixed(3)}, fr) + spec * ${(glass.spec ?? .5).toFixed(2)}`}); }
+        diffuseColor.a = saturate(${glass.each ? 'mix(vGl.x, vGl.y, fr) + spec*vGl.w' : 'mix(uGlass.x, uGlass.y, fr) + spec * uGlass.w'}); }
       #include <opaque_fragment>`);
     if (glass?.each) f = f.replace('#include <lights_fragment_end>', 'radiance *= vGe; iblIrradiance *= vGe;\n#include <lights_fragment_end>').replace('#include <common>', '#include <common>\nvarying vec4 vGl; varying float vGe;');
     if (dew) f = f.replace('#include <opaque_fragment>', DEW_LIT.replace('DEW_EXPR', dew).replace('DEW_UV', dewUV) + '\n#include <opaque_fragment>');
     if (fEnd) f = f.replace('#include <opaque_fragment>', `${fEnd}\n#include <opaque_fragment>`);
     shader.fragmentShader = f; frame.adopt(shader);
   };
-  const key = hash([shade, glow && 1, glowTint && 1, leaf, still, glass, hemi, vPars, vNormal, vMain, vUv, fPars, fColor, fRough, fNormal, fEmissive, fEnd, room, gloss, dew, dewUV]);
+  const key = hash([shade, glow && 1, glowTint && 1, leaf, still, glass ? (glass.each ? 2 : 1) : 0, hemi, vPars, vNormal, vMain, vUv, fPars, fColor, fRough, fNormal, fEmissive, fEnd, room, gloss, dew, dewUV]);
   material.customProgramCacheKey = () => key;
   material.userData.patchVertex = patchVertex; material.userData.vertexKey = hash([vPars, vNormal, vMain, vUv]);
   return material;

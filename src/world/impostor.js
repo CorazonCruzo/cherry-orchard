@@ -54,14 +54,23 @@ const BAKE_NRM_F = /* glsl */`
     gl_FragColor = vec4(n, pack);
   }`;
 
-const bakeMat = (map, tint, { foliage = false, normalPass = false, cut = .30 } = {}) => new THREE.ShaderMaterial({
+const bakeMat = (foliage, normalPass) => new THREE.ShaderMaterial({
   vertexShader: BAKE_V,
   fragmentShader: normalPass ? BAKE_NRM_F : BAKE_ALB_F,
   side: foliage ? THREE.DoubleSide : THREE.FrontSide,
   defines: foliage ? { IS_FOLIAGE: 1 } : {},
-  uniforms: { tMap: { value: map }, uTint: { value: new THREE.Color(tint) }, uCut: { value: cut } },
+  uniforms: { tMap: { value: null }, uTint: { value: new THREE.Color(0xffffff) }, uCut: { value: .30 } },
   toneMapped: false,
 });
+// Общие 4 шейдера запекания для всех 7 пород импосторов (экономит 24 лишние компиляции программ на старте!)
+let BAKE_SHARED = null;
+const getBakeMats = () => BAKE_SHARED ??= {
+  mWA: bakeMat(false, false),
+  mFA: bakeMat(true, false),
+  mWN: bakeMat(false, true),
+  mFN: bakeMat(true, true),
+  compiled: false,
+};
 
 /** Запечь один сорт дерева с 12 ракурсов (сетка 4×3) в два чётких атласа без заморозки заставки. */
 export async function bakeTreeImpostor(renderer, { woodGeo, woodMap, woodTint = 0xffffff, foliageGeo, foliageMap, foliageTint = 0xffffff, bgColor = 0xd8dcd0, tile = 448, glow = [.56, .82, 3.8], bloom = false, cut = .30, swayK = 1 } = {}) {
@@ -78,8 +87,11 @@ export async function bakeTreeImpostor(renderer, { woodGeo, woodMap, woodTint = 
 
   const cam = new THREE.OrthographicCamera(-R, R, H * .5, -H * .5, .1, R * 6 + 10);
   const scA = new THREE.Scene(), scN = new THREE.Scene();
-  const mWA = bakeMat(woodMap, woodTint, { foliage: false, normalPass: false }), mFA = bakeMat(foliageMap, foliageTint, { foliage: true, normalPass: false, cut });
-  const mWN = bakeMat(woodMap, woodTint, { foliage: false, normalPass: true }), mFN = bakeMat(foliageMap, foliageTint, { foliage: true, normalPass: true, cut });
+  const S = getBakeMats(), { mWA, mFA, mWN, mFN } = S;
+  mWA.uniforms.tMap.value = woodMap; mWA.uniforms.uTint.value.set(woodTint);
+  mFA.uniforms.tMap.value = foliageMap; mFA.uniforms.uTint.value.set(foliageTint); mFA.uniforms.uCut.value = cut;
+  mWN.uniforms.tMap.value = woodMap;
+  mFN.uniforms.tMap.value = foliageMap; mFN.uniforms.uCut.value = cut;
   scA.add(new THREE.Mesh(woodGeo, mWA), new THREE.Mesh(foliageGeo, mFA));
   scN.add(new THREE.Mesh(woodGeo, mWN), new THREE.Mesh(foliageGeo, mFN));
 
@@ -87,13 +99,15 @@ export async function bakeTreeImpostor(renderer, { woodGeo, woodMap, woodTint = 
   const oldCol = new THREE.Color(), oldAlpha = renderer.getClearAlpha(); renderer.getClearColor(oldCol);
   const bg = new THREE.Color(bgColor), dist = R * 2.5 + 2;
   const bgSrgb = new THREE.Color(Math.pow(bg.r, 1 / 2.2), Math.pow(bg.g, 1 / 2.2), Math.pow(bg.b, 1 / 2.2));
-  await renderer.compileAsync(scA, cam);
-  await renderer.compileAsync(scN, cam);
-  await paintFrame();
-  renderer.autoClear = false; renderer.shadowMap.autoUpdate = false;
+  if (!S.compiled) {
+    await renderer.compileAsync(scA, cam); await paintFrame();
+    await renderer.compileAsync(scN, cam); await paintFrame();
+    S.compiled = true;
+  }
 
   try {
     for (const [rt, sc, col, al] of [[albRT, scA, bgSrgb, 0], [nrmRT, scN, new THREE.Color(.5, .74, .5), .68]]) {
+      renderer.autoClear = false; renderer.shadowMap.autoUpdate = false;
       rt.viewport.set(0, 0, w, h); rt.scissorTest = false;
       renderer.setRenderTarget(rt);
       renderer.setClearColor(col, al); renderer.clear(true, true, false);
@@ -107,17 +121,22 @@ export async function bakeTreeImpostor(renderer, { woodGeo, woodMap, woodTint = 
         // Повторный setRenderTarget обязателен в Three.js r170, чтобы обновились gl.viewport и gl.scissor!
         renderer.setRenderTarget(rt);
         renderer.render(sc, cam);
+        if ((k & 1) === 1 && k < VIEWS - 1) {
+          rt.viewport.set(0, 0, w, h); rt.scissorTest = false;
+          renderer.setRenderTarget(oldRT); renderer.setClearColor(oldCol, oldAlpha);
+          renderer.autoClear = oldClear; renderer.shadowMap.autoUpdate = oldShadow;
+          await paintFrame();
+          renderer.autoClear = false; renderer.shadowMap.autoUpdate = false;
+        }
       }
       rt.viewport.set(0, 0, w, h); rt.scissorTest = false;
       renderer.setRenderTarget(oldRT); renderer.setClearColor(oldCol, oldAlpha);
       renderer.autoClear = oldClear; renderer.shadowMap.autoUpdate = oldShadow;
       await paintFrame();
-      renderer.autoClear = false; renderer.shadowMap.autoUpdate = false;
     }
   } finally {
     renderer.setRenderTarget(oldRT); renderer.setClearColor(oldCol, oldAlpha);
     renderer.autoClear = oldClear; renderer.shadowMap.autoUpdate = oldShadow;
-    mWA.dispose(); mFA.dispose(); mWN.dispose(); mFN.dispose();
   }
 
   // Единый прямоугольник 2R × H от y0 до y1 (2 треугольника на дерево!)

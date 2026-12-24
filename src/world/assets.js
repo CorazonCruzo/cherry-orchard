@@ -2,11 +2,12 @@
 // Грузится параллельно под акварельной завесой (~60 мс локально); ботаника сразу получает coverage-preserving мипы.
 import * as THREE from 'three';
 import { ANISO } from './textures.js';
-import { foliageTex } from './flora-textures.js';
+import { foliageTexAsync } from './flora-textures.js';
 import { paintFrame } from '../core/util.js';
 
 export const ASSETS = {
   blossoms: null,
+  cherryClusters: null,
   sprays: null,
   birch: null,
   linden: null,
@@ -58,6 +59,7 @@ async function safeLoad(url) {
 export async function preloadAssets(onProgress) {
   const urls = {
     blossoms: './assets/cherry-blossoms.webp',
+    cherryClusters: './assets/cherry-clusters.webp',
     sprays: './assets/cherry-sprays.webp',
     birch: './assets/birch-foliage.webp',
     linden: './assets/linden-foliage.webp',
@@ -81,14 +83,15 @@ export async function preloadAssets(onProgress) {
   onProgress?.(.06); await paintFrame();
 
   const steps = [
-    ['blossoms', .30, [4, 2], .08],
-    ['sprays', .30, [4, 2], .10],
-    ['birch', .30, [4, 1], .12],
-    ['linden', .32, [4, 1], .13],
-    ['meadowGrass', .30, [4, 1], .15],
+    ['blossoms', .30, [4, 2], .07],
+    ['cherryClusters', .32, [4, 2], .09],
+    ['sprays', .30, [4, 2], .11],
+    ['birch', .30, [4, 1], .13],
+    ['linden', .32, [4, 1], .14],
+    ['meadowGrass', .30, [4, 1], .155],
   ];
   for (const [key, alphaTest, tiles, p] of steps) {
-    if (im[key]) ASSETS[key] = foliageTex(imgToCanvas(im[key]), { alphaTest, tiles });
+    if (im[key]) ASSETS[key] = await foliageTexAsync(imgToCanvas(im[key]), { alphaTest, tiles });
     onProgress?.(p); await paintFrame();
   }
   if (im.horizonForest) {

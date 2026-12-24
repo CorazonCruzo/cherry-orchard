@@ -94,9 +94,13 @@ export class Pipeline {
             bool home = uHouse > .5 && q.z > 2.62 && q.z < 11.06 && abs(q.x) < 7.36 && q.y < 3.3;
             if (home && q.x < -1.5 && q.z > 6.68) continue;
             float lit;
-            if (home && uLowOn > .5 && q.x > -1.34 && q.x < 4.9 && q.z < 7.9) { vec4 l = uLowM * vec4(q, 1.); lit = step(l.z - .0004, texture2D(tLow, l.xy).r); }
+            if (home && uLowOn > .5 && q.x > -1.34 && q.x < 4.9 && q.z < 7.9) {
+              vec4 l = uLowM * vec4(q, 1.); vec2 le = abs(l.xy - .5);
+              lit = max(le.x, le.y) < .49 ? step(l.z - .0004, texture2D(tLow, l.xy).r) : 0.;
+            }
             else { vec4 s = uShadowM * vec4(q, 1.); vec2 e = abs(s.xy - .5); lit = max(e.x, e.y) < .499 ? step(s.z - .0004, texture2D(tShadow, s.xy).r) : home ? 0. : 1.; }
-            if (home) dusty += lit*seg; else acc += lit*seg;
+            // Во всех комнатах мягко приглушаем грубый 8-шаговый дым у камеры — без застывших вертикальных столбов при повороте (аналитический луч кабинета выше работает отдельно)
+            if (home) dusty += lit * seg * .20 * smoothstep(1.0, 3.0, t); else acc += lit * seg;
           }
           if (uBeam > .01) { vec2 b = beamSpan(eye, dir, len, uAltDir); if (b.y > b.x) { float st = (b.y - b.x)/6.; for (int i = 0; i < 6; i++) { vec3 q = eye + dir*(b.x + (float(i) + n)*st); float mote = mn(q*vec3(2.3, 2.8, 2.3) + vec3(uTime*.03, -uTime*.02, uTime*.017)) * .7 + mn(q*vec3(5.1, 4.4, 5.1) - vec3(uTime*.02, uTime*.015, 0.)) * .3; room += st*studyBeam(q, uAltDir)*(.38 + 1.15*mote); } } }
           float k = hg(dot(dir, uSunDir))*.08 + .018; ray = (acc + dusty*uDust)*k + room*uDust*uBeam*(hg(dot(dir, uAltDir))*.05 + .035);
@@ -137,6 +141,16 @@ export class Pipeline {
         if (uKnee > 0.) { float l = max(c.r, max(c.g, c.b)); c *= smoothstep(uKnee*.35, uKnee*1.6, l); c = c / (1. + l*.06); }
         gl_FragColor = vec4(c, 1.);
       }`, { tA: { value: null }, uPx: { value: new THREE.Vector2() }, uKnee: { value: 0 } });
+    // Объединённый проход 1/4 разрешения для bloom без DOF: сразу снимает HDR+воздух и порог яркости, экономя целый 1/2-проход mHalf!
+    this.mDownAir = pass(/* glsl */`
+      varying vec2 vUv; uniform sampler2D tCol, tAir; uniform float uHasAir, uKnee; uniform vec2 uPx;
+      ${DEPTH} ${AIR}
+      vec3 S(vec2 o){ vec2 uv = vUv + o*uPx; vec3 c = wide(F(tCol, uv).rgb); if (uHasAir > .5) c = withAir(c, T(tAir, uv).xyw, uv); return c; }
+      void main(){
+        vec3 c = (S(vec2(-.5,-.5)) + S(vec2(.5,-.5)) + S(vec2(-.5,.5)) + S(vec2(.5,.5)))*.25;
+        float l = max(c.r, max(c.g, c.b)); c *= smoothstep(uKnee*.35, uKnee*1.6, l); c = c / (1. + l*.06);
+        gl_FragColor = vec4(c, 1.);
+      }`, { ...D, ...A, tCol: this.mHalf.uniforms.tCol, tAir: air, uHasAir: this.mHalf.uniforms.uHasAir, uPx: { value: new THREE.Vector2() }, uKnee: { value: 1.25 } });
     this.mUp = pass(/* glsl */`
       varying vec2 vUv; uniform sampler2D tA, tB; uniform vec2 uPx; uniform float uMix;
       vec3 S(vec2 o){ return T(tA, vUv + o*uPx, uPx).rgb; }
@@ -237,6 +251,22 @@ export class Pipeline {
     const keep = this.share, dof = [this.mDof, this.dof, this.mSoft, this.soft, this.mShow, this.page]; for (const t of [...this.whole, ...this.parts]) this.r.initRenderTarget(t);
     const clear = this.r.autoClear; this.r.autoClear = false; this._draw(dof[0], dof[1]); this._draw(dof[2], dof[3]); this.mShow.uniforms.tA.value = this.page.texture; this.mShow.uniforms.uSize.value.copy(this.size); this._draw(this.mShow, null); this.r.setRenderTarget(null); this.r.autoClear = clear; this.setShare(keep);
   }
+  /** Пошаговый прогрев проходов постобработки: отдаёт кадр заставке между буферами и шейдерами. */
+  async warmAsync(yieldFn) {
+    const keep = this.share;
+    for (const t of [...this.whole, ...this.parts]) this.r.initRenderTarget(t);
+    await yieldFn();
+    for (const [m, t] of [[this.mDof, this.dof], [this.mSoft, this.soft]]) {
+      const clear = this.r.autoClear; this.r.autoClear = false;
+      this._draw(m, t); this.r.setRenderTarget(null); this.r.autoClear = clear;
+      await yieldFn();
+    }
+    const clear = this.r.autoClear; this.r.autoClear = false;
+    this.mShow.uniforms.tA.value = this.page.texture; this.mShow.uniforms.uSize.value.copy(this.size);
+    this._draw(this.mShow, null); this.r.setRenderTarget(null); this.r.autoClear = clear;
+    this.setShare(keep);
+    await yieldFn();
+  }
 
   _draw(material, target) { this.quad.material = material; this.r.setRenderTarget(target); this.r.render(this.qs, this.qc); }
 
@@ -259,14 +289,24 @@ export class Pipeline {
     // боке — только на настоящих крупных планах (стол, самовар, порог), общие виды и комнаты остаются бритвенно живыми
     // на перелёте диафрагма открывается плавно: боке вырастает из нуля, а не включается щелчком
     const open = L.aperture * smooth(.21, .33, L.aperture), dof = o.dof && open > .02;
-    if (dof || o.bloom) this._draw(this.mHalf, this.half);
     if (dof) {
+      this._draw(this.mHalf, this.half);
       const u = this.mDof.uniforms; u.tHalf.value = this.half.texture; u.uPx.value.set(1 / hw, 1 / hh); u.uFocus.value = L.focus;
       u.uAp.value = open * hh * .02; u.uMax.value = hh * .0145; this._draw(this.mDof, this.dof); this.mSoft.uniforms.tA.value = this.dof.texture; this.mSoft.uniforms.uPx.value.copy(u.uPx.value); this._draw(this.mSoft, this.soft);
     }
     if (o.bloom) {
+      // На общих планах (без DOF) пропускаем тяжёлый половинный mHalf и сразу собираем 1/4-уровень bloom из HDR + воздуха
       let src = this.half;
-      this.down.forEach((t, i) => { const u = this.mDown.uniforms; u.tA.value = src.texture; u.uPx.value.set(1 / src.viewport.z, 1 / src.viewport.w); u.uKnee.value = i ? 0 : 1.25; this._draw(this.mDown, t); src = t; });
+      this.down.forEach((t, i) => {
+        if (i === 0 && !dof) {
+          this.mDownAir.uniforms.uPx.value.set(1 / hw, 1 / hh);
+          this._draw(this.mDownAir, t);
+        } else {
+          const u = this.mDown.uniforms; u.tA.value = src.texture; u.uPx.value.set(1 / src.viewport.z, 1 / src.viewport.w); u.uKnee.value = i ? 0 : 1.25;
+          this._draw(this.mDown, t);
+        }
+        src = t;
+      });
       for (let i = this.down.length - 2, s = this.down[this.down.length - 1]; i >= 0; i--) { const u = this.mUp.uniforms; u.tA.value = s.texture; u.uPx.value.set(1 / s.viewport.z, 1 / s.viewport.w); u.tB.value = this.down[i].texture; u.uMix.value = .62; this._draw(this.mUp, this.up[i]); s = this.up[i]; }
     }
     const f = this.mFinal.uniforms;

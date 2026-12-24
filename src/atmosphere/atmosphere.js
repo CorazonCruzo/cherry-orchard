@@ -30,15 +30,20 @@ const shot = (r, eye, scene, i) => { const old = r.getRenderTarget(); r.setRende
 class CrownMask {
   constructor() {
     const rt = () => new THREE.WebGLRenderTarget(512, 512, { depthBuffer: false, format: THREE.RedFormat }), gauss = x => Math.exp(-x * x / 22), sum = [...Array(13)].reduce((s, _, i) => s + gauss(i - 6), 0); this.a = rt(); this.b = rt(); G.tCrowns.value = this.b.texture;
-    const mat = (uniforms, body) => new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, uniforms: { t: { value: null }, ...uniforms }, vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }', fragmentShader: `varying vec2 vUv; uniform highp sampler2D t; void main(){ float s = 0.; ${body} gl_FragColor = vec4(s, 0., 0., 1.); }` }), step = 1.35 / 1024;
-    // веса посчитаны заранее; во втором проходе соседние отсчёты берутся парами, одной билинейной выборкой
-    this.across = mat({}, [...Array(13)].map((_, i) => `s += ${(gauss(i - 6) / sum).toFixed(6)}*step(texture2D(t, vUv + vec2(${((i - 6) * step).toFixed(7)}, ${((i % 2 ? .35 : -.35) / 1024).toFixed(7)})).r, .9995);`).join(' '));
-    this.along = mat({}, `s = ${(1 / sum).toFixed(6)}*texture2D(t, vUv).r; ` + [1, 3, 5].flatMap(i => { const p = gauss(i), q = gauss(i + 1), y = (i * p + (i + 1) * q) / (p + q) * step; return [-1, 1].map(k => `s += ${((p + q) / sum).toFixed(6)}*texture2D(t, vUv + vec2(0., ${(k * y).toFixed(7)})).r;`); }).join(' '));
-    this.scene = new THREE.Scene(); this.scene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.across)); this.scene.children[0].frustumCulled = false; this.cam = new THREE.Camera();
+    const step = 1.35 / 1024;
+    const acrossBody = [...Array(13)].map((_, i) => `s += ${(gauss(i - 6) / sum).toFixed(6)}*step(texture2D(t, vUv + vec2(${((i - 6) * step).toFixed(7)}, ${((i % 2 ? .35 : -.35) / 1024).toFixed(7)})).r, .9995);`).join(' ');
+    const alongBody = `s = ${(1 / sum).toFixed(6)}*texture2D(t, vUv).r; ` + [1, 3, 5].flatMap(i => { const p = gauss(i), q = gauss(i + 1), y = (i * p + (i + 1) * q) / (p + q) * step; return [-1, 1].map(k => `s += ${((p + q) / sum).toFixed(6)}*texture2D(t, vUv + vec2(0., ${(k * y).toFixed(7)})).r;`); }).join(' ');
+    this.mat = new THREE.ShaderMaterial({
+      depthTest: false, depthWrite: false,
+      uniforms: { t: { value: null }, uPass: { value: 0 } },
+      vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }',
+      fragmentShader: `varying vec2 vUv; uniform highp sampler2D t; uniform float uPass; void main(){ float s = 0.; if (uPass < .5) { ${acrossBody} } else { ${alongBody} } gl_FragColor = vec4(s, 0., 0., 1.); }`,
+    });
+    this.scene = new THREE.Scene(); this.scene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.mat)); this.scene.children[0].frustumCulled = false; this.cam = new THREE.Camera();
   }
   take(r, depth) {
-    const old = r.getRenderTarget(), clear = r.autoClear, quad = this.scene.children[0], pass = (m, from, to) => { quad.material = m; m.uniforms.t.value = from; r.setRenderTarget(to); r.render(this.scene, this.cam); }; r.autoClear = false;
-    try { pass(this.across, depth, this.a); pass(this.along, this.a.texture, this.b); } finally { r.autoClear = clear; r.setRenderTarget(old); }
+    const old = r.getRenderTarget(), clear = r.autoClear, pass = (id, from, to) => { this.mat.uniforms.uPass.value = id; this.mat.uniforms.t.value = from; r.setRenderTarget(to); r.render(this.scene, this.cam); }; r.autoClear = false;
+    try { pass(0, depth, this.a); pass(1, this.a.texture, this.b); } finally { r.autoClear = clear; r.setRenderTarget(old); }
   }
 }
 
@@ -77,9 +82,40 @@ export class Atmosphere {
       for (const l of lights) if (l !== this.sun && l.shadow.needsUpdate) render([l], of, lampEye);   // лампа: один раз, со всем, что вокруг неё, а не только с тем, что сейчас в кадре
       if (this.moved) { wideOld = solid.old = crowns.old = study.old = low.old = true; this.moved = false; } if (this.stirred) { solid.old = low.old = true; this.lamps[0].shadow.needsUpdate = true; this.stirred = false; }
       if (this.busy) return; scene = of;   // этот кадр занят отражениями
-      if (!this.warm) { this.warm = true; for (const [due, run] of tasks) if (due()) run(); }
+      if (this._stepShadow) {
+        for (const [due, run] of tasks) { if (due()) { run(); break; } }
+      } else if (!this.warm) { this.warm = true; for (const [due, run] of tasks) if (due()) run(); }
       else for (let i = 0; i < tasks.length; i++) { const [due, run] = tasks[turn = (turn + 1) % tasks.length]; if (due()) { run(); break; } }
       if (this.area !== 'study') ROOM.uStudyOn.value = 0; else if (!study.old) ROOM.uStudyOn.value = 1;
+    };
+    this._shadowWarm = async (of, yieldFn) => {
+      // Прогрев карт теней идёт строго внутри штатного renderer.render() на крошечный 2×2 таргет (чтобы Three.js установил currentRenderState!)
+      const warmRT = new THREE.WebGLRenderTarget(2, 2, { depthBuffer: false });
+      const warmCam = new THREE.PerspectiveCamera(45, 1, .1, 2);
+      warmCam.layers.set(31); // пустой слой — геометрия не рисуется, срабатывает только один шаг sm.render()
+      const oldRT = this.r.getRenderTarget(), oldClear = this.r.autoClear;
+      if (this.moved) { wideOld = solid.old = crowns.old = study.old = low.old = true; this.moved = false; }
+      this.sun.layers.enable(31);
+      for (const l of this.lamps ?? []) l.layers.enable(31);
+      this._stepShadow = true;
+      try {
+        for (let guard = 0; guard < tasks.length + 1 && tasks.some(([due]) => due()); guard++) {
+          this.r.autoClear = false;
+          this.r.setRenderTarget(warmRT);
+          this.r.render(of, warmCam);
+          this.r.setRenderTarget(oldRT);
+          this.r.autoClear = oldClear;
+          await yieldFn();
+        }
+        this.warm = true;
+      } finally {
+        this._stepShadow = false;
+        this.sun.layers.disable(31);
+        for (const l of this.lamps ?? []) l.layers.disable(31);
+        this.r.setRenderTarget(oldRT);
+        this.r.autoClear = oldClear;
+        warmRT.dispose();
+      }
     };
     sm.render = (lights, of, camera) => { maps(lights, of, camera); if (of === this.scene) frame.send(this.r, camera, this.sun, this.lamps); };   // общие значения — сразу вслед за картами, перед первой вещью
   }
@@ -95,7 +131,7 @@ export class Atmosphere {
   /** Перейти к настроению. seconds = 0 — сразу. */
   go(key, seconds = 7) {
     const m = MOODS[key]; if (!m) throw new Error(`Нет настроения «${key}»`); const u = this.sky.u, tex = this.prepare(key);
-    if (!this.state || seconds <= 0) { u.tCA.value = u.tCB.value = tex; u.uCloudMix.value = 0; this.state = structuredClone(m); this.mood = key; this.tween = null; this.rooms?.go(key, true); this.apply(); this.bakeEnv(); this.wantProbe = true; return Promise.resolve(); }
+    if (!this.state || seconds <= 0) { const same = this.mood === key && !!this.envRT; u.tCA.value = u.tCB.value = tex; u.uCloudMix.value = 0; this.state = structuredClone(m); this.mood = key; this.tween = null; this.rooms?.go(key, true); this.apply(); if (!same) this.bakeEnv(); this.wantProbe = true; return Promise.resolve(); }
     if (u.uCloudMix.value > .5) u.tCA.value = u.tCB.value; u.tCB.value = tex; u.uCloudMix.value = 0; this.tween?.done(); this.mood = key; this.rooms?.go(key, false);
     return new Promise(done => { this.tween = { from: structuredClone(this.state), to: m, t: 0, T: seconds, done }; });
   }
@@ -114,7 +150,9 @@ export class Atmosphere {
    * Небо и отражения запекаются всегда в одни и те же буферы, поэтому материалам не приходится собираться заново.
    * Пока час меняется, снимок идёт по одной грани за кадр: сад светлеет без запинок. at = -1 — весь сразу.
    */
-  bakeEnv(at = -1) { if (at < 0) this.skyEye.update(this.r, this.sky.env); else if (at < 6) return shot(this.r, this.skyEye, this.sky.env, at); this.envRT = this.pm.fromCubemap(this.skyCube.texture, this.envRT ?? null); this.scene.environment = this.envRT.texture; }
+  bakeEnv(at = -1) { if (at < 0) this.skyEye.update(this.r, this.sky.env); else if (at < 6) return shot(this.r, this.skyEye, this.sky.env, at); this.envRT = this.pm.fromCubemap(this.skyCube.texture, this.envRT ?? null); this.scene.environment = this.envRT.texture; if (!this.probeRT) this.probeRT = this.pm.fromCubemap(this.skyCube.texture, null); }
+  /** Пошаговый прогрев теневых карт (по одной карте на кадр под завесой). */
+  async warmShadowsAsync(scene, yieldFn) { if (this._shadowWarm) await this._shadowWarm(scene, yieldFn); }
   /** Отражения вокруг стола: сад, столбы, скатерть, стена — то, что видит латунь. */
   bakeProbe(at = -1) {
     if (at > 5) { this.probeRT = this.pm.fromCubemap(this.cube.texture, this.probeRT); return; }
@@ -124,12 +162,20 @@ export class Atmosphere {
     if (at >= 0) shot(this.r, this.probe, this.scene, at); else { this.probe.update(this.r, this.scene); this.probeRT = this.pm.fromCubemap(this.cube.texture, this.probeRT ?? null); for (const m of this.probeMats) m.envMap = this.probeRT.texture; }
     } finally { if (out === false) this.rooms.setOutdoors(false); this.sky.u.uSkyK.value.y = disc; this.r.shadowMap.autoUpdate = auto; hide.forEach((o, i) => o.visible = vis[i]); if (first) this.moved = this.stirred = true; }   // первые карты теней легли, пока посуда была спрятана: перерисовать
   }
+  /** Плавное запекание отражений стола по одной грани на кадр — без 2-секундной заморозки заставки. */
+  async bakeProbeAsync(yieldFn) {
+    this.wantProbe = false;
+    for (let i = 0; i < 6; i++) { this.bakeProbe(i); await yieldFn(); }
+    this.probeRT = this.pm.fromCubemap(this.cube.texture, this.probeRT ?? null);
+    for (const m of this.probeMats) m.envMap = this.probeRT.texture;
+    await yieldFn();
+  }
   /** Качание зайчиков: насколько ветви у веранды увели свою тень. Маска крон стоит на месте, сдвигается взгляд в неё. */
   swing(dt) {
     const d = this.sunDir, [wx, wz] = this.wind.dir, s = this.wind.sway(0, -5) * .095, n = Math.hypot(d.z, d.x) || 1, x = _x.set(d.z / n, 0, -d.x / n), y = _y.crossVectors(d, x), k = -s / (2 * this.near.solid.h), w = this.wind.level;
     this.beatOf = (this.beatOf ?? 0) + dt * (.5 + 1.5 * w); G.uSwing.value.set((wx * x.x + wz * x.z) * k, (wx * y.x + wz * y.z - .3 * s * y.y) * k, this.beatOf);
   }
-  useProbe(root) { root.traverse(o => { const m = o.material; if (m?.isMeshStandardMaterial) this.probeMats.add(m); }); }
+  useProbe(root) { root.traverse(o => { const m = o.material; if (m?.isMeshStandardMaterial) { this.probeMats.add(m); if (this.probeRT) m.envMap = this.probeRT.texture; } }); }
   update(dt) {
     this.swing(dt);
     this.sky.u.uDrift.value += dt * (.00006 + .00022 * this.wind.level); const w = this.tween;

@@ -1,6 +1,6 @@
 // Ботанический атлас: соцветия вишни, молодая листва, берёзовые плети, липа, сныть, лепестки, кромка леса.
 import { canvas, tex, dataTex } from './textures.js';
-import { rng, TAU, clamp, lerp } from '../core/util.js';
+import { rng, TAU, clamp, lerp, paintFrame } from '../core/util.js';
 import { ASSETS } from './assets.js';
 
 // Таблицы sRGB ↔ линейный для честного усреднения цвета на мипах без тёмной каймы.
@@ -72,6 +72,79 @@ export function foliageTex(cv, { alphaTest = .34, tiles = null } = {}) {
   return t;
 }
 
+/** Асинхронная версия foliageTex для больших атласов при старте: режет расчёт мипов на кадры <= 12 мс, не давая заставке замирать. */
+export async function foliageTexAsync(cv, { alphaTest = .34, tiles = null } = {}) {
+  const w = cv.width, h = cv.height, src = cv.getContext('2d').getImageData(0, 0, w, h).data, out = new Uint8Array(w * h * 4);
+  let t0 = performance.now();
+  const breath = async () => { if (performance.now() - t0 > 11) { await paintFrame(); t0 = performance.now(); } };
+  const s = 16, W = w / s, H = h / s; let lo = new Float32Array(W * H * 4);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) { const a = src[(y * w + x) * 4 + 3] / 255; if (!a) continue; const i = (y * w + x) * 4, o = ((y / s | 0) * W + (x / s | 0)) * 4; lo[o] += src[i] * a; lo[o + 1] += src[i + 1] * a; lo[o + 2] += src[i + 2] * a; lo[o + 3] += a; }
+    if ((y & 127) === 127) await breath();
+  }
+  for (let k = 0; k < 14; k++) { const n = lo.slice(); for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const o = (y * W + x) * 4; if (lo[o + 3] > 0) continue; for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const X = x + dx, Y = y + dy; if (X < 0 || Y < 0 || X >= W || Y >= H) continue; const q = (Y * W + X) * 4; for (let c = 0; c < 4; c++) n[o + c] += lo[q + c] * .25; } } lo = n; }
+  const cell = new Uint32Array(W * H), S32 = new Uint32Array(src.buffer, src.byteOffset, w * h), O32 = new Uint32Array(out.buffer);
+  for (let i = 0; i < W * H; i++) { const q = i * 4, m = lo[q + 3]; cell[i] = m ? (lo[q] / m & 255) | (lo[q + 1] / m & 255) << 8 | (lo[q + 2] / m & 255) << 16 : 200 | 200 << 8 | 200 << 16; }
+  for (let y = 0; y < h; y++) {
+    const row = (y / s | 0) * W, to = (h - 1 - y) * w;
+    for (let x = 0; x < w; x++) {
+      const v = S32[y * w + x], a = v >>> 24, m = cell[row + (x / s | 0)]; if (!a) { O32[to + x] = m; continue; } if (a >= 160) { O32[to + x] = v; continue; }
+      const t = a / 159.4, k = 1 - t; O32[to + x] = ((v & 255) * t + (m & 255) * k & 255) | ((v >>> 8 & 255) * t + (m >>> 8 & 255) * k & 255) << 8 | ((v >>> 16 & 255) * t + (m >>> 16 & 255) * k & 255) << 16 | a << 24;
+    }
+    if ((y & 127) === 127) await breath();
+  }
+  const t = dataTex(out, w, h, { srgb: true, wrap: false });
+  if (alphaTest > 0) {
+    const mips = [{ data: out, width: w, height: h }], [tx, ty] = tiles ?? [1, 1], target = new Float32Array(tx * ty);
+    const st0 = (w >= 1024 && h >= 512) ? 2 : 1;
+    for (let tj = 0; tj < ty; tj++) for (let ti = 0; ti < tx; ti++) {
+      const x0 = ti * (w / tx) | 0, x1 = (ti + 1) * (w / tx) | 0, y0 = tj * (h / ty) | 0, y1 = (tj + 1) * (h / ty) | 0;
+      let sum = 0, cnt = 0;
+      for (let y = y0; y < y1; y += st0) for (let x = x0; x < x1; x += st0) { sum += covSmooth(out[(y * w + x) * 4 + 3] / 255, alphaTest); cnt++; }
+      target[tj * tx + ti] = cnt ? sum / cnt : 0;
+    }
+    await breath();
+    let pw = w, ph = h, prev = out;
+    while (pw > 1 || ph > 1) {
+      const nw = Math.max(1, pw >> 1), nh = Math.max(1, ph >> 1), cur = new Uint8Array(nw * nh * 4), rawA = new Float32Array(nw * nh);
+      for (let y = 0; y < nh; y++) {
+        const sy0 = Math.min(ph - 1, y * 2), sy1 = Math.min(ph - 1, y * 2 + 1);
+        for (let x = 0; x < nw; x++) {
+          const sx0 = Math.min(pw - 1, x * 2), sx1 = Math.min(pw - 1, x * 2 + 1);
+          let r = 0, g = 0, b = 0, wa = 0, asum = 0;
+          for (const sy of [sy0, sy1]) for (const sx of [sx0, sx1]) {
+            const i = (sy * pw + sx) * 4, a = prev[i + 3] / 255, w_ = Math.max(a, .02);
+            r += S2L[prev[i]] * w_; g += S2L[prev[i + 1]] * w_; b += S2L[prev[i + 2]] * w_; wa += w_; asum += a;
+          }
+          const o = (y * nw + x) * 4;
+          cur[o] = toSrgb(r / wa); cur[o + 1] = toSrgb(g / wa); cur[o + 2] = toSrgb(b / wa);
+          rawA[y * nw + x] = asum * .25; cur[o + 3] = Math.round(asum * .25 * 255);
+        }
+        if ((y & 63) === 63) await breath();
+      }
+      if (nw >= tx * 2 && nh >= ty * 2) {
+        const st = (nw >= 512 && nh >= 256) ? 2 : 1;
+        for (let tj = 0; tj < ty; tj++) for (let ti = 0; ti < tx; ti++) {
+          const want = target[tj * tx + ti]; if (want < .002) continue;
+          const x0 = ti * (nw / tx) | 0, x1 = (ti + 1) * (nw / tx) | 0, y0 = tj * (nh / ty) | 0, y1 = (tj + 1) * (nh / ty) | 0;
+          let lo_ = .85, hi = 1.95;
+          for (let it = 0; it < 5; it++) {
+            const mid = (lo_ + hi) * .5; let sum = 0, cnt = 0;
+            for (let y = y0; y < y1; y += st) for (let x = x0; x < x1; x += st) { sum += covSmooth(Math.min(1, rawA[y * nw + x] * mid), alphaTest); cnt++; }
+            if (sum / cnt < want) lo_ = mid; else hi = mid;
+          }
+          const sc = (lo_ + hi) * .5;
+          for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) cur[(y * nw + x) * 4 + 3] = Math.min(255, Math.round(rawA[y * nw + x] * sc * 255));
+        }
+      }
+      mips.push({ data: cur, width: nw, height: nh }); prev = cur; pw = nw; ph = nh;
+      await breath();
+    }
+    t.mipmaps = mips; t.generateMipmaps = false;
+  }
+  return t;
+}
+
 function petal(c, r, rnd, warm) {
   const g = c.createRadialGradient(0, 0, r * .05, 0, -r * .55, r * .72);
   g.addColorStop(0, `rgba(${warm ? '236,206,206' : '226,222,206'},1)`); g.addColorStop(.35, 'rgba(250,243,240,1)'); g.addColorStop(.8, 'rgba(255,253,250,1)'); g.addColorStop(1, warm ? 'rgba(248,226,228,1)' : 'rgba(243,238,236,1)');
@@ -116,6 +189,8 @@ export const blossomCanvas = () => once('bc', () => {
   return cv;
 });
 export const blossomTex = () => once('bt', () => ASSETS.blossoms ?? foliageTex(blossomCanvas(), { alphaTest: .32, tiles: [4, 2] }));
+/** Чистый атлас соцветий и молодых листьев для крон вишен (без запечённых палок; букет на столе сохраняет blossomTex). */
+export const cherryClusterTex = () => once('cct', () => ASSETS.cherryClusters ?? blossomTex());
 /** Дальний атлас 4×2: целые цветущие ветки ≈ 0.75 м из тех же соцветий. */
 export const sprayTex = () => once('sp', () => {
   if (ASSETS.sprays) return ASSETS.sprays;

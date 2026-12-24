@@ -4,54 +4,44 @@ html, body { height: 100%; overflow: hidden; background: #2a2018; color: var(--i
 #scene { background: #2a2018; position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; outline: none; cursor: grab; }
 #scene:active { cursor: grabbing; } #scene.can-touch { cursor: pointer; }
 
-/* Завеса-увертюра La Belle Époque по триаде Матюшина (ЗОРВЕД / ВХУТЕМАС, 1932):
-   Среда B = #5B8075 (Таблица № 3, усадебный селадон), Сцепляющий I = #D2E1A1 / #7EA870, Основной M = #F7DFDD / #FFFBF5 (Таблица № 11).
-   Только GPU-композитор (transform + opacity), без фильтров blur/drop-shadow — 60 FPS даже во время сборки сцены. */
-#veil { position: fixed; inset: 0; z-index: 9; display: flex; align-items: center; justify-content: center; overflow: hidden; background: radial-gradient(108% 84% at 50% 42%, #688e83 0%, #5b8075 48%, #425f57 100%); transition: opacity 2.3s ease, visibility 0s 2.3s; }
-#veil::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: radial-gradient(100% 94% at 50% 46%, transparent 54%, rgba(28, 44, 40, .28) 100%), repeating-linear-gradient(0deg, rgba(247, 223, 221, .016) 0 1px, transparent 1px 4px); }
+/* Завеса-увертюра в стиле акварельной литографии «Мира искусства» по триаде Матюшина (#5B8075, Таблица № 3):
+   без рамок и лишних слоёв, только спокойный селадон, асимметричная ветвь, типографика и 9 2D-лепестков. */
+#veil { position: fixed; inset: 0; z-index: 9; overflow: hidden; background: radial-gradient(110% 90% at 38% 36%, #62887d 0%, #5b8075 52%, #4a6a61 100%); transition: opacity 2.1s ease, visibility 0s 2.1s; }
 #veil.gone { opacity: 0; visibility: hidden; pointer-events: none; }
-#veil.gone .veil-stage { transform: translate3d(0, -10px, 0) scale(1.015); }
+#veil.gone .veil-branch { transform: translate3d(-14px, -6px, 0); }
+#veil.gone .veil-stage { transform: translate3d(-50%, -8px, 0); }
 #veil.off { display: none; }
 
-/* Орнаментальная двойная рамка модерна (сцепляющий фисташково-золотистый тон #D2E1A1) */
-.veil-frame { position: absolute; inset: clamp(16px, 2.6vw, 32px); border: 1px solid rgba(210, 225, 161, .34); pointer-events: none; z-index: 1; }
-.veil-frame::before { content: ""; position: absolute; inset: 6px; border: 1px solid rgba(210, 225, 161, .16); }
-.vf-corner { position: absolute; width: clamp(46px, 5.2vw, 72px); height: clamp(46px, 5.2vw, 72px); overflow: visible; }
-.vf-tl { left: 4px; top: 4px; } .vf-tr { right: 4px; top: 4px; } .vf-bl { left: 4px; bottom: 4px; } .vf-br { right: 4px; bottom: 4px; }
+/* Асимметричная акварельная ветвь вишни: спокойно входит от левого края листа, как в гравюре Анри Ривьера и «Мира искусства» */
+.veil-branch { position: absolute; left: 0; top: clamp(18px, 5vh, 56px); width: min(64vw, 960px); max-width: calc(100vw - 24px); pointer-events: none; z-index: 2; transition: transform 2.1s cubic-bezier(.22, 1, .36, 1); }
+.veil-art { display: block; width: 100%; height: auto; max-height: 62vh; object-fit: contain; object-position: left top; }
 
-.veil-stage { position: relative; z-index: 2; display: flex; flex-direction: column; align-items: center; width: min(740px, 94vw); padding: 0 1rem 1.8vh; transition: transform 2.2s cubic-bezier(.22, 1, .36, 1); }
-.veil-branch { width: min(640px, 90vw); margin-bottom: -.35rem; pointer-events: none; }
-.veil-art { display: block; width: 100%; height: auto; transform-origin: 12% 72%; will-change: transform; animation: branchSway 7.6s ease-in-out infinite alternate; }
+/* Чистая тихая типографика в открытом воздухе нижней части листа */
+.veil-stage { position: absolute; left: 50%; bottom: clamp(36px, 10.5vh, 112px); transform: translate3d(-50%, 0, 0); z-index: 3; display: flex; flex-direction: column; align-items: center; width: min(520px, 90vw); text-align: center; transition: transform 2.1s cubic-bezier(.22, 1, .36, 1); }
+.veil-title { font-size: clamp(2.1rem, 4.1vw, 3.2rem); font-style: italic; font-weight: 400; letter-spacing: .03em; color: #fbf3e8; text-shadow: 0 2px 16px rgba(26, 42, 38, .28); }
+.veil-note { margin-top: .34rem; font-size: 1rem; font-style: italic; color: rgba(247, 223, 221, .84); min-height: 1.5em; letter-spacing: .02em; }
+.veil-line { position: relative; display: block; width: min(16.5rem, 56vw); height: 1px; background: rgba(210, 225, 161, .24); margin-top: .82rem; overflow: visible; }
+.veil-line b { position: relative; display: block; height: 1px; width: 100%; transform-origin: left center; transform: scaleX(.03); will-change: transform; background: linear-gradient(90deg, rgba(210, 225, 161, .52), #f7dfdd 74%, #d58c90 100%); transition: transform .35s cubic-bezier(.22, 1, .36, 1); }
+.veil-bud { position: absolute; inset: 0; transform: translate3d(-97%, 0, 0); will-change: transform; transition: transform .35s cubic-bezier(.22, 1, .36, 1); pointer-events: none; }
+.veil-bud::after { content: ""; position: absolute; right: -3px; top: -2.5px; width: 6px; height: 6px; border-radius: 50%; background: #d58c90; box-shadow: 0 0 0 2px rgba(247, 223, 221, .84); }
 
-.veil-title { font-size: clamp(2.15rem, 4.4vw, 3.3rem); font-style: italic; font-weight: 400; letter-spacing: .028em; color: #fbf3e8; text-shadow: 0 2px 14px rgba(26, 42, 38, .34); }
-.veil-orn { display: flex; align-items: center; gap: .65rem; width: min(12rem, 42vw); margin: .42rem 0 .26rem; opacity: .78; }
-.veil-orn span { flex: 1; height: 1px; background: linear-gradient(90deg, transparent, rgba(210, 225, 161, .55), transparent); }
-.veil-orn i { width: 5px; height: 5px; transform: rotate(45deg); background: #d2e1a1; box-shadow: 0 0 0 2px rgba(91, 128, 117, .9), 0 0 0 3px rgba(210, 225, 161, .38); }
-.veil-note { font-size: 1.02rem; font-style: italic; color: rgba(247, 223, 221, .86); min-height: 1.5em; letter-spacing: .018em; }
-.veil-line { position: relative; width: min(17rem, 56vw); height: 1px; background: rgba(210, 225, 161, .24); margin-top: .78rem; overflow: visible; }
-.veil-line b { position: relative; display: block; height: 1px; width: 100%; transform-origin: left center; transform: scaleX(.03); will-change: transform; background: linear-gradient(90deg, rgba(210, 225, 161, .55), #f7dfdd 74%, #d58c90 100%); transition: transform .42s cubic-bezier(.22, 1, .36, 1); }
-.veil-line::after { content: ""; position: absolute; left: calc(var(--p, .03) * 100%); top: -2.5px; margin-left: -3px; width: 6px; height: 6px; border-radius: 50%; background: #d58c90; box-shadow: 0 0 0 2px rgba(247, 223, 221, .86); transition: left .42s cubic-bezier(.22, 1, .36, 1); }
-
-/* Невесомые падающие лепестки: единый векторный спрайт + чистые transform3d/opacity без фильтров */
-.veil-petals { position: absolute; inset: 0; z-index: 3; pointer-events: none; overflow: hidden; }
+/* 9 невесомых акварельных лепестков: чистые 2D GPU-трансформы без фильтров и 3D-перспективы */
+.veil-petals { position: absolute; inset: 0; z-index: 4; pointer-events: none; overflow: hidden; }
 .vp-fall { position: absolute; left: var(--x); top: var(--y); opacity: 0; will-change: transform, opacity; animation: petalFall var(--dur) linear var(--del) infinite; }
-.vp-fall.far { opacity: 0; }
 .vp-sway { display: block; width: var(--w); height: var(--w); will-change: transform; background-size: contain; background-repeat: no-repeat; background-position: center; animation: petalSway var(--sdur) ease-in-out var(--sdel) infinite alternate; }
-.vp-t0 { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12,22.5 C6,18.5 2,11.5 4.2,5.8 C5.6,2.2 9.2,1.8 11.4,4 C12,4.5 12.6,4.5 13.2,4 C15.4,1.8 19,2.2 20.4,5.8 C22.4,11.5 18,18.5 12,22.5 Z' fill='%23fbf0ec' stroke='%234a2e28' stroke-opacity='.38' stroke-width='.75'/%3E%3C/svg%3E"); }
-.vp-t1 { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12,22 C5.4,17.5 2,10.5 5,5.2 C7,2 10.6,2.2 12,4.6 C13.5,2.2 17.4,2.4 19.2,6.2 C21.2,11.4 17.4,18 12,22 Z' fill='%23f7dfdd' stroke='%234a2e28' stroke-opacity='.34' stroke-width='.75'/%3E%3C/svg%3E"); }
-.vp-t2 { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M11.6,22.2 C6.2,18 3.2,11.6 5.4,6 C6.6,2.4 10.2,2.2 11.8,4.4 C13.6,2 17.2,2.8 18.8,7 C20.4,12 16.4,18.2 11.6,22.2 Z' fill='%23f1cbca' stroke='%234a2e28' stroke-opacity='.36' stroke-width='.75'/%3E%3C/svg%3E"); }
+.vp-t0 { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12,22.2 C6.4,18.2 2.6,11.6 4.6,6 C6,2.4 9.4,2 11.5,4.1 C12,4.6 12.6,4.6 13.1,4.1 C15.2,2 18.6,2.4 20,6 C21.8,11.6 17.6,18.2 12,22.2 Z' fill='%23fcf2ee' fill-opacity='.92'/%3E%3C/svg%3E"); }
+.vp-t1 { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12,21.8 C5.8,17.4 2.4,10.8 5.2,5.6 C7,2.4 10.6,2.4 12,4.8 C13.4,2.4 17,2.6 18.8,6.2 C20.8,11.2 17.2,17.6 12,21.8 Z' fill='%23f7dfdd' fill-opacity='.9'/%3E%3C/svg%3E"); }
+.vp-t2 { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M11.6,22 C6.4,17.8 3.6,11.6 5.6,6.2 C6.8,2.8 10.2,2.4 11.8,4.6 C13.6,2.2 17,3 18.6,7 C20,11.8 16.2,18 11.6,22 Z' fill='%23f0cbca' fill-opacity='.88'/%3E%3C/svg%3E"); }
 
-@keyframes branchSway { from { transform: rotate(-1.05deg) translate3d(0, 0, 0); } to { transform: rotate(1.15deg) translate3d(3px, 2px, 0); } }
 @keyframes petalFall {
   0%   { opacity: 0; transform: translate3d(0, 0, 0); }
   10%  { opacity: var(--op); }
   84%  { opacity: var(--op); }
-  100% { opacity: 0; transform: translate3d(var(--dx), 110vh, 0); }
+  100% { opacity: 0; transform: translate3d(var(--dx), 108vh, 0); }
 }
 @keyframes petalSway {
-  0%   { transform: translate3d(calc(var(--amp) * -1), 0, 0) rotate(var(--r0)) rotateY(-30deg); }
-  50%  { transform: translate3d(0, 4px, 0) rotate(calc((var(--r0) + var(--r1)) * .5)) rotateY(20deg); }
-  100% { transform: translate3d(var(--amp), 0, 0) rotate(var(--r1)) rotateY(42deg); }
+  0%   { transform: translate3d(calc(var(--amp) * -1), 0, 0) rotate(var(--r0)); }
+  100% { transform: translate3d(var(--amp), 0, 0) rotate(var(--r1)); }
 }
 
 #ui { position: fixed; inset: 0; pointer-events: none; z-index: 3; transition: opacity .7s ease; }
