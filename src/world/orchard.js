@@ -1,15 +1,12 @@
-// Вишни у веранды, дальние ряды, берёзы и липы, скамья и плед.
+// Вишни у веранды, дальние ряды, чёткая роща плакучих берёз и ив, скамья и плед.
 import * as THREE from 'three';
 import { rng, V, merge, put, beam, lathe, sheet, mesh, TAU } from '../core/util.js';
 import { groundY, pathX } from './layout.js';
-import { grow, birchSpec, lindenSpec, farTree, treeMaterials, Stand } from './trees.js';
+import { Stand } from './trees.js';
 import { plantCherry } from './cherry-crown.js';
 import { cherryMaterials } from './cherry-materials.js';
-import { plantRows } from './cherry-rows.js';
-import { bakeTreeImpostor } from './impostor.js';
-import { cherryBark, birchBark, straw } from './textures.js';
-import { birchTex, lindenTex } from './flora-textures.js';
-import { ASSETS } from './assets.js';
+import { plantRows, plantGrove } from './cherry-rows.js';
+import { straw } from './textures.js';
 import { std } from '../render/shading.js';
 
 const at = (x, z) => V(x, groundY(x, z) - .04, z);
@@ -31,42 +28,53 @@ export function plan() {
 }
 
 export async function buildOrchard(layout, breathe, renderer, onProgress) {
-  const group = new THREE.Group(), M = treeMaterials(), CM = cherryMaterials(); group.name = 'сад';
+  const group = new THREE.Group(), CM = cherryMaterials(); group.name = 'сад';
+  void renderer;
 
   for (const [i,h] of HEROES.entries()) {
     plantCherry(group, { ...h, p:layout.heroes[i].p }, CM);
-    onProgress?.(.54 + i*.04);
+    onProgress?.(.54 + i*.045);
     await breathe();
   }
-  const stand = group.userData.stand = new Stand(), impostorMats = group.userData.impostorMats = [];
+  const stand = group.userData.stand = new Stand();
+  group.userData.impostorMats = [];
   group.add(stand);
   const rows = [...layout.near, ...layout.mid, ...layout.far].filter(t => Math.hypot(t.p.x - 4.5,t.p.z + 10.5) > 2.4);
   plantRows(stand, rows);
   group.userData.obstacles = rows.map(t => ({ x:t.p.x, z:t.p.z, r:2.15 }));
 
-  const half = (a,k) => a.filter((_,i) => i%2 === k);
-  const cb = (ASSETS.cherryBark ?? cherryBark()).map, bb = birchBark().map;
-  const bt = birchTex(), lt = lindenTex();
+  // Чёткая русская роща плакучих берёз и ив позади вишен и по флангам усадьбы (вместо низкоразрешённых лип)
+  const r = rng(9), birches = [], willows = [];
+  const addB = (x, z, s0 = .86, s1 = 1.14) => birches.push({ p: at(x, z), ry: r() * TAU, s: r.range(s0, s1), sy: r.range(.94, 1.08) });
+  const addW = (x, z, s0 = .84, s1 = 1.08) => willows.push({ p: at(x, z), ry: r() * TAU, s: r.range(s0, s1), sy: r.range(.93, 1.06) });
 
-  // Берёзы и липы по краю усадьбы
-  const r = rng(9), birches = [], limes = [];
-  for (const [x, z, n] of [[-21, -15, 5], [-22, -27, 5], [15.5, -20, 4], [24, -36, 5], [-13.5, 8, 2], [-9, -58, 4], [9, -62, 4]]) for (let i = 0; i < n; i++) birches.push({ p: at(x + r.gauss() * 3.2, z + r.gauss() * 3.4), ry: r() * TAU, s: r.range(.82, 1.12), sy: r.range(.95, 1.12) });
-  for (const [x, z] of [[17, -9], [18, -2], [18.5, 5], [-17, 2], [-18, 9.5], [21, -15], [-24, -8], [13, 15], [-5, 17], [4, 18.5], [-13, 15], [30, -24], [-32, -20]]) limes.push({ p: at(x, z), ry: r() * TAU, s: r.range(.85, 1.12), sy: r.range(.92, 1.1) });
-  const closeLimes = limes.filter(t => t.p.x > 16 && t.p.z > -4 && t.p.z < 7), farLimes = limes.filter(t => !closeLimes.includes(t));
-  for (const t of [...birches, ...farLimes]) group.userData.obstacles.push({ x: t.p.x, z: t.p.z, r: 2.35 });
-  for (let k = 0; k < 2; k++) {
-    const b = grow(birchSpec(31 + k * 5)), bw = b.wood(2), bf = farTree(b, 70 + k, { size: [.88, 2.2], tiles: 4, tile: i => [i * .25 + .004, .004, .242, .992], count: 480, hang: true, spread: .24 });
-    const bi = await bakeTreeImpostor(renderer, { woodGeo: bw, woodMap: bb, woodTint: 0xebe6dd, foliageGeo: bf, foliageMap: bt, foliageTint: 0xa5b092, bgColor: 0x6f7c54, tile: 384, glow: [.18, .28, 4.5], cut: .28, swayK: 1.35 });
-    bw.dispose(); bf.dispose(); impostorMats.push(bi.mat);
-    stand.plant(half(birches, k), [bi.geo, bi.mat, true]); onProgress?.(.71 + k * .025); await breathe();
-
-    const l = grow(lindenSpec(51 + k * 5)), lw = l.wood(2), lf = farTree(l, 80 + k, { size: [.92, 1.56], tiles: 4, tile: i => [i / 4 + .003, .005, .244, .99], count: 540, spread: .36 });
-    if (k === 0 && closeLimes.length) stand.plant(closeLimes, [lw, M.lindenWood, true], [lf, M.linden, true]);
-    const li = await bakeTreeImpostor(renderer, { woodGeo: lw, woodMap: cb, woodTint: 0x9a948a, foliageGeo: lf, foliageMap: lt, foliageTint: 0xa2ae92, bgColor: 0x566842, tile: 384, glow: [.20, .36, 4.5], cut: .30, swayK: .85 });
-    if (!(k === 0 && closeLimes.length)) { lw.dispose(); lf.dispose(); }
-    impostorMats.push(li.mat);
-    stand.plant(half(farLimes, k), [li.geo, li.mat, true]); onProgress?.(.73 + k * .025); await breathe();
+  // Левая сторона (вид налево с веранды и из окон детской/кабинета): изящные плакучие берёзы и ивы вместо массивных лип
+  for (const [x, z] of [[-17.2, 2.2], [-18.5, 9.5], [-21.5, -6.5], [-15.8, -14.8], [-22.5, -19.5], [-16.2, -25.0], [-25.5, -28.0], [-14.0, 8.2], [-31.0, -18.5]]) {
+    addB(x + r.gauss() * 1.1, z + r.gauss() * 1.2);
   }
+  for (const [x, z] of [[-23.5, -12.5], [-18.8, -2.2], [-27.0, -23.5], [-13.2, 14.8]]) {
+    addW(x + r.gauss() * .9, z + r.gauss() * 1.0);
+  }
+
+  // Правая сторона (за самоваром и правым краем веранды): плакучие ивы и высокие берёзы
+  for (const [x, z] of [[16.8, -8.5], [18.5, -1.5], [19.2, 5.8], [15.8, -19.5], [22.2, -14.5], [24.0, -28.5], [28.5, -22.0], [13.5, 15.0]]) {
+    addB(x + r.gauss() * 1.1, z + r.gauss() * 1.2);
+  }
+  for (const [x, z] of [[17.6, -13.5], [21.0, -5.2], [25.5, -35.0], [4.5, 18.2], [-5.2, 17.2]]) {
+    addW(x + r.gauss() * .9, z + r.gauss() * 1.0);
+  }
+
+  // Живая завеса плакучих берёз и ив позади вишнёвого сада (отчётливо читается над белыми кронами с веранды и с дорожки)
+  for (const [x, z, n] of [[-11.5, -32, 3], [-2.5, -38, 3], [8.5, -34, 3], [-15, -48, 4], [-5, -56, 4], [7, -58, 4], [18, -46, 3]]) {
+    for (let i = 0; i < n; i++) addB(x + r.gauss() * 2.8, z + r.gauss() * 2.8, .92, 1.18);
+  }
+  for (const [x, z] of [[-7.5, -27.5], [4.2, -31.0], [-14.0, -39.5], [13.2, -38.0], [-1.5, -47.5], [11.0, -50.0], [-19.5, -43.0]]) {
+    addW(x + r.gauss() * 1.4, z + r.gauss() * 1.4, .88, 1.12);
+  }
+
+  for (const t of [...birches, ...willows]) group.userData.obstacles.push({ x: t.p.x, z: t.p.z, r: 2.35 });
+  plantGrove(stand, birches, willows);
+  onProgress?.(.76); await breathe();
   return group;
 }
 

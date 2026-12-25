@@ -107,15 +107,15 @@ function meadowClumpMaterial(map) {
         vec3 invScale2 = vec3(dot(im[0], im[0]), dot(im[1], im[1]), dot(im[2], im[2]));
         transformed += transpose(im) * (o * length(im[1])) / invScale2;
         vTip = t; vG = vec3(aG.x, aG.z, clamp(s + wave * .18 * th, 0., 1.4)); }`,
-    leaf: true, glow: { back: .22, fwd: .38, pow: 3.4 }, soft: true, hemi: '(.34 + .66*vTip)', shade: true,
-    dew: '(.06 + .36*vTip*vTip)', dewUV: 'vWPos.xz * 78. + vec2(vTip * 12., vG.y * 31.)',
+    leaf: true, glow: { back: .18, fwd: .28, pow: 3.6 }, soft: true, hemi: '(.36 + .64*vTip)', shade: true,
+    dew: '(.04 + .22*vTip*vTip)*(1. - smoothstep(4., 13., length(vWPos - cameraPosition)))', dewUV: 'vWPos.xz * 18. + vec2(vTip * 5., vG.y * 13.)',
     fPars: 'varying vec3 vG; varying float vTip;',
     fColor: /* glsl */`{
-      vec3 tint = mix(vec3(.74, .85, .68), vec3(.98, .94, .75), vG.x);
-      float baseAO = mix(.60, .96, smoothstep(0., .74, vTip));
-      // Мягкое гашение микро-контраста травы вдали — убирает рябь и пересвет на лугу
-      float far = smoothstep(7., 22., length(vWPos - cameraPosition));
-      vec3 c = diffuseColor.rgb * tint * mix(baseAO, mix(.74, .92, vTip), far) * (1. + vG.z * .06 * vTip);
+      vec3 tint = mix(vec3(.74, .85, .68), vec3(.96, .93, .75), vG.x);
+      float baseAO = mix(.62, .95, smoothstep(0., .74, vTip));
+      // Мягкое гашение микро-контраста травы вдали — убирает рябь света при прокрутке на веранде
+      float far = smoothstep(4.5, 18., length(vWPos - cameraPosition));
+      vec3 c = diffuseColor.rgb * tint * mix(baseAO, mix(.76, .91, vTip), far) * (1. + vG.z * .04 * vTip);
       diffuseColor.rgb = c;
     }`,
   });

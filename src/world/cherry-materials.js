@@ -123,8 +123,14 @@ const fragment = /* glsl */`
     vec3 L = uSunDir, V = normalize(cameraPosition-vWPos);
     float sun = 1.;
     if (max(abs(vShadow.x-.5),abs(vShadow.y-.5)) < .49){
-      float delta = texture2D(tSunWide,vShadow.xy).r - vShadow.z;
-      sun = smoothstep(-.003,.0002,delta);
+      // Билинейный 4-точечный PCF по карте теней: убирает прыжки текселей тени на цветках при повороте камеры
+      vec2 g = vShadow.xy * 2048. - .5, f = fract(g), t0 = (floor(g) + .5) / 2048., e = vec2(1./2048., 0.);
+      vec4 d = vec4(
+        texture2D(tSunWide, t0).r, texture2D(tSunWide, t0 + e.xy).r,
+        texture2D(tSunWide, t0 + e.yx).r, texture2D(tSunWide, t0 + e.xx).r
+      ) - vShadow.z;
+      vec4 s4 = smoothstep(vec4(-.0036), vec4(.0006), d);
+      sun = mix(mix(s4.x, s4.y, f.x), mix(s4.z, s4.w, f.x), f.y);
     }
     // В толще кроны свет проходит через лепестки, сохраняя ясную световую лепку и чистую жемчужную тень.
     float aperture = clamp(.48 + .60 * dot(macro, L), .12, 1.);

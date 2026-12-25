@@ -18,10 +18,11 @@ html, body { height: 100%; overflow: hidden; background: #2a2018; color: var(--i
 .veil-blossom { transform-box: view-box; transform-origin: 120px 120px; animation: zvBreathe 7.5s ease-in-out infinite; will-change: transform; }
 #veil-arc { transition: stroke-dashoffset .36s cubic-bezier(.22, 1, .36, 1); }
 
-.v-pet { transform-box: view-box; transform-origin: 120px 120px; opacity: .24; transition: opacity .45s cubic-bezier(.22, 1, .36, 1), transform .55s cubic-bezier(.22, 1, .36, 1); will-change: transform, opacity; }
-.v-pet-fill { fill: url(#zv-petal); fill-opacity: var(--pf, .14); stroke: #f6f1e6; stroke-width: 1.25; stroke-linejoin: round; transition: fill-opacity .45s ease; }
-.v-pet-vein { fill: none; stroke: #564d98; stroke-opacity: .68; stroke-width: .9; stroke-linecap: round; }
-.veil-heart { transform-box: view-box; transform-origin: 120px 120px; opacity: .35; transition: opacity .45s ease, transform .55s cubic-bezier(.22, 1, .36, 1); }
+.v-pet { transform-box: view-box; transform-origin: 120px 120px; opacity: .20; transition: opacity .52s cubic-bezier(.22, 1, .36, 1), transform .62s cubic-bezier(.22, 1, .36, 1); will-change: transform, opacity; }
+.v-pet-wash { fill-opacity: var(--pf, .22); stroke: url(#zv-rim); stroke-width: .78; stroke-linejoin: round; transition: fill-opacity .55s ease; }
+.v-pet-veil { fill-opacity: var(--pv, .12); stroke: none; transition: fill-opacity .55s ease; }
+.v-pet-vein { fill: none; stroke: #f6f1e6; stroke-opacity: .22; stroke-width: .58; stroke-linecap: round; }
+.veil-heart { transform-box: view-box; transform-origin: 120px 120px; opacity: .30; transition: opacity .5s ease, transform .6s cubic-bezier(.22, 1, .36, 1); }
 
 .veil-title { margin-top: 1.55rem; font-size: clamp(1.95rem, 3.6vw, 2.75rem); font-style: italic; font-weight: 400; letter-spacing: .04em; color: #f6f1e6; }
 .veil-meta { margin-top: .45rem; display: flex; align-items: baseline; justify-content: center; gap: .55rem; font-size: .96rem; letter-spacing: .03em; color: rgba(246, 241, 230, .74); min-height: 1.45em; }

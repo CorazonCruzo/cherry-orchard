@@ -132,9 +132,13 @@ const SHADOW_FN = /* glsl */`
   float sunTaps(highp sampler2D map, vec3 q, vec2 slope, float px, float perM, float reach, float blur){
     float m = 1./uShadowMeters.x, slack = (.0022 + .35*px/perM)*m;
     #ifdef SHADOW_SOFT
-      if (vFogDepth > 18.) return sunTap(map, q, vec2(0.), slope, px, slack*2.);
-      float k = .030*perM*.5;
-      return .25*(sunTap(map, q, VOGEL[0]*k, slope, px, slack*1.4) + sunTap(map, q, VOGEL[1]*k, slope, px, slack*1.4) + sunTap(map, q, VOGEL[2]*k, slope, px, slack*1.4) + sunTap(map, q, VOGEL[3]*k, slope, px, slack*1.4));
+      if (vFogDepth > 18.) return sunTap(map, q, vec2(0.), slope, px, slack*2.4);
+      // Билинейно сглаженный 4-точечный отбор для травы и листвы: тень на травинках не «прыгает» между текселями при повороте камеры
+      vec2 g0 = q.xy/px - .5, f0 = fract(g0), t0 = (floor(g0) + .5)*px, e0 = vec2(px, 0.);
+      float sl = slack * 1.9, base = q.z - sl*.4 - dot(q.xy, slope);
+      vec4 v0 = vec4(texture(map, t0).r, texture(map, t0 + e0.xy).r, texture(map, t0 + e0.yx).r, texture(map, t0 + e0.xx).r) - base - vec4(dot(t0, slope), dot(t0 + e0.xy, slope), dot(t0 + e0.yx, slope), dot(t0 + e0.xx, slope));
+      v0 = smoothstep(vec4(-sl), vec4(sl*.35), v0);
+      return mix(mix(v0.x, v0.y, f0.x), mix(v0.z, v0.w, f0.x), f0.y);
     #else
       float a = .30*gDither; mat2 R = mat2(cos(a), sin(a), -sin(a), cos(a));
       float wide = reach*perM, sum = 0., n = 0., all = 0., grow = uShadowMeters.x*blur*perM, most = wide*inversesqrt(float(SHADOW_BLOCK)), deep = 1.7*px/grow; int hits = 0;

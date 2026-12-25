@@ -72,17 +72,22 @@ export class Pipeline {
         if (uAO > 0. && z < 60.) {
           vec2 px = 1./uRes;
           vec3 l = p - viewPos(vUv - vec2(px.x,0.)), r = viewPos(vUv + vec2(px.x,0.)) - p, d = p - viewPos(vUv - vec2(0.,px.y)), u = viewPos(vUv + vec2(0.,px.y)) - p;
-          vec3 dx = abs(l.z) < abs(r.z) ? l : r, dy = abs(d.z) < abs(u.z) ? d : u;
-          vec3 N = normalize(cross(dx, dy));
-          float occ = 0., R = mix(.16, .9, smoothstep(1., 14., z)), a = n*6.2831853, ca = cos(a), sa = sin(a);
-          float rad = clamp(R / (z * uLens.y) * .5, .004, .12); mat2 rot = mat2(ca, sa, -sa, ca); vec2 asp = vec2(uRes.y/uRes.x, 1.)*rad*(.72 + .28*n);
-          for (int i = 0; i < 6; i++) {
-            vec2 o = rot*AOD[i]*length(AOD[i])*asp;   // гуще у самой точки: контактная тень
-            vec3 q = viewPos(vUv + o) - p; float len = length(q);
-            occ += max(0., dot(q/len, N) - .12) * (1. - smoothstep(R*.2, R, len));
+          // На тонкой листве и траве глубина скачет на каждом пикселе: гасим экранный SSAO там, где нет гладкой поверхности (убирает рябь при повороте камеры)
+          float jump = max(max(abs(l.z), abs(r.z)), max(abs(d.z), abs(u.z))) / max(z, .5);
+          float smoothSurf = 1. - smoothstep(.022, .075, jump);
+          if (smoothSurf > .01) {
+            vec3 dx = abs(l.z) < abs(r.z) ? l : r, dy = abs(d.z) < abs(u.z) ? d : u;
+            vec3 N = normalize(cross(dx, dy));
+            float occ = 0., R = mix(.16, .9, smoothstep(1., 14., z)), a = n*6.2831853, ca = cos(a), sa = sin(a);
+            float rad = clamp(R / (z * uLens.y) * .5, .004, .12); mat2 rot = mat2(ca, sa, -sa, ca); vec2 asp = vec2(uRes.y/uRes.x, 1.)*rad*(.72 + .28*n);
+            for (int i = 0; i < 6; i++) {
+              vec2 o = rot*AOD[i]*length(AOD[i])*asp;   // гуще у самой точки: контактная тень
+              vec3 q = viewPos(vUv + o) - p; float len = length(q);
+              occ += max(0., dot(q/len, N) - .12) * (1. - smoothstep(R*.2, R, len));
+            }
+            ao = clamp(1. - occ / 6. * 2.3, 0., 1.);
+            ao = mix(1., ao, smoothSurf * (1. - smoothstep(26., 54., z)));
           }
-          ao = clamp(1. - occ / 6. * 2.3, 0., 1.);
-          ao = mix(ao, 1., smoothstep(30., 60., z));
         }
         vec3 eye = uCamM[3].xyz, dir = (uCamM * vec4(p, 0.)).xyz; float far = length(dir); dir /= far;
         float ray = 0.;
@@ -96,9 +101,9 @@ export class Pipeline {
             float lit;
             if (home && uLowOn > .5 && q.x > -1.34 && q.x < 4.9 && q.z < 7.9) {
               vec4 l = uLowM * vec4(q, 1.); vec2 le = abs(l.xy - .5);
-              lit = max(le.x, le.y) < .49 ? step(l.z - .0004, texture2D(tLow, l.xy).r) : 0.;
+              lit = max(le.x, le.y) < .49 ? smoothstep(-.0025, .0008, texture2D(tLow, l.xy).r - l.z) : 0.;
             }
-            else { vec4 s = uShadowM * vec4(q, 1.); vec2 e = abs(s.xy - .5); lit = max(e.x, e.y) < .499 ? step(s.z - .0004, texture2D(tShadow, s.xy).r) : home ? 0. : 1.; }
+            else { vec4 s = uShadowM * vec4(q, 1.); vec2 e = abs(s.xy - .5); lit = max(e.x, e.y) < .499 ? smoothstep(-.0035, .0010, texture2D(tShadow, s.xy).r - s.z) : home ? 0. : 1.; }
             // Во всех комнатах мягко приглушаем грубый 8-шаговый дым у камеры — без застывших вертикальных столбов при повороте (аналитический луч кабинета выше работает отдельно)
             if (home) dusty += lit * seg * .20 * smoothstep(1.0, 3.0, t); else acc += lit * seg;
           }
@@ -117,11 +122,16 @@ export class Pipeline {
     this.mBlur = pass(/* glsl */`
       varying vec2 vUv; uniform sampler2D tA; uniform vec2 uStep;
       void main(){
-        vec4 c = T(tA, vUv); vec3 s = c.xyw; float w = 1., k0 = 1./(c.z*.03 + .01);
+        vec4 c = T(tA, vUv);
+        // Контактную тень (x) бережно храним у краёв глубины, а атмосферные лучи и туман (y, w) размываем мягко — так на траве и лепестках пропадает «искрящаяся» рябь при повороте
+        float sa = c.x, wa = 1., kAo = 1./(c.z*.03 + .01);
+        vec2 sr = c.yw; float wr = 1., kRay = 1./(c.z*.45 + 1.8);
         for (int i = -2; i <= 2; i++) { if (i == 0) continue;
           vec4 q = T(tA, vUv + uStep*float(i));
-          float k = exp(-float(i*i)*.22 - abs(q.z - c.z)*k0); s += q.xyw*k; w += k; }
-        s /= w; gl_FragColor = vec4(s.xy, c.z, s.z);
+          float g = exp(-float(i*i)*.22), dz = abs(q.z - c.z);
+          float ka = g * exp(-dz*kAo), kr = g * exp(-dz*kRay);
+          sa += q.x*ka; wa += ka; sr += q.yw*kr; wr += kr; }
+        gl_FragColor = vec4(sa/wa, sr.x/wr, c.z, sr.y/wr);
       }`, { tA: { value: null }, uStep: { value: new THREE.Vector2() } });
 
     // Половинный кадр: цвет с воздухом и расстояние в альфе. Из него растут боке и ореол.
@@ -136,18 +146,29 @@ export class Pipeline {
     this.mDown = pass(/* glsl */`
       varying vec2 vUv; uniform sampler2D tA; uniform vec2 uPx; uniform float uKnee;
       vec3 S(vec2 o){ return T(tA, vUv + o*uPx, uPx).rgb; }
+      float kw(vec3 c){ return 1. / (1. + max(c.r, max(c.g, c.b))); }
       void main(){
-        vec3 c = S(vec2(0.))*.25 + (S(vec2(-1.,-1.)) + S(vec2(1.,-1.)) + S(vec2(-1.,1.)) + S(vec2(1.,1.)))*.1875;
-        if (uKnee > 0.) { float l = max(c.r, max(c.g, c.b)); c *= smoothstep(uKnee*.35, uKnee*1.6, l); c = c / (1. + l*.06); }
+        vec3 c0 = S(vec2(0.)), c1 = S(vec2(-1.,-1.)), c2 = S(vec2(1.,-1.)), c3 = S(vec2(-1.,1.)), c4 = S(vec2(1.,1.)), c;
+        if (uKnee > 0.) {
+          // Усреднение Кариса гасит «светлячки» на субпиксельных травинках и лепестках при повороте камеры
+          float w0 = .25*kw(c0), w1 = .1875*kw(c1), w2 = .1875*kw(c2), w3 = .1875*kw(c3), w4 = .1875*kw(c4);
+          c = (c0*w0 + c1*w1 + c2*w2 + c3*w3 + c4*w4) / max(w0 + w1 + w2 + w3 + w4, 1e-4);
+          float l = max(c.r, max(c.g, c.b)); c *= smoothstep(uKnee*.35, uKnee*1.6, l); c = c / (1. + l*.06);
+        } else {
+          c = c0*.25 + (c1 + c2 + c3 + c4)*.1875;
+        }
         gl_FragColor = vec4(c, 1.);
       }`, { tA: { value: null }, uPx: { value: new THREE.Vector2() }, uKnee: { value: 0 } });
-    // Объединённый проход 1/4 разрешения для bloom без DOF: сразу снимает HDR+воздух и порог яркости, экономя целый 1/2-проход mHalf!
+    // Объединённый проход 1/4 разрешения для bloom без DOF: 9 точек с усреднением Кариса убирают мерцание ореола на траве и кронах
     this.mDownAir = pass(/* glsl */`
       varying vec2 vUv; uniform sampler2D tCol, tAir; uniform float uHasAir, uKnee; uniform vec2 uPx;
       ${DEPTH} ${AIR}
       vec3 S(vec2 o){ vec2 uv = vUv + o*uPx; vec3 c = wide(F(tCol, uv).rgb); if (uHasAir > .5) c = withAir(c, T(tAir, uv).xyw, uv); return c; }
+      float kw(vec3 c){ return 1. / (1. + max(c.r, max(c.g, c.b))); }
       void main(){
-        vec3 c = (S(vec2(-.5,-.5)) + S(vec2(.5,-.5)) + S(vec2(-.5,.5)) + S(vec2(.5,.5)))*.25;
+        vec3 c0 = S(vec2(0.)), c1 = S(vec2(-.75,-.75)), c2 = S(vec2(.75,-.75)), c3 = S(vec2(-.75,.75)), c4 = S(vec2(.75,.75));
+        float w0 = .28*kw(c0), w1 = .18*kw(c1), w2 = .18*kw(c2), w3 = .18*kw(c3), w4 = .18*kw(c4);
+        vec3 c = (c0*w0 + c1*w1 + c2*w2 + c3*w3 + c4*w4) / max(w0 + w1 + w2 + w3 + w4, 1e-4);
         float l = max(c.r, max(c.g, c.b)); c *= smoothstep(uKnee*.35, uKnee*1.6, l); c = c / (1. + l*.06);
         gl_FragColor = vec4(c, 1.);
       }`, { ...D, ...A, tCol: this.mHalf.uniforms.tCol, tAir: air, uHasAir: this.mHalf.uniforms.uHasAir, uPx: { value: new THREE.Vector2() }, uKnee: { value: 1.25 } });
@@ -223,7 +244,7 @@ export class Pipeline {
         c += (c - (a + b + d + e)*.25)*uCrisp; c = clamp(c, lo, hi);
         c += (fract(52.9829189*fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) - .5)*uGrain;
         gl_FragColor = vec4(c, 1.);
-      }`, { tA: { value: null }, uSize: { value: new THREE.Vector2() }, uGrain: { value: GRAIN }, uCrisp: { value: .025 } });
+      }`, { tA: { value: null }, uSize: { value: new THREE.Vector2() }, uGrain: { value: GRAIN }, uCrisp: { value: 0 } });
   }
 
   /** Холст cw×ch и наибольший размер кадра w×h. Вызывается при открытии и при смене размера окна — больше никогда. */

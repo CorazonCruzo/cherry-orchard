@@ -1,9 +1,9 @@
 // Иконографическая завеса-эмблема по синтезу ЗОРВЕД / Матюшина (Тетрадь III «Закрытые глаза», Таблица № 17):
-// Среда B = #3D395D, Сцепляющий I = #564D98 (между фоном и знаком), Основной M = #F6F1E6 (APCA −90).
-// Чистый векторный SVG: 5 лепестков цветка вишни постепенно распускаются синхронно с орбитой прогресса.
+// Среда B = #3D395D, Сцепляющий I = #564D98 (строго между фоном и знаком), Основной M = #F6F1E6 (APCA −90).
+// Пять разных живых акварельно-вуальных лепестков и нежная тычиночная сердцевина раскрываются синхронно с загрузкой.
 
 const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
-const ARC_LEN = 2 * Math.PI * 84; // r = 84 в viewBox 240×240
+const ARC_LEN = 2 * Math.PI * 85; // r = 85 в viewBox 240×240
 
 class Veil {
   constructor() {
@@ -38,22 +38,22 @@ class Veil {
     if (this.arc) this.arc.style.strokeDashoffset = (ARC_LEN * (1 - v)).toFixed(2);
     if (this.pct) this.pct.textContent = `${String(Math.round(v * 100)).padStart(2, '0')}%`;
 
-    // Пять лепестков последовательно и мягко раскрываются из бутона в полный цветок
+    // Пять разных акварельно-вуальных лепестков мягко проявляются и раскрываются из бутона
     for (let i = 0; i < this.petals.length; i++) {
       const el = this.petals[i];
-      const angle = i * 72;
-      const open = clamp((v - i * .16) / .30, 0, 1);
+      const open = clamp((v - i * .15) / .34, 0, 1);
       const ease = open * open * (3 - 2 * open);
       const scale = .68 + .32 * ease;
-      const tilt = (1 - ease) * -10;
-      el.style.transform = `rotate(${(angle + tilt).toFixed(2)}deg) scale(${scale.toFixed(3)})`;
-      el.style.opacity = (.22 + .78 * ease).toFixed(3);
-      el.style.setProperty('--pf', (.06 + .82 * ease).toFixed(3));
+      const tilt = (1 - ease) * (i % 2 ? -6.5 : 6.5);
+      el.style.transform = `rotate(${tilt.toFixed(2)}deg) scale(${scale.toFixed(3)})`;
+      el.style.opacity = (.18 + .82 * ease).toFixed(3);
+      el.style.setProperty('--pf', (.14 + .86 * ease).toFixed(3));
+      el.style.setProperty('--pv', (.04 + .96 * ease).toFixed(3));
     }
     if (this.heart) {
-      const h = clamp((v - .12) / .65, 0, 1);
-      this.heart.style.opacity = (.32 + .68 * h).toFixed(3);
-      this.heart.style.transform = `scale(${(.78 + .22 * h).toFixed(3)})`;
+      const h = clamp((v - .10) / .62, 0, 1);
+      this.heart.style.opacity = (.28 + .72 * h).toFixed(3);
+      this.heart.style.transform = `scale(${(.76 + .24 * h).toFixed(3)})`;
     }
     if (text && this.note && this.note.textContent !== text) {
       this.note.textContent = text;
