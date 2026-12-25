@@ -373,7 +373,11 @@ export function enliven(material, o = {}) {
         reflectedLight.indirectDiffuse *= vis; float inner = (vWPos.x > 7.4 ? .4 : .9)*step(abs(vWPos.x) > 4.9 ? 2.17 : 2.285, vWPos.z)*step(vWPos.z, 6.)*step(abs(vWPos.x), 7.61)*max(step(2.6, vWPos.z), max(step(.2, wn.z), step(.9, wn.y)*step(vWPos.y, .05))); reflectedLight.indirectDiffuse = mix(reflectedLight.indirectDiffuse, dot(reflectedLight.indirectDiffuse, vec3(.3, .5, .2))*vec3(1.62, 1.05, .40)*(vWPos.z > 2.6 ? 2.1 : 1.8), inner);   // рамы и створки со стороны комнат: свет дома, а не неба
         reflectedLight.indirectSpecular *= mix(vis, 1., .12); reflectedLight.indirectSpecular *= mix(vec3(1.), vec3(.55, .42, .28), inner);
         reflectedLight.indirectDiffuse += uBounce * bounceShare(vWPos, wn) * diffuseColor.rgb; }`);
-    if (glass) f = f.replace('#include <opaque_fragment>', /* glsl */`
+    if (glass) f = f.replace('#include <transmission_fragment>', /* glsl */`
+      // Прозрачное стекло и хрусталь пропускают свет, а не рассеивают его матово: гасим паразитный «молочно-голубой» диффуз в грозу и сумерки, оставляя чистые блики Френеля
+      totalDiffuse *= .08;
+      totalSpecular = mix(vec3(dot(totalSpecular, vec3(.28, .58, .14))), totalSpecular, .76);
+      #include <transmission_fragment>`).replace('#include <opaque_fragment>', /* glsl */`
       { float fr = pow(1. - saturate(abs(dot(normalize(vViewPosition), normal))), ${glass.each ? 'vGl.z' : 'uGlass.z'});
         float spec = dot(reflectedLight.directSpecular + reflectedLight.indirectSpecular, vec3(.33));
         diffuseColor.a = saturate(${glass.each ? 'mix(vGl.x, vGl.y, fr) + spec*vGl.w' : 'mix(uGlass.x, uGlass.y, fr) + spec * uGlass.w'}); }

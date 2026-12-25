@@ -93,18 +93,19 @@ export class Pipeline {
         float ray = 0.;
         if (uRays > 0.) {
           float len = min(far, uFar), acc = 0., dusty = 0., room = 0.;
-          for (int i = 0; i < 8; i++) {
-            float k = (float(i) + n) * .125, t = k*k*len, seg = k * len * .25 * exp(-t*.045);
+          // 9 сглаженных шагов по глубине + мягкий край карты теней: солнечный воздух на веранде плавный и лёгкий для GPU
+          for (int i = 0; i < 9; i++) {
+            float k = (float(i) + n) / 9., t = k*k*len, seg = k * len * (2./9.) * exp(-t*.045);
             vec3 q = eye + dir*t;
             bool home = uHouse > .5 && q.z > 2.62 && q.z < 11.06 && abs(q.x) < 7.36 && q.y < 3.3;
             if (home && q.x < -1.5 && q.z > 6.68) continue;
             float lit;
             if (home && uLowOn > .5 && q.x > -1.34 && q.x < 4.9 && q.z < 7.9) {
               vec4 l = uLowM * vec4(q, 1.); vec2 le = abs(l.xy - .5);
-              lit = max(le.x, le.y) < .49 ? smoothstep(-.0025, .0008, texture2D(tLow, l.xy).r - l.z) : 0.;
+              lit = max(le.x, le.y) < .49 ? smoothstep(-.0035, .0015, texture2D(tLow, l.xy).r - l.z) : 0.;
             }
-            else { vec4 s = uShadowM * vec4(q, 1.); vec2 e = abs(s.xy - .5); lit = max(e.x, e.y) < .499 ? smoothstep(-.0035, .0010, texture2D(tShadow, s.xy).r - s.z) : home ? 0. : 1.; }
-            // Внутри комнат (столовая, сени, детская) отключаем грубый 8-шаговый дым — он давал застывшие светлые полосы при повороте; аналитический луч кабинета выше работает отдельно
+            else { vec4 s = uShadowM * vec4(q, 1.); vec2 e = abs(s.xy - .5); lit = max(e.x, e.y) < .499 ? smoothstep(-.0055, .0025, texture2D(tShadow, s.xy).r - s.z) : home ? 0. : 1.; }
+            // Внутри комнат (столовая, сени, детская) отключаем грубый объёмный дым — он давал застывшие светлые полосы при повороте; аналитический луч кабинета работает отдельно
             if (!home) acc += lit * seg;
           }
           if (uBeam > .01) { vec2 b = beamSpan(eye, dir, len, uAltDir); if (b.y > b.x) { float st = (b.y - b.x)/6.; for (int i = 0; i < 6; i++) { vec3 q = eye + dir*(b.x + (float(i) + n)*st); float mote = mn(q*vec3(2.3, 2.8, 2.3) + vec3(uTime*.03, -uTime*.02, uTime*.017)) * .7 + mn(q*vec3(5.1, 4.4, 5.1) - vec3(uTime*.02, uTime*.015, 0.)) * .3; room += st*studyBeam(q, uAltDir)*(.38 + 1.15*mote); } } }
@@ -123,13 +124,14 @@ export class Pipeline {
       varying vec2 vUv; uniform sampler2D tA; uniform vec2 uStep;
       void main(){
         vec4 c = T(tA, vUv);
-        // Контактную тень (x) бережно храним у краёв глубины, а атмосферные лучи и туман (y, w) размываем мягко — так на траве и лепестках пропадает «искрящаяся» рябь при повороте
+        // Контактную тень (x) бережно храним у краёв глубины, а атмосферные лучи и туман (y, w) размываем широко и быстро
         float sa = c.x, wa = 1., kAo = 1./(c.z*.03 + .01);
-        vec2 sr = c.yw; float wr = 1., kRay = 1./(c.z*.45 + 1.8);
+        vec2 sr = c.yw; float wr = 1., kRay = 1./(c.z*.65 + 3.2);
         for (int i = -2; i <= 2; i++) { if (i == 0) continue;
           vec4 q = T(tA, vUv + uStep*float(i));
-          float g = exp(-float(i*i)*.22), dz = abs(q.z - c.z);
-          float ka = g * exp(-dz*kAo), kr = g * exp(-dz*kRay);
+          float dz = abs(q.z - c.z);
+          float ga = exp(-float(i*i)*.24), ka = ga * exp(-dz*kAo);
+          float gr = exp(-float(i*i)*.15), kr = gr * exp(-dz*kRay);
           sa += q.x*ka; wa += ka; sr += q.yw*kr; wr += kr; }
         gl_FragColor = vec4(sa/wa, sr.x/wr, c.z, sr.y/wr);
       }`, { tA: { value: null }, uStep: { value: new THREE.Vector2() } });
@@ -209,10 +211,15 @@ export class Pipeline {
       ${DEPTH} ${AIR}
       void main(){
         vec3 c = wide(F(tCol, vUv).rgb);
-        if (uHasAir > .5) { // четыре соседа половинного кадра; ближе по глубине — весомее
-          float z = viewZ(vUv); vec3 best = vec3(0.); float w = 0.;
-          for (int i = 0; i < 4; i++) { vec4 a = T(tAir, vUv + (vec2(i&1, i>>1) - .5)*uAirPx); float k = 1. / (.004 + abs(a.z - z)/z); best += a.xyw*k; w += k; }
-          c = withAir(c, best/w, vUv);
+        if (uHasAir > .5) { // четыре соседа половинного кадра: AO держит края глубины, лучи и туман интерполируются мягко без «ступенек»
+          float z = viewZ(vUv); float aoAcc = 0., aoW = 0., airW = 0.; vec2 airAcc = vec2(0.);
+          for (int i = 0; i < 4; i++) {
+            vec4 a = T(tAir, vUv + (vec2(i&1, i>>1) - .5)*uAirPx);
+            float dz = abs(a.z - z)/max(z, .2);
+            float ka = 1. / (.004 + dz), kr = 1. / (.12 + dz);
+            aoAcc += a.x*ka; aoW += ka; airAcc += a.yw*kr; airW += kr;
+          }
+          c = withAir(c, vec3(aoAcc/aoW, airAcc/airW), vUv);
         }
         if (uDof > .5) { vec4 d = T(tDof, vUv); c = mix(c, d.rgb, smoothstep(.55, 1.7, d.a)); }
         c += T(tBloom, vUv, uAirPx * 2.).rgb * uBloom;
@@ -303,8 +310,8 @@ export class Pipeline {
       u.uRes.value.set(hw, hh); u.uAO.value = o.ao ? 1 : 0; u.uRays.value = rays ? 1 : 0; u.uMist.value = L.mist; u.uDust.value = L.dust; u.uBeam.value = L.beam && L.dust > .01 ? 11.8 : 0; u.uHouse.value = L.house ? 1 : 0;
       this._draw(this.mAir, this.air[0]);
       const b = this.mBlur.uniforms;
-      b.tA.value = this.air[0].texture; b.uStep.value.set(1.55 / hw, 0); this._draw(this.mBlur, this.air[1]);
-      b.tA.value = this.air[1].texture; b.uStep.value.set(0, 1.55 / hh); this._draw(this.mBlur, this.air[0]);
+      b.tA.value = this.air[0].texture; b.uStep.value.set(2.05 / hw, 0); this._draw(this.mBlur, this.air[1]);
+      b.tA.value = this.air[1].texture; b.uStep.value.set(0, 2.05 / hh); this._draw(this.mBlur, this.air[0]);
     }
     S.tAir.value = this.air[0].texture; const c = this.mHalf.uniforms; c.tCol.value = this.main.texture; c.uHasAir.value = air ? 1 : 0;
     // боке — только на настоящих крупных планах (стол, самовар, порог), общие виды и комнаты остаются бритвенно живыми

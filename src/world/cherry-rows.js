@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { G, FOG_FN, WIND_GLSL, SQUEEZE_GLSL } from '../render/shading.js';
 import { ASSETS } from './assets.js';
+import { plantBirches3D } from './trees.js';
 
 const vertex = /* glsl */`
   ${WIND_GLSL}
@@ -153,21 +154,13 @@ export function plantRows(stand, spots) {
   forms.forEach((form, i) => stand.plant(rows[i], form));
 }
 
-/** Чёткие фотореалистичные живые русские берёзы и плакучие ивы по периметру и позади вишнёвого сада. */
+/** Живые 3D-берёзы и пышные серебристо-зелёные плакучие ивы по периметру и позади вишнёвого сада. */
 export function plantGrove(stand, birches, willows) {
-  if (birches.length && ASSETS.weepingBirch1 && ASSETS.weepingBirch2) {
-    const bForms = [
-      relief(ASSETS.weepingBirch1, 11.8, 11.8, .4747, .0144, { isCherry: false, swayAmp: .52, swayFreq: .92, tint: [.77, 1.09, .80], alphaCut: [.10, .66] }),
-      relief(ASSETS.weepingBirch2, 11.6, 11.6, .5049, .0144, { isCherry: false, swayAmp: .50, swayFreq: .96, tint: [.88, 1.05, .88], alphaCut: [.10, .66] }),
-    ];
-    const groups = [[], []];
-    birches.forEach((t, idx) => groups[idx % 2].push(t));
-    bForms.forEach((form, i) => { if (groups[i].length) stand.plant(groups[i], form); });
-  }
+  if (birches.length) plantBirches3D(stand, birches);
   if (willows.length && ASSETS.weepingWillow) {
     const wForms = [
-      relief(ASSETS.weepingWillow, 10.6, 10.6, .4216, .0144, { isCherry: false, swayAmp: .46, swayFreq: .86, tint: [.82, 1.07, .84], alphaCut: [.10, .66] }),
-      ...(ASSETS.weepingWillow2 ? [relief(ASSETS.weepingWillow2, 10.8, 10.8, .5044, .0144, { isCherry: false, swayAmp: .48, swayFreq: .84, tint: [.76, 1.10, .80], alphaCut: [.10, .66] })] : []),
+      relief(ASSETS.weepingWillow, 11.2, 11.2, .3842, .0136, { isCherry: false, swayAmp: .46, swayFreq: .86, tint: [.92, .97, .94], alphaCut: [.10, .64] }),
+      ...(ASSETS.weepingWillow2 ? [relief(ASSETS.weepingWillow2, 11.0, 11.0, .5696, .0152, { isCherry: false, swayAmp: .48, swayFreq: .84, tint: [.84, .92, .88], alphaCut: [.10, .64] })] : []),
     ];
     const wGroups = wForms.map(() => []);
     willows.forEach((t, idx) => wGroups[idx % wForms.length].push(t));

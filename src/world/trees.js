@@ -3,8 +3,8 @@
 import * as THREE from 'three';
 import { rng, V, merge, tube, clamp, lerp, TAU, smooth } from '../core/util.js';
 import { enliven, shadowTwin, lamb } from '../render/shading.js';
-import { cherryBark } from './textures.js';
-import { lindenTex } from './flora-textures.js';
+import { cherryBark, birchBark } from './textures.js';
+import { lindenTex, birchTex } from './flora-textures.js';
 
 // Качание: ствол стоит, концы ветвей ходят за порывом. Одна формула для древесины и для цветов на ней.
 const SWAY = /* glsl */`
@@ -67,7 +67,17 @@ export function grow(o) {
     const g = tube(pts, R, c.sides, { steps: smoothSteps, uvScale: [Math.max(1, Math.round(rad * TAU / .21)), hero ? 2.1 : 1.4], caps: lv === L.length - 1, rough: roughFn });
     const cnt = g.attributes.position.count, B = new Float32Array(cnt), S = c.sides + 1, rows = Math.max(1, (cnt / S | 0) - 1);
     for (let i = 0; i < cnt; i++) B[i] = bendAt(Math.min(1, (i / S | 0) / rows));
-    g.setAttribute('aBend', new THREE.BufferAttribute(B, 1)); (tubes[lv] ??= []).push(g);
+    g.setAttribute('aBend', new THREE.BufferAttribute(B, 1));
+    if (o.trackTwig) {
+      const T = new Float32Array(cnt);
+      const tv = lv === 0 ? 0 : lv === 1 ? .78 : 1;
+      for (let i = 0; i < cnt; i++) {
+        const u = Math.min(1, (i / S | 0) / rows);
+        T[i] = lv === 0 ? smooth(.76, .98, u) * .45 : lv === 1 ? lerp(.25, 1, smooth(.04, .34, u)) : tv;
+      }
+      g.setAttribute('aTwig', new THREE.BufferAttribute(T, 1));
+    }
+    (tubes[lv] ??= []).push(g);
     // Точная выборка с того же сплайна Catmull–Rom: дочерние сучья и цветки всегда сидят ровно на коре, 0 мм разрыва!
     const at = t => {
       const tc = clamp(t, 0, 1);
@@ -139,7 +149,7 @@ export function grow(o) {
     // Смешиваем макро-нормаль кроны с направлением побега (сохраняет внутреннюю скульптурность ветвей)
     s.n = q.clone().multiply(V(1, 1.05, 1)).add(V(0, .20, 0)).addScaledVector(s.d, .22).normalize();
   }
-  const wood = (upTo = 9) => merge(tubes.slice(0, upTo), { aBend: 1 });
+  const wood = (upTo = 9) => merge(tubes.slice(0, upTo), o.trackTwig ? { aBend: 1, aTwig: 1 } : { aBend: 1 });
   return { wood, sites, twigTips, center: c, extent: ext, height: total };
 }
 
@@ -185,7 +195,7 @@ const bark = (set, color = 0xffffff, nScale = 1.4) => { const m = enliven(new TH
 let mats = null;
 
 /** Живая карточка/объёмный букет ближних крон и луговых цветов: InstancedMesh с двумя масштабами нормалей (объём кроны + лепестки). */
-export function cardMaterial(map, { px = '2048., 1024.', glow = { back: .52, fwd: .66, pow: 3.4 }, tint = 0xffffff, bloom = true, dew = null, part = false, petalMix = 0 } = {}) {
+export function cardMaterial(map, { px = '2048., 1024.', glow = { back: .52, fwd: .66, pow: 3.4 }, tint = 0xffffff, bloom = true, dew = null, part = false, petalMix = 0, shade = false } = {}) {
   void px;
   const vPars = SWAY + /* glsl */`
     attribute vec4 aSite; attribute vec3 aN; attribute vec4 aTile; uniform float uBloomAmt; varying float vAO; varying float vTone;`;
@@ -201,7 +211,7 @@ export function cardMaterial(map, { px = '2048., 1024.', glow = { back: .52, fwd
     ? `objectNormal = normalize(mix(transpose(mat3(instanceMatrix)) * aN, objectNormal, ${petalMix.toFixed(2)}));`
     : 'objectNormal = transpose(mat3(instanceMatrix)) * aN;';
   const m = lamb({ map, alphaTest: .32, alphaToCoverage: true, side: THREE.DoubleSide, color: tint }, {
-    vPars: vPars + '\n', vNormal: vNorm, vMain, vUv: 'aTile.xy + uv*aTile.zw', leaf: true, glow, soft: true, still: true, hemi: 'vAO', shade: false, dew,
+    vPars: vPars + '\n', vNormal: vNorm, vMain, vUv: 'aTile.xy + uv*aTile.zw', leaf: true, glow, soft: true, still: true, hemi: 'vAO', shade, dew,
     fPars: 'varying float vAO; varying float vTone;',
     // Жемчужно-сиреневый полутон в глубине кроны и тёплый кремовый просвет на солнце (по плану Astra 6.3)
     fColor: 'diffuseColor.rgb *= mix(vec3(.92, .91, .97), vec3(1.03, 1.0, .955), vTone);',
@@ -538,4 +548,131 @@ export function treeMaterials() {
     lindenWood: bark(cherryBark(), 0x9a948a),
     linden: farMaterial(lindenTex(), { alphaTest: .32, glow: { back: .20, fwd: .36, pow: 4.5 }, tint: 0xa2ae92 }),
   };
+}
+
+// ── Живые объёмные 3D-берёзы (Betula pendula) с белой берестой и плакучими плетями ──
+const BIRCH_TILE = i => [i * .25 + .005, .285, .240, .712];
+const birchSpec3D = (seed, { scale = 1, lean = [.04, 1, .02], kids = 20 } = {}) => ({
+  seed, lean, trackTwig: true, radius: .142 * scale, height: 11.6 * scale, floor: 2.3,
+  levels: [
+    // Стройный белый ствол + 16–20 основных плакучих ветвей (мелкие прутики уже прорисованы в ботанической текстуре плетей — экономим 8× треугольников!)
+    { len: r => r.range(10.6, 12.2) * scale, step: .95, wob: .042, up: .055, sides: 8, taper: .10, from: .27, kids: () => kids, angle: [.54, 1.04], bend: .012, narrow: .60 },
+    { len: r => r.range(2.45, 3.85) * scale, step: .52, wob: .058, up: .08, sag: 1.92, sides: 4, taper: .16, from: .20, kids: () => 0, angle: [.42, .92], bend: .15, bloom: 9.2, bloomFrom: .18 },
+  ],
+});
+
+let birchMats = null;
+function birchMaterials3D() {
+  if (birchMats) return birchMats;
+  const bb = birchBark();
+  const wood = enliven(new THREE.MeshStandardMaterial({
+    map: bb.map, normalMap: bb.normalMap, normalScale: new THREE.Vector2(1.15, 1.15), roughness: .84, color: 0xf7f3eb,
+  }), {
+    vPars: 'attribute float aBend; attribute float aTwig; varying float vTwig; varying float vRootH;\n' + SWAY,
+    vMain: 'vTwig = aTwig; vRootH = position.y;\n' + WOOD_V,
+    fPars: 'varying float vTwig; varying float vRootH;',
+    fColor: /* glsl */`{
+      // У корня русской берёзы — глубокая тёмная трещиноватая кора, выше — чистая белая береста с чечевичками, на тонких сучьях — тёмная вишнёво-бурая кора
+      float fiss = sin(vMapUv.x * 34. + sin(vMapUv.y * 9.) * 2.2) * .5 + .5;
+      float baseMask = (1. - smoothstep(.35, 1.75 + fiss * .55, vRootH)) * (1. - smoothstep(.05, .35, vTwig));
+      vec3 baseCol = mix(vec3(.13, .11, .095), vec3(.28, .24, .20), fiss * .7);
+      diffuseColor.rgb = mix(diffuseColor.rgb, baseCol, baseMask * .88);
+      vec3 twigCol = vec3(.21, .145, .11);
+      diffuseColor.rgb = mix(diffuseColor.rgb, twigCol, smoothstep(.20, .82, vTwig));
+    }`,
+    soft: true, still: true,
+  });
+  wood.userData.depth = shadowTwin(wood, { still: true });
+
+  const map = birchTex();
+  const foliage = lamb({ map, alphaTest: .28, alphaToCoverage: true, side: THREE.DoubleSide, color: 0xf3f7e8 }, {
+    vPars: 'attribute float aBend; attribute vec2 aAO; varying float vAO; varying float vTone;\n' + SWAY,
+    vMain: WOOD_V + 'vAO = aAO.x; vTone = aAO.y;',
+    leaf: true, glow: { back: .34, fwd: .52, pow: 3.4 }, soft: true, still: true, hemi: 'vAO', shade: false,
+    fPars: 'varying float vAO; varying float vTone;',
+    // Живой весенний оттенок подмосковной берёзы без кислотности: тёплая молодая зелень на солнце, глубокий шалфей в тени кроны
+    fColor: 'diffuseColor.rgb *= mix(vec3(.78, .88, .76), vec3(1.04, 1.04, .88), vTone);',
+  });
+  foliage.userData.depth = shadowTwin(foliage, { map, alphaTest: .42, still: true });
+  return birchMats = { wood, foliage };
+}
+
+/** Объёмные свисающие плакучие плети берёзы: по 2 скрещённые лёгкие завесы на ветку (живой 3D-силуэт, минимум треугольников и overdraw). */
+function birchCurtains(sites, seed, { count = 190, height = 11.6, scaleW = 1, scaleH = 1 } = {}) {
+  const r = rng(seed), P = [], N = [], U = [], B = [], A = [], I = [], pick = [...sites];
+  for (let i = pick.length - 1; i > 0; i--) { const j = r() * (i + 1) | 0; [pick[i], pick[j]] = [pick[j], pick[i]]; }
+  for (const s of pick.slice(0, count)) {
+    const hNorm = clamp((s.p.y - 2.2) / Math.max(height - 2.2, 1), 0, 1);
+    const h = r.range(1.45, 2.75) * scaleH * lerp(1.08, .74, hNorm * hNorm);
+    const w = r.range(.68, 1.08) * scaleW * lerp(1.05, .82, hNorm * .7);
+    const ph = r(), t = BIRCH_TILE(r.int(0, 3));
+    const baseYaw = r() * TAU;
+    const ao = .52 + .48 * smooth(.06, .92, s.out) * (.68 + .32 * smooth(.05, .85, hNorm));
+    const nBase = s.n.clone().multiply(V(1, .85, 1)).add(V(0, .28, 0)).normalize();
+    const c0 = s.p.clone().add(V(r.gauss() * .16, r.gauss() * .28, r.gauss() * .16));
+    for (let pl = 0; pl < 2; pl++) {
+      const yaw = baseYaw + pl * (Math.PI * .48 + r.range(-.12, .12));
+      const rx = Math.cos(yaw), rz = Math.sin(yaw);
+      const fx = -rz, fz = rx;
+      const tilt = r.range(.07, .16) * (pl === 0 ? 1 : -1);
+      const base = P.length / 3;
+      const nTop = nBase.clone().add(V(fx * .14, .10, fz * .14)).normalize();
+      const nBot = nBase.clone().add(V(fx * .14, -.08, fz * .14)).normalize();
+      for (const [u, k] of [[0, 0], [1, 0], [1, 1], [0, 1]]) {
+        const sx = (u - .5) * w * (1 + k * .08);
+        P.push(c0.x + rx * sx + fx * tilt * k, c0.y - k * h, c0.z + rz * sx + fz * tilt * k);
+        const nr = k ? nBot : nTop;
+        N.push(nr.x, nr.y, nr.z);
+        U.push(t[0] + u * t[2], t[1] + (1 - k) * t[3]);
+        B.push(s.bend + k * .60);
+        A.push(ao * (k ? .94 : 1.04), ph);
+      }
+      I.push(base, base + 3, base + 2, base, base + 2, base + 1);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2));
+  g.setAttribute('aBend', new THREE.Float32BufferAttribute(B, 1));
+  g.setAttribute('aAO', new THREE.Float32BufferAttribute(A, 2));
+  g.setIndex(I);
+  return g;
+}
+
+function buildSingleBirch3D(seed, { count = 195, scale = 1, kids = 20, scaleW = 1, scaleH = 1 } = {}) {
+  const t = grow(birchSpec3D(seed, { scale, kids }));
+  return [t.wood(2), birchCurtains(t.sites, seed + 17, { count, height: t.height, scaleW, scaleH })];
+}
+
+function buildTwinBirch3D(seed, { count = 215 } = {}) {
+  const a = grow(birchSpec3D(seed, { scale: .98, lean: [.11, 1, .04], kids: 15 }));
+  const b = grow(birchSpec3D(seed + 41, { scale: .84, lean: [-.15, 1, -.05], kids: 12 }));
+  const wb = b.wood(2); wb.translate(-.16, 0, -.06);
+  const sites = [...a.sites, ...b.sites.map(s => ({ ...s, p: s.p.clone().add(V(-.16, 0, -.06)) }))];
+  return [merge([a.wood(2), wb], { aBend: 1, aTwig: 1 }), birchCurtains(sites, seed + 59, { count, height: a.height })];
+}
+
+/** Посадить живые объёмные 3D-берёзы в Stand: ближние — 2 богатых силуэта (одиночная и двойная), дальние — ультралёгкий 3D-ЛОД. */
+export function plantBirches3D(stand, spots) {
+  if (!spots.length) return;
+  const BM = birchMaterials3D();
+  const nearA = [], nearB = [], far = [];
+  spots.forEach((s, i) => {
+    const d = Math.hypot(s.p.x, s.p.z);
+    if (d < 30) (i % 2 === 0 ? nearA : nearB).push(s);
+    else far.push(s);
+  });
+  if (nearA.length) {
+    const [w, f] = buildSingleBirch3D(107, { count: 195, scale: 1.0, kids: 20 });
+    stand.plant(nearA, [w, BM.wood, true], [f, BM.foliage, true]);
+  }
+  if (nearB.length) {
+    const [w, f] = buildTwinBirch3D(219, { count: 215 });
+    stand.plant(nearB, [w, BM.wood, true], [f, BM.foliage, true]);
+  }
+  if (far.length) {
+    const [w, f] = buildSingleBirch3D(313, { count: 96, scale: 1.05, kids: 13, scaleW: 1.24, scaleH: 1.12 });
+    stand.plant(far, [w, BM.wood, false], [f, BM.foliage, false]);
+  }
 }

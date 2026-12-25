@@ -88,19 +88,43 @@ function net(c, x0, y0, w, h, s, lw) {
   for (let d = -h; d < w + h; d += s) { c.moveTo(x0 + d, y0); c.lineTo(x0 + d + h, y0 + h); c.moveTo(x0 + d, y0 + h); c.lineTo(x0 + d + h, y0); }
   c.stroke(); c.restore();
 }
-/** Кайма скатерти: повтор 0.36 м по длине, 0.10 м по высоте (верх — v = 1). */
+/** Кайма скатерти: повтор 0.36 м по длине, 0.10 м по высоте (верх — v = 1). Сеточка заполняет все фестоны до самого нижнего края без горизонтального обрыва. */
 export const laceEdge = () => once('laceEdge', () => {
-  const [cv, c] = canvas(1024, 256); c.strokeStyle = c.fillStyle = '#fff';
-  c.fillRect(0, 0, 1024, 26); net(c, 0, 20, 1024, 170, 16, 2.6);
+  const [cv, c] = canvas(1024, 256);
+  // Лёгкая кисейно-вязаная основа + полная ромбовидная сетка до самого низа (y = 256), обрезаемая точно по дуге каждого фестона
+  c.fillStyle = 'rgba(255,255,255,.16)'; c.fillRect(0, 24, 1024, 232);
+  c.strokeStyle = c.fillStyle = '#fff';
+  c.fillRect(0, 0, 1024, 26);
+  net(c, 0, 20, 1024, 236, 18, 3.8);
   for (let i = 0; i < 4; i++) {
-    const x = 128 + i * 256; c.lineWidth = 9; c.beginPath(); c.arc(x, 128, 116, .18, Math.PI - .18); c.stroke();
-    c.globalCompositeOperation = 'destination-out'; c.beginPath(); c.moveTo(x - 128, 256); c.lineTo(x - 128, 160); c.quadraticCurveTo(x - 112, 246, x, 252); c.quadraticCurveTo(x + 112, 246, x + 128, 160); c.lineTo(x + 128, 256); c.fill(); c.beginPath(); c.arc(x, 118, 64, 0, TAU); c.fill(); c.globalCompositeOperation = 'source-over';
-    c.lineWidth = 5; c.beginPath(); c.arc(x, 118, 64, 0, TAU); c.stroke(); c.lineWidth = 3; rosette(c, x, 118, 56, 8);
-    for (let k = 0; k < 13; k++) { const a = .24 + k / 12 * (Math.PI - .48); c.beginPath(); c.arc(x + Math.cos(a) * 124, 128 + Math.sin(a) * 118, 6.5, 0, TAU); c.lineWidth = 3; c.stroke(); }
-    c.save(); c.lineWidth = 3; sprig(c, x + 128, 92, .8, Math.PI, false); c.restore();
+    const x = 128 + i * 256;
+    // Вырезаем ровно всё, что ниже дуги фестона (r = 114 от центра y = 126 → нижняя точка y = 240, есть место под пико)
+    c.globalCompositeOperation = 'destination-out';
+    c.beginPath();
+    c.moveTo(x - 128, 256);
+    c.lineTo(x - 128, 152);
+    c.arc(x, 126, 114, Math.PI - .20, .20, true);
+    c.lineTo(x + 128, 152);
+    c.lineTo(x + 128, 256);
+    c.closePath();
+    c.fill();
+    // Внутренний медальон очищаем мягко, затем вплетаем в него тонкую паутинку и розетку
+    c.beginPath(); c.arc(x, 122, 60, 0, TAU); c.fill();
+    c.globalCompositeOperation = 'source-over';
+    c.save(); c.beginPath(); c.arc(x, 122, 60, 0, TAU); c.clip();
+    c.fillStyle = 'rgba(255,255,255,.10)'; c.fillRect(x - 62, 60, 124, 124);
+    c.strokeStyle = 'rgba(255,255,255,.68)'; net(c, x - 62, 60, 124, 124, 22, 2.4);
+    c.restore();
+    c.strokeStyle = c.fillStyle = '#fff';
+    c.lineWidth = 9.5; c.beginPath(); c.arc(x, 126, 114, .18, Math.PI - .18); c.stroke();
+    c.lineWidth = 5.5; c.beginPath(); c.arc(x, 122, 60, 0, TAU); c.stroke();
+    c.lineWidth = 4.0; rosette(c, x, 122, 52, 8);
+    // Краевые петли пико вдоль дуги фестона (полностью внутри высоты холста)
+    for (let k = 0; k < 13; k++) { const a = .24 + k / 12 * (Math.PI - .48); c.beginPath(); c.arc(x + Math.cos(a) * 122, 126 + Math.sin(a) * 120, 6.2, 0, TAU); c.lineWidth = 3.4; c.stroke(); }
+    c.save(); c.lineWidth = 3.4; sprig(c, x + 128, 88, .78, Math.PI, false); c.restore();
   }
-  c.lineWidth = 3; c.beginPath(); for (let x = 8; x < 1024; x += 16) { c.moveTo(x, 26); c.lineTo(x, 44); } c.stroke(); c.fillRect(0, 44, 1024, 6);
-  return alphaTex(cv);
+  c.lineWidth = 3.4; c.beginPath(); for (let x = 8; x < 1024; x += 16) { c.moveTo(x, 26); c.lineTo(x, 44); } c.stroke(); c.fillRect(0, 44, 1024, 6.5);
+  const t = alphaTex(cv); t.wrapS = THREE.RepeatWrapping; t.wrapT = THREE.ClampToEdgeWrapping; return t;
 });
 /** Кисейная занавеска 1.15 × 2.6 м: лёгкая мережка, веточки и широкая кружевная кромка. В альфе плотность. */
 export const curtainLace = () => once('curtain', () => {
