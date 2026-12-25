@@ -91,44 +91,41 @@ const FOG_F = /* glsl */`
   #endif
 #endif`;
 
-// Полутень растёт с расстоянием до преграды: у донышка чашки тень резкая, от столба веранды — мягкая.
+// Полутень растёт с расстоянием до преграды: у донышка чашки тень резкая, от столба веранды и листвы — мягкая.
 // Карт две: широкая держит сад, подробная — дом, веранду и стол (без деревьев). Тень крон на веранде — отдельная
 // размытая маска: листва далеко, и её зайчики должны быть круглыми и ровными, без зерна.
 // Наклон поверхности к свету учтён в каждом отсчёте, поэтому низкое солнце не рябит на полу и скатерти.
-// Карты — чистая глубина, одна выборка без распаковки. Диск отсчётов посчитан заранее и повёрнут своим углом в каждой точке.
-// SHADOW_SOFT — трава, листва и кора: четыре выборки без поиска преграды, вдали одна.
-const VOGEL = [...Array(24)].map((_, i) => { const q = Math.sqrt(i + .5), t = i * 2.39996323 + .9; return `vec2(${(q * Math.cos(t)).toFixed(5)}, ${(q * Math.sin(t)).toFixed(5)})`; });
+// SHADOW_SOFT — трава, листва и кора: билинейный 4-точечный отбор без поиска преграды, вдали одна проба.
 const SHADOW_FN = /* glsl */`
   uniform vec2 uShadowMeters, uSunNear; uniform highp sampler2D tSunWide, tSunNear; uniform sampler2D tCrowns; uniform mat4 uSunNearM;
-  #ifndef SHADOW_BLOCK
-    #define SHADOW_BLOCK 8
-    #define SHADOW_TAPS 12
-  #endif
-  const vec2 VOGEL[24] = vec2[24](${VOGEL.join(', ')});
   uniform mat4 uCrownM; uniform vec3 uSwing;   // зайчики текут каждый кадр, хотя сама маска неподвижна
   float crownAt(){ vec2 p = (uCrownM*vec4(vWPos, 1.)).xy; return texture2D(tCrowns, p + uSwing.xy*(1. + .30*sin(uSwing.z + p.x*31. + p.y*17.) + .16*sin(uSwing.z*2.3 - p.x*57. + p.y*43.))).r; }
-  // Зерно полутени лежит на самой вещи, а не на экране: клетка сетки — точка-две экрана, но считается она от карты теней.
-  // Камера едет — узор едет вместе с досками и скатертью и не бежит по ним рябью.
-  float gDither = 0.;
-  void sunGrain(vec2 uv){ vec2 w = max(max(abs(dFdx(uv)), abs(dFdy(uv))), 1e-7), c = floor(uv/exp2(ceil(log2(w)))); c -= floor(c/1024.)*1024.; gDither = fract(52.9829189*fract(dot(c, vec2(.06711056, .00583715)))); }
   // Глубина сравнивается с плоскостью предмета ровно в середине того же текселя: даже крупный тексель не рябит на полу под низким солнцем
   float sunTap(highp sampler2D map, vec3 q, vec2 o, vec2 slope, float px, float slack){ vec2 t = (floor((q.xy + o)/px) + .5)*px; return smoothstep(-slack, slack*.2, texture(map, t).r - q.z - dot(t - q.xy, slope) + slack*.4); }
-  // Плавная билинейная проба по четырём соседним текселям карты теней: ровные края без «квадратных» ступенек и на скатерти, и в комнатах
+  // Плавная билинейная проба по четырём соседним текселям карты теней: ровные края без «квадратных» ступенек повсюду
   float sunBlend(highp sampler2D map, vec3 q, vec2 o, vec2 slope, float px, float slack){
     vec2 g = (q.xy + o)/px - .5, f = fract(g), t = (floor(g) + .5)*px, e = vec2(px, 0.); float base = q.z - slack*.4 - dot(q.xy, slope);
     vec4 v = vec4(texture(map, t).r, texture(map, t + e.xy).r, texture(map, t + e.yx).r, texture(map, t + e.xx).r) - base - vec4(dot(t, slope), dot(t + e.xy, slope), dot(t + e.yx, slope), dot(t + e.xx, slope));
     v = smoothstep(vec4(-slack), vec4(slack*.2), v); return mix(mix(v.x, v.y, f.x), mix(v.z, v.w, f.x), f.y);
   }
-  // Узкая полутень: шестнадцать соседних текселей со сплайновыми весами. Край ровный, без зерна и ступенек; если все четыре угла на свету, дальше не смотрим. Преграды дальше deep плавно передаются в мягкую полутень (без резкого разрыва step!)
-  float sunNear(highp sampler2D map, vec3 q, vec2 t, vec2 slope, float slack, float deep){ float v = texture(map, t).r - q.z - dot(t - q.xy, slope); return max(smoothstep(-slack, slack*.2, v + slack*.4), smoothstep(deep*.65, deep*1.35, -v)); }
-  #define EDGE(i, j) sunNear(map, q, at + vec2(i, j)*px, slope, slack, deep)
-  float sunEdge(highp sampler2D map, vec3 q, vec2 slope, float px, float slack, float deep){
-    vec2 g = q.xy/px - .5, f = fract(g), at = (floor(g) + .5)*px, u = 1. - f; vec4 X = vec4(u.x*u.x*u.x, 4. - 6.*f.x*f.x + 3.*f.x*f.x*f.x, 4. - 6.*u.x*u.x + 3.*u.x*u.x*u.x, f.x*f.x*f.x)/6., Y = vec4(u.y*u.y*u.y, 4. - 6.*f.y*f.y + 3.*f.y*f.y*f.y, 4. - 6.*u.y*u.y + 3.*u.y*u.y*u.y, f.y*f.y*f.y)/6.;
-    float a = EDGE(-1., -1.), b = EDGE(2., -1.), c = EDGE(-1., 2.), d = EDGE(2., 2.); if (a + b + c + d > 3.999) return 1.;
-    return Y.x*(X.x*a + X.y*EDGE(0., -1.) + X.z*EDGE(1., -1.) + X.w*b) + Y.y*dot(X, vec4(EDGE(-1., 0.), EDGE(0., 0.), EDGE(1., 0.), EDGE(2., 0.))) + Y.z*dot(X, vec4(EDGE(-1., 1.), EDGE(0., 1.), EDGE(1., 1.), EDGE(2., 1.))) + Y.w*(X.x*c + X.y*EDGE(0., 2.) + X.z*EDGE(1., 2.) + X.w*d);
-  }
+  // Единый плавный 2-кольцевой гауссовский фильтр (1 + 6 + 12 = 19 плотно перекрывающихся билинейных проб, шаг <= 1.19 px):
+  // ноль квадратных текселей, ноль «цветочной» сетки на просветах листвы, ноль резких веток hits/n==0 и ноль шума!
+  const vec2 RING6[6] = vec2[6](
+    vec2(.5000, .0000), vec2(.2500, .4330), vec2(-.2500, .4330),
+    vec2(-.5000, .0000), vec2(-.2500, -.4330), vec2(.2500, -.4330)
+  );
+  const vec2 RING12[12] = vec2[12](
+    vec2(.9659, .2588), vec2(.7071, .7071), vec2(.2588, .9659),
+    vec2(-.2588, .9659), vec2(-.7071, .7071), vec2(-.9659, .2588),
+    vec2(-.9659, -.2588), vec2(-.7071, -.7071), vec2(-.2588, -.9659),
+    vec2(.2588, -.9659), vec2(.7071, -.7071), vec2(.9659, -.2588)
+  );
+  const vec2 BLK8[8] = vec2[8](
+    vec2(1., 0.), vec2(.7071, .7071), vec2(0., 1.), vec2(-.7071, .7071),
+    vec2(-1., 0.), vec2(-.7071, -.7071), vec2(0., -1.), vec2(.7071, -.7071)
+  );
   float sunTaps(highp sampler2D map, vec3 q, vec2 slope, float px, float perM, float reach, float blur){
-    float m = 1./uShadowMeters.x, slack = (.0022 + .35*px/perM)*m;
+    float m = 1./uShadowMeters.x, slack = (.0026 + .42*px/perM)*m;
     #ifdef SHADOW_SOFT
       if (vFogDepth > 18.) return sunTap(map, q, vec2(0.), slope, px, slack*2.4);
       // Билинейно сглаженный 4-точечный отбор для травы и листвы: тень на травинках не «прыгает» между текселями при повороте камеры
@@ -138,35 +135,40 @@ const SHADOW_FN = /* glsl */`
       v0 = smoothstep(vec4(-sl), vec4(sl*.35), v0);
       return mix(mix(v0.x, v0.y, f0.x), mix(v0.z, v0.w, f0.x), f0.y);
     #else
-      float a = .30*gDither; mat2 R = mat2(cos(a), sin(a), -sin(a), cos(a));
-      float wide = reach*perM, sum = 0., n = 0., all = 0., grow = uShadowMeters.x*blur*perM, most = wide*inversesqrt(float(SHADOW_BLOCK)), deep = 1.7*px/grow; int hits = 0;
-      // Преграду все точки ищут одинаково, без поворота: соседки не спорят, есть ли тень, и кромка не сыплется. Та, чья полутень сюда не дотянется, почти не идёт в счёт
-      for (int i = 0; i < SHADOW_BLOCK; i++) { vec2 o = VOGEL[i]*most; float d = texture(map, q.xy + o).r, z = q.z + dot(o, slope) - .012*m, far = (z - d)*grow + 2.*px; if (d < z) { hits++; all += z - d; if (z - d > deep) { float k = 1.02 - smoothstep(far, far*2., length(o)); sum += (z - d)*k; n += k; } } }
-      #ifndef ROOM
-        if (hits == SHADOW_BLOCK && all > .06*m*float(hits)) return 0.;   // всё вокруг закрыто — тень глубокая, края рядом нет. В доме не торопимся: сквозь складки штор идут узкие щели света
-      #endif
-      if (n == 0.) return sunEdge(map, q, slope, px, slack, 9.);
-      // Рядом две преграды — чашка и столб: у ближней кромка узкая, у дальней широкая, и свет доходит, только если его пропустили обе. Карта помнит лишь верхнюю преграду, поэтому широкая выборка считает все: иначе по стыку теней пробежала бы щель света
-      float s = sunEdge(map, q, slope, px, slack, deep); if (s < .004) return 0.;
-      float pen = clamp(sum/n*grow, 2.2*px, wide), open = 0.; mat2 B = R*(pen*inversesqrt(float(SHADOW_TAPS)));
-      // Гладкая билинейная полутень повсюду (и на скатерти веранды, и в комнатах): ноль квадратных текселей
-      #if SHADOW_TAPS < 20
-        for (int i = 0; i < SHADOW_TAPS; i++) open += sunBlend(map, q, VOGEL[i] * (pen * inversesqrt(float(SHADOW_TAPS))), slope, px, slack);
-      #else
-        for (int i = 0; i < SHADOW_TAPS; i++) open += sunBlend(map, q, B * VOGEL[i], slope, px, slack);
-      #endif
-      return s*open/float(SHADOW_TAPS);
+      // Максимальный радиус 2.28 px → расстояние между соседними пробами <= 1.19 px: даже 1-тексельный просвет листвы сливается в гладкий круг без точек!
+      float maxPen = min(reach*perM, 2.28*px);
+      float minPen = mix(1.45*px, .68*px, smoothstep(.040, .082, perM));
+      float grow = uShadowMeters.x*blur*perM;
+      // Плавная оценка расстояния до преграды без жёстких веток и деления на скачущий счётчик попаданий
+      float bRad = 2.0*px, sumPen = 0.;
+      float dc = q.z - .006*m - texture(map, q.xy).r;
+      sumPen += clamp(max(dc, 0.)*grow, 0., maxPen) * smoothstep(0., slack*4., dc) * 1.4;
+      for (int i = 0; i < 8; i++) {
+        vec2 o = BLK8[i]*bRad;
+        float d = texture(map, q.xy + o).r, dz = q.z + dot(o, slope) - .008*m - d;
+        sumPen += clamp(max(dz, 0.)*grow, 0., maxPen) * smoothstep(0., slack*4., dz);
+      }
+      float pen = mix(minPen, maxPen, clamp(sumPen / max(3.2*maxPen, 1e-6), 0., 1.));
+      float sl = slack * (1. + .26 * (pen / px));
+      // 19-точечное гауссовское ядро (1 центр + 6 внутреннее кольцо + 12 внешнее кольцо)
+      float acc = sunBlend(map, q, vec2(0.), slope, px, sl) * 1.00;
+      for (int i = 0; i < 6; i++)  acc += sunBlend(map, q, RING6[i]  * pen, slope, px, sl) * .78;
+      for (int i = 0; i < 12; i++) acc += sunBlend(map, q, RING12[i] * pen, slope, px, sl) * .38;
+      return acc * (1. / 10.24);
     #endif
   }
-  vec2 sunSlope(vec3 n, vec3 L, vec2 meters){ vec3 ax = normalize(vec3(L.z, 0., -L.x)), ay = cross(L, ax); float nz = dot(n, L); return vec2(dot(n, ax), dot(n, ay))/(abs(nz) < .12 ? (nz < 0. ? -.12 : .12) : nz)*meters.y/meters.x; }
+  vec2 sunSlope(vec3 n, vec3 L, vec2 meters){
+    vec3 ax = normalize(vec3(L.z, 0., -L.x)), ay = cross(L, ax);
+    float nz = dot(n, L), den = abs(nz) < .26 ? (nz < 0. ? -.26 : .26) : nz;
+    vec2 sl = vec2(dot(n, ax), dot(n, ay)) / den * (meters.y / meters.x);
+    float lim = 2.2 * (meters.y / meters.x), len = length(sl);
+    return len > lim ? sl * (lim / len) : sl;
+  }
   #ifdef ROOM
   ${ROOM_SHADOW_GLSL}
   #endif
   float sunLight(vec4 at, vec2 mapSize, float bias) {
     vec3 q = at.xyz, wn = inverseTransformDirection(normalize(vNormal), viewMatrix); vec2 slope = vec2(0.);
-    #ifndef SHADOW_SOFT
-      sunGrain(at.xy);
-    #endif
     #ifdef DOUBLE_SIDED
       if (!gl_FrontFacing) wn = -wn;
     #endif
