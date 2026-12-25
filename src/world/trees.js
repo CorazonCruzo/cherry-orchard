@@ -1,12 +1,10 @@
-// Рост деревьев. Вишня ветвится от старого корявого ствола с непрерывными сплайн-развилками и тонкими живыми побегами;
-// ближние кроны собраны из объёмных трёхлепестковых пространственных соцветий (никогда не схлопываются ребром в плоскую полоску)
-// и настоящих 3D-скульптурных пятилепестковых цветков на цветоножках; берёза держит повислые плети, липа — высокий шатёр.
+// Берёзы, липы и отбор видимых деревьев для дальних рядов.
+// Вишни у веранды растут в cherry-crown.js, в глубине сада — в cherry-rows.js.
 import * as THREE from 'three';
 import { rng, V, merge, tube, clamp, lerp, TAU, smooth } from '../core/util.js';
-import { enliven, shadowTwin, lamb, std } from '../render/shading.js';
-import { cherryBark, birchBark } from './textures.js';
-import { blossomTex, cherryClusterTex, sprayTex, birchTex, lindenTex } from './flora-textures.js';
-import { ASSETS } from './assets.js';
+import { enliven, shadowTwin, lamb } from '../render/shading.js';
+import { cherryBark } from './textures.js';
+import { lindenTex } from './flora-textures.js';
 
 // Качание: ствол стоит, концы ветвей ходят за порывом. Одна формула для древесины и для цветов на ней.
 const SWAY = /* glsl */`
@@ -509,7 +507,22 @@ export class Stand extends THREE.Group {
   plant(spots, ...parts) {
     if (!spots.length) return; const meshes = parts.map(([geometry, material, cast = false]) => instanced(geometry, material, spots, { cast })), first = meshes[0], ball = parts.map(([g]) => { g.computeBoundingSphere(); return g.boundingSphere; }).reduce((a, b) => a.clone().union(b)), n = spots.length, all = first.instanceMatrix.array.slice();
     const at = spots.map((s, i) => { const c = ball.clone().applyMatrix4(new THREE.Matrix4().fromArray(all, i * 16)); c.radius += 1.5; return c; }); first.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    for (const m of meshes) { m.instanceMatrix = first.instanceMatrix; m.frustumCulled = false; this.add(m); } this.rows.push({ meshes, all, at, n, mask: new Uint8Array(n).fill(1), order: [...at.keys()] });
+    for (const m of meshes) {
+      // Тень от рощи за спиной тоже попадает на стол. Только у видимого
+      // прохода сокращаем список деревьев по камере (включая камеру зеркала).
+      if (m.castShadow) {
+        const shade = instanced(m.geometry, m.material, spots, {cast:true});
+        shade.userData.shade = true; // Rooms.setOutdoors не включает эти сетки в общий вид
+        shade.layers.disableAll(); // castAs добавит его в обе карты солнца
+        shade.frustumCulled = false;
+        this.add(shade);
+        m.castShadow = false;
+      }
+      m.instanceMatrix = first.instanceMatrix;
+      m.frustumCulled = false;
+      this.add(m);
+    }
+    this.rows.push({ meshes, all, at, n, mask: new Uint8Array(n).fill(1), order: [...at.keys()] });
   }
   fill(row, ids) { const to = row.meshes[0].instanceMatrix; ids.forEach((id, i) => { for (let j = 0; j < 16; j++) to.array[i * 16 + j] = row.all[id * 16 + j]; }); to.needsUpdate = true; for (const m of row.meshes) { m.count = ids.length; m.visible = ids.length > 0; } }
   all() { if (this.whole) return; this.whole = true; for (const r of this.rows) { r.mask.fill(1); this.fill(r, r.order); } }
@@ -521,16 +534,8 @@ export class Stand extends THREE.Group {
 }
 const _look = new THREE.Matrix4(), _frame = new THREE.Frustum();
 export function treeMaterials() {
-  const clusterMap = cherryClusterTex();
   return mats ??= {
-    cherryWood: bark(ASSETS.cherryBark ?? cherryBark(), ASSETS.cherryBark ? 0xd9ccc3 : 0xb9b6ba, ASSETS.cherryBark ? 1.35 : 1.5),
-    birchWood: bark(birchBark()),
     lindenWood: bark(cherryBark(), 0x9a948a),
-    blossom: cardMaterial(clusterMap, { part: true, tint: 0xfffaf6, glow: { back: .52, fwd: .66, pow: 3.4 }, petalMix: .32 }),
-    sculpted: sculptedFloraMaterial(),
-    spray: farMaterial(clusterMap, { bloom: true, alphaTest: .32, tint: 0xfff8f3, glow: { back: .44, fwd: .56, pow: 3.5 } }),
-    birch: farMaterial(birchTex(), { alphaTest: .30, glow: { back: .18, fwd: .28, pow: 4.5 }, tint: 0xa5b092 }),
     linden: farMaterial(lindenTex(), { alphaTest: .32, glow: { back: .20, fwd: .36, pow: 4.5 }, tint: 0xa2ae92 }),
   };
 }
-void blossomTex; void std;

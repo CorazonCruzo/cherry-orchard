@@ -7,8 +7,11 @@ import { paintFrame } from '../core/util.js';
 
 export const ASSETS = {
   blossoms: null,
-  cherrySprigs: null,
-  cherrySprigsMat: null,
+  flower: null,
+  leaf: null,
+  vladimirskaya: null,
+  shubinka: null,
+  oldBark: null,
   birch: null,
   linden: null,
   meadowGrass: null,
@@ -59,8 +62,11 @@ async function safeLoad(url) {
 export async function preloadAssets(onProgress) {
   const urls = {
     blossoms: './assets/cherry-blossoms.webp',
-    cherrySprigs: './assets/cherry-sprigs.webp',
-    cherrySprigsMat: './assets/cherry-sprigs-mat.webp',
+    flower: './assets/cerasus.webp',
+    leaf: './assets/cerasus-leaf.webp',
+    vladimirskaya: './assets/vladimirskaya.webp',
+    shubinka: './assets/shubinka.webp',
+    oldBark: './assets/old-bark.webp',
     birch: './assets/birch-foliage.webp',
     linden: './assets/linden-foliage.webp',
     meadowGrass: './assets/meadow-grass.webp',
@@ -84,7 +90,10 @@ export async function preloadAssets(onProgress) {
 
   const steps = [
     ['blossoms', .30, [4, 2], .075],
-    ['cherrySprigs', .30, [4, 4], .105],
+    ['flower', .35, [1, 1], .080],
+    ['leaf', .35, [1, 1], .082],
+    ['vladimirskaya', .40, [1, 1], .095],
+    ['shubinka', .40, [1, 1], .110],
     ['birch', .30, [4, 1], .125],
     ['linden', .32, [4, 1], .140],
     ['meadowGrass', .30, [4, 1], .155],
@@ -93,9 +102,7 @@ export async function preloadAssets(onProgress) {
     if (im[key]) ASSETS[key] = await foliageTexAsync(imgToCanvas(im[key]), { alphaTest, tiles });
     onProgress?.(p); await paintFrame();
   }
-  if (im.cherrySprigsMat) {
-    ASSETS.cherrySprigsMat = pbrTex(im.cherrySprigsMat, { srgb: false, wrapS: THREE.ClampToEdgeWrapping, wrapT: THREE.ClampToEdgeWrapping });
-  }
+  if (im.oldBark) ASSETS.oldBark = pbrTex(im.oldBark);
   if (im.horizonForest) {
     ASSETS.horizonForest = pbrTex(im.horizonForest, { srgb: true, wrapS: THREE.RepeatWrapping, wrapT: THREE.ClampToEdgeWrapping });
   }

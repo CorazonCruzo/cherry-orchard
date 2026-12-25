@@ -112,8 +112,7 @@ async function open() {
   // комнаты: в подробную карту — всё, в общую — только стены (им хватает); кабинету нужна своя, из бокового окна
   castAs(rooms.root, LAYER.solid); castAs(rooms.annex, LAYER.solid); castAs(rooms.annex, LAYER.wide); rooms.root.traverse(o => { if (o.isMesh && o.castShadow && /damask|floral|stripes|plaster|чердак/.test(o.name)) o.layers.enable(LAYER.wide); }); castAs(rooms.groups.study, LAYER.study); house.traverse(o => { if (o.isMesh && /^(тёс|кровля)$/.test(o.name)) o.layers.enable(LAYER.study); }); castAs(rooms.annex, LAYER.study); for (const o of [rooms.attic, rooms.log]) { o.layers.enable(LAYER.wide); o.layers.enable(LAYER.study); o.layers.disable(0); } // чердак и сруб не видны, но не пускают солнце в комнаты через фронтоны и щели тёса
   rooms.outside = scene.children.filter(o => o !== rooms.root && !o.isLight && o !== sky.mesh && o.parent === scene);
-  const sculptedFlora = orchard.getObjectByName('живые 3D-цветки вишни');
-  rooms.mirrorHide = [grass, fallen, petals, motes, bench, blanket, ...(sculptedFlora ? [sculptedFlora] : [])];
+  rooms.mirrorHide = [grass, fallen, petals, motes, bench, blanket];
 
   // ── Сцена как целое ──
   const rig = new CameraRig(camera, canvas, { reduced }), audio = new Soundscape(), cups = table.cups, touch = { petals: .5, petalsGoal: .5, petalBurst: 0, motes: 1, motesGoal: 1 };
@@ -176,6 +175,11 @@ async function open() {
 
   // ── Начальное состояние ──
   await step(.87, 'ждём ветра'); samovar.settle(query.has('temp') ? clamp(+query.get('temp'), 22, 100) : 62, .2); if (query.has('cup')) { const lv = clamp(+query.get('cup')); cups.pour.teaAmt = lv * .32; cups.pour.waterAmt = lv * .68; cups.pour.temp = samovar.temp; } rig.set(registry.get(zone)); director.current.zone = zone; director.current.mood = mood; stage.applyMoodSide(mood, 0); atmosphere.go(mood, 0); if (query.has('wind')) { director.setWind(+query.get('wind')); wind.level = wind.target; } if (query.has('lamp')) { lamp.set(+query.get('lamp')); lamp.level = lamp.target; } wind.phase = 11.3; ui.setWind(wind.target); director.emit('zone:start', { zone }); director.emit('mood:start', { mood }); lamp.light.shadow.needsUpdate = true;
+  if (zone === 'overview' && query.get('view') === 'left') {
+    rig.off.yaw = rig.goal.yaw = rig.zone.yaw[0];
+    rig.off.pitch = rig.goal.pitch = .045;
+    rig.place(0);
+  }
   canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); renderer.setAnimationLoop(null); veil.show('Видеокарта взяла паузу. Сад откроется снова.'); }); canvas.addEventListener('webglcontextrestored', () => location.reload());
   // Холст и буферы получают размер здесь и больше нигде. Новое окно подхватывается в начале ближайшего кадра и тут же рисуется: пустого холста зритель не увидит.
   let resized = false; const fit = () => { resized = false; const [W, H] = quality.size(); if (canvas.width !== W || canvas.height !== H) renderer.setSize(W, H, false); pipeline.setSize(W, H, W, H); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); }; fit(); addEventListener('resize', () => resized = true); if (query.get('q') === 'low') grass.setDensity(.65);
