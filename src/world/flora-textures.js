@@ -221,6 +221,70 @@ export const lindenTex = () => once('li', () => {
 });
 /** Пышная луговая трава 4×1 (живые пучки злаков с метёлками и клевером). */
 export const meadowGrassTex = () => once('mg', () => ASSETS.meadowGrass ?? null);
+/** Второй тип травы 4×1: мягкие широколистные куртинки клевера, манжетки и низкого лугового разнотравья (без тонкой ряби). */
+export const cloverCushionTex = () => once('cc', () => {
+  const S = 256, [cv, c] = canvas(S * 4, S), rnd = rng(543);
+  const cloverLeaf = (x, y, rad, a, hue, sat, li) => {
+    c.save(); c.translate(x, y); c.rotate(a);
+    for (let k = 0; k < 3; k++) {
+      c.save(); c.rotate(k * TAU / 3 + rnd.range(-.15, .15));
+      const g = c.createRadialGradient(0, -rad * .55, rad * .08, 0, -rad * .55, rad * .72);
+      g.addColorStop(0, `hsl(${hue - 4},${sat + 4}%,${li + 7}%)`);
+      g.addColorStop(.65, `hsl(${hue},${sat}%,${li}%)`);
+      g.addColorStop(1, `hsl(${hue + 6},${sat - 4}%,${li - 7}%)`);
+      c.fillStyle = g;
+      c.beginPath(); c.ellipse(0, -rad * .62, rad * .48, rad * .60, 0, 0, TAU); c.fill();
+      // Бледная лунная полоска белого клевера
+      c.strokeStyle = `hsla(${hue - 10},${sat - 6}%,${li + 18}%,.32)`; c.lineWidth = Math.max(1, rad * .12);
+      c.beginPath(); c.arc(0, -rad * .48, rad * .28, Math.PI * 1.15, Math.PI * 1.85); c.stroke();
+      c.restore();
+    }
+    c.restore();
+  };
+  const softBlade = (x0, y0, len, ang, w0, hue, sat, li) => {
+    c.save(); c.translate(x0, y0); c.rotate(ang);
+    const bend = rnd.range(-.32, .32) * len;
+    const g = c.createLinearGradient(0, 0, bend, -len);
+    g.addColorStop(0, `hsl(${hue + 6},${sat - 4}%,${li - 9}%)`);
+    g.addColorStop(.65, `hsl(${hue},${sat}%,${li + 2}%)`);
+    g.addColorStop(1, `hsl(${hue - 6},${sat + 4}%,${li + 7}%)`);
+    c.fillStyle = g;
+    c.beginPath(); c.moveTo(-w0, 0);
+    c.quadraticCurveTo(bend * .45 - w0 * .75, -len * .52, bend, -len);
+    c.quadraticCurveTo(bend * .45 + w0 * .75, -len * .52, w0, 0);
+    c.closePath(); c.fill();
+    c.restore();
+  };
+  for (let i = 0; i < 4; i++) {
+    const ox = i * S; c.save(); c.beginPath(); c.rect(ox, 0, S, S); c.clip();
+    // Нижний плотный мягкий слой широких листьев и трав (заполняет проплешины у земли без резких пиков)
+    for (let k = 0; k < 28; k++) {
+      const bx = ox + S * rnd.range(.16, .84), by = S - rnd.range(0, 14);
+      const ang = (bx - (ox + S * .5)) / S * 1.25 + rnd.range(-.38, .38);
+      softBlade(bx, by, rnd.range(78, 152), ang, rnd.range(7.5, 13.5), rnd.range(86, 108), rnd.range(30, 42), rnd.range(20, 31));
+    }
+    // Пышный ярус широких трилистников клевера и манжетки
+    for (let k = 0; k < 34; k++) {
+      const t = k / 34, cx = ox + S * rnd.range(.14, .86), cy = S - rnd.range(18, 175) * (.55 + .45 * (1 - Math.abs(cx - (ox + S * .5)) / (S * .46)));
+      stem(c, ox + S * .5 + rnd.range(-38, 38), S + 4, cx, cy, 3.2, `hsl(96,28%,${rnd.range(16, 24)}%)`);
+      cloverLeaf(cx, cy, rnd.range(14, 24), rnd() * TAU, rnd.range(88, 112), rnd.range(32, 44), rnd.range(22, 34) + t * 5);
+    }
+    // Деликатные головки белого клевера на 2 из 4 плиток (живая весенняя фактура луга)
+    if (i === 1 || i === 3) {
+      for (let f = 0; f < 3; f++) {
+        const fx = ox + S * rnd.range(.24, .76), fy = S - rnd.range(115, 178);
+        stem(c, fx + rnd.range(-12, 12), S, fx, fy, 2.6, '#506430');
+        for (let p = 0; p < 14; p++) {
+          const a = rnd() * TAU, d = Math.sqrt(rnd()) * 11;
+          c.fillStyle = rnd() < .75 ? 'rgba(242,238,224,.94)' : 'rgba(220,214,196,.90)';
+          c.beginPath(); c.arc(fx + Math.cos(a) * d, fy + Math.sin(a) * d * .85, rnd.range(2.6, 4.2), 0, TAU); c.fill();
+        }
+      }
+    }
+    c.restore();
+  }
+  return foliageTex(cv, { alphaTest: .34, tiles: [4, 1] });
+});
 /** Луговой гербарий 4×1: зонтик сныти, одуванчик, ромашка-поповник, лист. */
 export const meadowTex = () => once('me', () => {
   const S = 256, [cv, c] = canvas(S * 4, S), rnd = rng(505);

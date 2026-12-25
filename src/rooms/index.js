@@ -36,9 +36,9 @@ export class Rooms {
   async build(breathe) {
     const kits = Object.fromEntries(ROOMS.map(r => [r.id, new Kit()])); buildShell(kits); await breathe(); buildDining(kits.dining); await breathe(); buildKitchen(kits.kitchen); buildSeni(kits.seni); await breathe(); buildNursery(kits.nursery); await breathe(); buildStudy(kits.study); await breathe();
     const glow = LAMPS.map(() => ({ shade: [], flame: [], pane: [] })); diningLamp(kits.dining, glow[0]); buildLantern(kits.seni, glow[1]); nightLight(glow[2]); deskLamp(glow[3]);
-    // Честное плоское отражение высокого разрешения (1024×576, 16:9) для зеркала столовой — живое, чёткое, без искажений
-    this.mirrorRT = new THREE.WebGLRenderTarget(1024, 576, { type: THREE.HalfFloatType, generateMipmaps: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
-    this.mirrorCam = new THREE.PerspectiveCamera(46, 1, .06, 800);
+    // Хрустально-чёткое плоское отражение с 4× MSAA и прицельной внеосевой проекцией ровно по 4 углам зеркала (без замыливания и ряби)
+    this.mirrorRT = new THREE.WebGLRenderTarget(1024, 1536, { type: THREE.HalfFloatType, samples: 4, generateMipmaps: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
+    this.mirrorCam = new THREE.PerspectiveCamera(46, 1024 / 1536, .06, 800);
     this.mirrorMat = new THREE.Matrix4();
     const mirror = R.mirror({ value: this.mirrorRT.texture }, { value: this.mirrorMat });
     const mats = new Proxy({ mirror }, { get: (t, k) => t[k] ?? R[k] }); let tris = 0;
@@ -56,8 +56,11 @@ export class Rooms {
     if (this.mirror) {
       this.mirror.geometry.computeBoundingBox();
       this.mirrorP = this.mirror.geometry.boundingBox.getCenter(new THREE.Vector3());
-      const na = this.mirror.geometry.attributes.normal;
+      const pa = this.mirror.geometry.attributes.position, na = this.mirror.geometry.attributes.normal;
       this.mirrorN = new THREE.Vector3(na.getX(0), na.getY(0), na.getZ(0)).normalize();
+      this.mirrorCorners = [];
+      for (let i = 0; i < pa.count; i++) this.mirrorCorners.push(new THREE.Vector3(pa.getX(i), pa.getY(i), pa.getZ(i)));
+      this.mirrorUp = new THREE.Vector3(0, 1, 0).addScaledVector(this.mirrorN, -this.mirrorN.y).normalize();
       this.mirrorFrame = 0;
     }
     // Предрасчитываем таблицы рассеянного света всех 5 настроений под завесой (~150 мс разово): смена часа в кадре проходит без единой паузы.
@@ -99,19 +102,24 @@ export class Rooms {
     const moved = camDelta > 1e-4;
     if (!moved && !this.wantMirror && (++this.mirrorFrame & 3)) return;
     _mCamLast.copy(camera.matrixWorld); this.wantMirror = false;
-    // Строим зеркальную виртуальную камеру (точное отражение положения, взгляда и вектора up)
+    // Строим зеркальную виртуальную камеру с точной внеосевой проекцией прямо на 4 угла зеркала (100% пикселей RT работают на стекло!)
     const vc = this.mirrorCam;
-    vc.fov = camera.fov; vc.aspect = camera.aspect; vc.near = camera.near; vc.far = camera.far;
     _mv.subVectors(P, camera.position).reflect(N).negate().add(P);
     vc.position.copy(_mv);
-    _mRot.extractRotation(camera.matrixWorld);
-    _mLook.set(0, 0, -1).applyMatrix4(_mRot).add(camera.position).sub(P).negate().reflect(N).negate().add(P);
-    _mUp.set(0, 1, 0).applyMatrix4(_mRot).reflect(N);
-    vc.up.copy(_mUp);
-    vc.lookAt(_mLook);
+    vc.up.copy(this.mirrorUp);
+    vc.lookAt(_mLook.copy(vc.position).add(N));
     vc.updateMatrixWorld(true);
-    vc.projectionMatrix.copy(camera.projectionMatrix);
-    // Матрица проекции для выборки зеркала в основном проходе (до oblique clip, чтобы z-проекция была стандартной)
+    const near = .06, far = 800;
+    let l = Infinity, r = -Infinity, b = Infinity, t = -Infinity;
+    for (const c of this.mirrorCorners) {
+      _mPView.copy(c).applyMatrix4(vc.matrixWorldInverse);
+      const d = Math.max(.04, -_mPView.z), k = near / d;
+      l = Math.min(l, _mPView.x * k); r = Math.max(r, _mPView.x * k);
+      b = Math.min(b, _mPView.y * k); t = Math.max(t, _mPView.y * k);
+    }
+    const padX = (r - l) * .02, padY = (t - b) * .02;
+    vc.projectionMatrix.makePerspective(l - padX, r + padX, t + padY, b - padY, near, far);
+    // Матрица проекции для выборки зеркала в основном проходе (до oblique clip, чтобы проективная выборка была идеальной)
     this.mirrorMat.multiplyMatrices(vc.projectionMatrix, vc.matrixWorldInverse);
     // Наклонная ближняя плоскость отсечения (Lengyel): отсекает стену и кухню позади зеркала
     _mNView.copy(N).transformDirection(vc.matrixWorldInverse);

@@ -23,7 +23,7 @@ export function canStand(x, z) {
   if (x > H.x0 + .32 && x < H.x1 - .32 && z > H.front + .32 && z < H.wall - .3) { if (Math.abs(x - T.x) < T.w / 2 + .3 && Math.abs(z - T.z) < T.d / 2 + .3) return false; return !CHAIRS.some(c => Math.hypot(c.x - x, c.z - z) < .36); }
   const s = H.steps; if (x > s.x0 + .2 && x < s.x1 - .2 && z <= H.front + .32 && z > -4) return true;
   if (z >= H.wall - .3) return canStandInside(x, z);
-  if (z <= -3.35 && z > -30 && Math.abs(x - pathX(z)) < pathHalf(z) + 3.2) {
+  if (z <= -3.35 && z > -36 && Math.abs(x - pathX(z)) < pathHalf(z) + 3.8) {
     if (HEROES.some(h => Math.hypot(h.x - x, h.z - z) < .55)) return false;
     return !TREE_OBS.some(o => Math.hypot(o.x - x, o.z - z) < o.r);
   }

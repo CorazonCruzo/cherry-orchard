@@ -22,8 +22,9 @@ const bend = /* glsl */`
       float treePh = dot(root.xz, vec2(1.73, 2.91));
       vec3 rel = p - root;
       float limb = cos(rel.x * .65 + rel.z * .55 + treePh);
-      float sway = .152 * s + uWind.z * (.020 * sin(uTime * 1.38 + treePh) + .016 * limb * sin(uTime * 2.05 + treePh * 1.4));
-      vec3 o = flex * vec3(uWind.x * sway, uWind.z * .022 * limb * sin(uTime * 2.25 + treePh * 1.7) - s * s * .038, uWind.y * sway);
+      float wBase = .18 + .82 * uWind.z;
+      float sway = .215 * s + wBase * (.044 * sin(uTime * 1.38 + treePh) + .030 * limb * sin(uTime * 2.05 + treePh * 1.4));
+      vec3 o = flex * vec3(uWind.x * sway, wBase * .036 * limb * sin(uTime * 2.25 + treePh * 1.7) - s * s * .048, uWind.y * sway);
       o += shakeSlot(p, root, uShake0P, uShake0V, flex) + shakeSlot(p, root, uShake1P, uShake1V, flex);
       return o;
     #endif
@@ -76,7 +77,7 @@ const vertex = /* glsl */`
       detail = uDetail.x;
       folds = uDetail.y;
       float flutter = sin(uTime*(4.1+seed*2.3) + 23.*seed + p.x);
-      axis = normalize(axis + uWind.z*flutter*.14*x);
+      axis = normalize(axis + (.04 + .20 * uWind.z)*flutter*x);
     #endif
     vec3 n = normalize(cross(x,axis));
     #ifdef LEAF

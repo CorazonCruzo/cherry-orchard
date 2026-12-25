@@ -116,5 +116,118 @@ export const weave = () => once('weave', () => {
   linen(CLOTH_AT.stitch, () => {}); return tex(cv, { wrap: false });
 });
 
-/** Пыльное старое зеркало: амальгама ушла по краям и чёрными точками. Альфа — сколько осталось отражения. */
-export const foxing = () => once('foxing', () => { const n = 256, a = tileNoise(n, n, 5, 5, 5, 701, .6), b = tileNoise(n, n, 30, 30, 2, 702), d = new Uint8Array(n * n * 4); for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const o = y * n + x, e = Math.min(x, y, n - x, n - y) / n, k = smooth(.0, .16, e + (a[o] - .5) * .26) * (1 - smooth(.70, .82, b[o]) * smooth(.45, .7, a[o])); d[o * 4] = 255 * clamp(.35 + .65 * k); d[o * 4 + 1] = 255 * a[o]; d[o * 4 + 2] = 255 * k; d[o * 4 + 3] = 255; } return dataTex(d, n, n, { wrap: false }); });
+/** Старинное зеркало с чистой амальгамой в центре и деликатной патиной только по самому краю фацета (без мутного налёта). */
+export const foxing = () => once('foxing', () => {
+  const n = 256, a = tileNoise(n, n, 5, 5, 4, 701, .55), b = tileNoise(n, n, 24, 24, 2, 702), d = new Uint8Array(n * n * 4);
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    const o = y * n + x, e = Math.min(x, y, n - 1 - x, n - 1 - y) / n;
+    // В центре зеркала — чистое хрустальное отражение (1.0), лёгкое серебристое старение лишь в 4% у рамы
+    const edgePatina = smooth(.008, .055, e + (a[o] - .5) * .028);
+    const speck = 1 - smooth(.86, .95, b[o]) * (1 - smooth(.02, .12, e)) * .35;
+    d[o * 4] = Math.round(255 * clamp(.74 + .26 * edgePatina * speck));
+    d[o * 4 + 1] = Math.round(255 * clamp((1 - edgePatina) * .45));
+    d[o * 4 + 2] = Math.round(255 * edgePatina);
+    d[o * 4 + 3] = 255;
+  }
+  return dataTex(d, n, n, { wrap: false });
+});
+
+/** Кузнецовский / гарднеровский расписной фарфор для буфета столовой: кобальтовая кайма, золотое кружево и весенний букет. */
+export const porcelainPlateTex = () => once('porcelainPlateTex', () => {
+  const n = 1024, [cv, c] = canvas(n, n), cx = n / 2, cy = n / 2, R = n * .485;
+  // Кремово-молочный костяной фарфор с мягким светотеневым углублением донца
+  const bg = c.createRadialGradient(cx - 24, cy - 28, R * .06, cx, cy, R);
+  bg.addColorStop(0, '#faf6ec');
+  bg.addColorStop(.54, '#f3ede0');
+  bg.addColorStop(.62, '#e4dccb');
+  bg.addColorStop(.70, '#f4efe3');
+  bg.addColorStop(.95, '#eee7d8');
+  bg.addColorStop(1, '#d8ceb9');
+  c.fillStyle = bg; c.fillRect(0, 0, n, n);
+
+  // Внешняя золотая отводка по фестончатому краю
+  c.strokeStyle = '#b99344'; c.lineWidth = 10;
+  c.beginPath(); c.arc(cx, cy, R * .975, 0, TAU); c.stroke();
+  c.strokeStyle = '#d6b668'; c.lineWidth = 3.5;
+  c.beginPath(); c.arc(cx, cy, R * .952, 0, TAU); c.stroke();
+
+  // Благородная кобальтово-синяя кайма с тонким гильошированным узором
+  c.strokeStyle = '#25396e'; c.lineWidth = 26;
+  c.beginPath(); c.arc(cx, cy, R * .885, 0, TAU); c.stroke();
+  c.strokeStyle = '#1b2b57'; c.lineWidth = 3;
+  c.beginPath(); c.arc(cx, cy, R * .915, 0, TAU); c.stroke();
+  c.beginPath(); c.arc(cx, cy, R * .854, 0, TAU); c.stroke();
+
+  // Золотые бусины, фестоны и цветочные картуши по кобальтовой кайме (24 мотива)
+  for (let i = 0; i < 24; i++) {
+    const a = i * TAU / 24;
+    c.save(); c.translate(cx, cy); c.rotate(a);
+    // Золотой завиток поверх кобальта
+    c.strokeStyle = 'rgba(218,186,108,.85)'; c.lineWidth = 2.6;
+    c.beginPath(); c.arc(0, -R * .885, 9, 0, TAU); c.stroke();
+    c.fillStyle = '#e2c578';
+    c.beginPath(); c.arc(0, -R * .885, 3.2, 0, TAU); c.fill();
+    // Мелкие золотые гирлянды с внутренней стороны каймы
+    c.strokeStyle = '#b48d40'; c.lineWidth = 2.2;
+    c.beginPath(); c.arc(0, -R * .825, 16, Math.PI * .15, Math.PI * .85); c.stroke();
+    c.fillStyle = '#2b437d';
+    c.beginPath(); c.arc(0, -R * .792, 3.4, 0, TAU); c.fill();
+    c.restore();
+  }
+
+  // Тонкое двойное золотое и кобальтовое кольцо зеркала тарелки
+  c.strokeStyle = '#be9848'; c.lineWidth = 4;
+  c.beginPath(); c.arc(cx, cy, R * .635, 0, TAU); c.stroke();
+  c.strokeStyle = 'rgba(37,57,110,.55)'; c.lineWidth = 2;
+  c.beginPath(); c.arc(cx, cy, R * .612, 0, TAU); c.stroke();
+
+  // Изящный венок из 6 маленьких розочек и веточек по внутреннему краю борта
+  const miniRose = (x, y, s, rot) => {
+    c.save(); c.translate(x, y); c.rotate(rot); c.scale(s, s);
+    // Нежные листья
+    c.fillStyle = '#5e7848';
+    for (const [lx, ly, la] of [[-24, 4, -.9], [24, 2, .95], [-12, 18, -2.1], [14, 16, 2.0]]) {
+      leaf(c, lx, ly, 26, 8.5, la);
+    }
+    // Роза: внешние нежно-розовые лепестки + карминная серединка
+    for (let k = 0; k < 5; k++) {
+      c.save(); c.rotate(k * TAU / 5);
+      c.fillStyle = k % 2 ? '#d68c8d' : '#c67378';
+      c.beginPath(); c.ellipse(0, -10, 9.5, 11.5, 0, 0, TAU); c.fill();
+      c.restore();
+    }
+    c.fillStyle = '#a84752'; c.beginPath(); c.arc(0, 0, 6.2, 0, TAU); c.fill();
+    c.fillStyle = '#e5be68'; c.beginPath(); c.arc(0, 0, 2.4, 0, TAU); c.fill();
+    c.restore();
+  };
+  for (let i = 0; i < 6; i++) {
+    const a = i * TAU / 6 + .25;
+    miniRose(cx + Math.cos(a) * R * .715, cy + Math.sin(a) * R * .715, .72, a + Math.PI / 2);
+  }
+
+  // Центральный букет в духе гарднеровского фарфора: три розы, незабудки и тонкие стебли
+  c.save(); c.translate(cx, cy);
+  c.strokeStyle = '#5a6e42'; c.lineWidth = 3.2;
+  for (const [x1, y1, x2, y2] of [[-62, 54, -8, -14], [58, 42, 10, -24], [8, 72, 0, -52], [-48, -18, 22, 18]]) {
+    c.beginPath(); c.moveTo(x1, y1); c.quadraticCurveTo((x1 + x2) * .4, (y1 + y2) * .4 - 16, x2, y2); c.stroke();
+  }
+  c.fillStyle = '#627c4a';
+  for (const [lx, ly, len, a] of [[-46, 36, 46, -.85], [46, 26, 44, .92], [-22, -40, 42, -.45], [32, -32, 40, .55], [4, 52, 38, 2.8], [-54, -8, 36, -1.35], [56, -12, 36, 1.4]]) {
+    leaf(c, lx, ly, len, 13, a);
+  }
+  miniRose(-8, -14, 1.55, .2);
+  miniRose(32, 14, 1.15, -.4);
+  miniRose(-32, 22, 1.05, .6);
+  // Нежные голубые незабудки вокруг букета
+  for (const [fx, fy] of [[-42, -36], [42, -42], [14, -58], [-54, 48], [52, 46], [-10, 56]]) {
+    for (let k = 0; k < 5; k++) {
+      const a = k * TAU / 5;
+      c.fillStyle = '#7395be';
+      c.beginPath(); c.arc(fx + Math.cos(a) * 6.5, fy + Math.sin(a) * 6.5, 4.4, 0, TAU); c.fill();
+    }
+    c.fillStyle = '#e6c258'; c.beginPath(); c.arc(fx, fy, 2.8, 0, TAU); c.fill();
+  }
+  c.restore();
+
+  return tex(cv, { wrap: false });
+});

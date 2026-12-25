@@ -45,7 +45,7 @@ export const M = {
   get ceiling() { return once('ceil', () => painted([.70, .70, .64], { wear: .13, rough: .7 })); },
   get floor() { return once('floor', () => painted([.30, .175, .095], { wear: .42, rough: .5, bare: [1.02, .97, .93], traffic: true })); },
   get bare() { return once('bare', () => { const w = applyRep(wood()); return std({ map: w.map, normalMap: w.normalMap, roughnessMap: w.roughnessMap, color: 0xcfc8bc }); }); },
-  get grey() { return once('grey', () => { const w = applyRep(wood()); return std({ map: w.map, normalMap: w.normalMap, roughnessMap: w.roughnessMap, color: 0xa9a49a }, { dew: '.85*smoothstep(.55, .92, wn.y)*step(vWPos.z, -2.05)' }); }); },
+  get grey() { return once('grey', () => { const w = applyRep(wood()); return std({ map: w.map, normalMap: w.normalMap, normalScale: new THREE.Vector2(.28, .28), roughness: .88, envMapIntensity: .48, color: 0xa5a096 }, { dew: '.32*smoothstep(.55, .92, wn.y)*step(vWPos.z, -2.05)*(1. - smoothstep(1.4, 4.2, length(vWPos - cameraPosition)))' }); }); },
   get dark() { return once('dark', () => { const w = applyRep(wood()); return std({ map: w.map, normalMap: w.normalMap, normalScale: new THREE.Vector2(.25, .25), roughness: .42, color: 0x4a2616 }); }); },
   get bent() { return once('bent', () => { const w = applyRep(wood()); return phys({ map: w.map, roughness: .36, color: 0x5e2f1a, clearcoat: .45, clearcoatRoughness: .28 }); }); }, // гнутый бук под политурой
   get handle() { return once('handle', () => phys({ color: 0x24110a, roughness: .38, clearcoat: .7, clearcoatRoughness: .2 }, { shade: false })); },

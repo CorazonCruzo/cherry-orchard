@@ -74,16 +74,112 @@ export function buildHouse() {
   // ── Ступени ──
   const st = H.steps, steps = [], sw = st.x1 - st.x0, sx = (st.x0 + st.x1) / 2; for (let i = 0; i < st.n; i++) { const y = -st.rise * (i + 1) + (i === st.n - 1 ? 0 : 0), z = front - .06 - st.run * (i + .5); if (i < st.n - 1 || true) for (let k = 0; k < 2; k++) steps.push(plank(sw, .04, .158, [sx, y - .02 + r.range(-.002, .001), z + .155 - .075 - k * .163], [r.range(-.008, .008), 0, r.range(-.0025, .0025)], .009)); steps.push(plank(sw - .06, st.rise - .04, .022, [sx, y - .04 - (st.rise - .04) / 2 + .0, z - .13], undefined, .003)); steps.push(plank(sw - .06, st.rise - .04, .022, [sx, y + (st.rise - .04) / 2, z + .165], undefined, .003)); }
   for (const s of [st.x0 + .03, st.x1 - .03]) steps.push(plank(.05, .22, Math.hypot(st.n * st.run, st.n * st.rise) + .1, [s, -.42, front - .06 - st.n * st.run / 2], [-Math.atan2(st.rise, st.run), 0, 0])); add(steps, M.grey, 'ступени');
-  // ── Крыша, верх дома, мезонин ──
-  const roofM = std({ color: 0x5f7065, roughness: .58, metalness: .25 }, { fPars: 'float rh(vec2 p){ return fract(sin(dot(p, vec2(41.3,289.1)))*43758.5); } float rn(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f); return mix(mix(rh(i),rh(i+vec2(1,0)),f.x),mix(rh(i+vec2(0,1)),rh(i+vec2(1,1)),f.x),f.y); }', fColor: '{ float k = rn(vWPos.xz*vec2(1.3,.6))*.6 + rn(vWPos.xz*vec2(6.,2.5))*.4; diffuseColor.rgb *= .72 + .5*k; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.20,.085,.04), smoothstep(.66,.86,k)*.75); }' });
-  const roof = []; const slope = (xa, xb, za, ya, zb, yb) => { const L = Math.hypot(zb - za, yb - ya), a = Math.atan2(yb - ya, zb - za), w = xb - xa; roof.push(put(new THREE.BoxGeometry(w, .03, L), [(xa + xb) / 2, (ya + yb) / 2, (za + zb) / 2], [-a, 0, 0])); for (let x = xa; x <= xb + .01; x += .52) roof.push(put(new THREE.BoxGeometry(.028, .05, L), [Math.min(x, xb - .01), (ya + yb) / 2 + .03, (za + zb) / 2], [-a, 0, 0])); };
-  slope(x0 - .42, x1 + .42, front - .56, 3.135, wall + .05, 3.92); slope(-8.1, -1.97, wall - .55, 4.72, wall + 4.6, 7.5); slope(1.97, 8.1, wall - .55, 4.72, wall + 4.6, 7.5); slope(-8.1, 8.1, wall + 9.7, 4.72, wall + 4.5, 7.5);
+  // ── Крыша, верх дома, мезонин (усадебная фальцевая кровля и кирпичные трубы с распушкой и дымником) ──
+  const roofM = std({ color: 0x4b5f55, roughness: .74, metalness: .14 }, {
+    fPars: 'float rh(vec2 p){ return fract(sin(dot(p, vec2(41.3,289.1)))*43758.5); } float rn(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f); return mix(mix(rh(i),rh(i+vec2(1,0)),f.x),mix(rh(i+vec2(0,1)),rh(i+vec2(1,1)),f.x),f.y); }',
+    fColor: /* glsl */`{
+      float k = rn(vWPos.xz*vec2(.9,.55))*.62 + rn(vWPos.xz*vec2(3.6,2.1))*.38;
+      // Горизонтальные лежачие фальцы листов (шаг ~1.28 м) с мягкой fwidth-фильтрацией без ряби
+      float lap = abs(fract(vWPos.z * .78 + .15) - .5);
+      float fw = max(.012, fwidth(vWPos.z * .78) * 1.8);
+      float seam = 1. - smoothstep(.0, fw, .5 - lap);
+      diffuseColor.rgb *= (.84 + .28 * k) * (1. - .16 * seam);
+      // Благородная патина и лёгкая ржавчина по швам и низу скатов
+      float rust = smoothstep(.70, .89, k + seam * .14) * .42;
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.22, .11, .06), rust);
+    }`,
+  });
+  const roof = [], ironParts = [];
+  const slope = (xa, xb, za, ya, zb, yb) => {
+    const L = Math.hypot(zb - za, yb - ya), a = Math.atan2(yb - ya, zb - za), w = xb - xa;
+    roof.push(put(new THREE.BoxGeometry(w, .032, L), [(xa + xb) / 2, (ya + yb) / 2, (za + zb) / 2], [-a, 0, 0]));
+    // Тонкие настоящие стоячие фальцы (шаг 62 см)
+    for (let x = xa + .04; x <= xb - .02; x += .62) {
+      roof.push(put(new THREE.BoxGeometry(.016, .024, L), [x, (ya + yb) / 2 + .022, (za + zb) / 2], [-a, 0, 0]));
+    }
+  };
+  slope(x0 - .42, x1 + .42, front - .56, 3.135, wall + .05, 3.92);
+  slope(-8.1, -1.97, wall - .55, 4.72, wall + 4.6, 7.5);
+  slope(1.97, 8.1, wall - .55, 4.72, wall + 4.6, 7.5);
+  slope(-8.1, 8.1, wall + 9.7, 4.72, wall + 4.5, 7.5);
+  // Конёк основной крыши и полукруглые водосточные желоба вдоль свесов
+  roof.push(
+    put(new THREE.BoxGeometry(16.26, .07, .16), [0, 7.535, wall + 4.55]),
+    put(new THREE.BoxGeometry(16.24, .05, .08), [0, 7.58, wall + 4.55]),
+    put(new THREE.CylinderGeometry(.052, .052, 6.15, 10, 1, true, 0, Math.PI), [-5.035, 4.68, wall - .58], [0, 0, Math.PI / 2]),
+    put(new THREE.CylinderGeometry(.052, .052, 6.15, 10, 1, true, 0, Math.PI), [5.035, 4.68, wall - .58], [0, 0, Math.PI / 2]),
+    put(new THREE.CylinderGeometry(.044, .044, x1 - x0 + .84, 10, 1, true, 0, Math.PI), [0, 3.10, front - .58], [0, 0, Math.PI / 2]),
+  );
   const mz = wall - .02, mw = 1.95, mBoards = [], mTrim = [], mFine = []; for (let y = 3.7; y < 7.3; y += row) { const k = y < 6.05 ? mw : mw * (1 - (y - 6.05) / 1.32); if (k < .1) break; const cut = y > 4.35 && y < 5.75; for (const [a, b] of cut ? [[-k, -1.18], [1.18, k]] : [[-k, k]]) mBoards.push(plank(b - a, row + .012, .022, [(a + b) / 2, y + row / 2, mz - .06], [.075, 0, 0], .003)); } for (const s of [-1, 1]) { for (let y = 3.7; y < 6.05; y += row) mBoards.push(plank(.022, row + .012, 4.4, [s * mw, y + row / 2, mz + 2.1], [0, 0, 0])); mTrim.push(plank(.14, 2.4, .05, [s * (mw - .03), 4.9, mz - .09])); }
   add(mBoards, M.wall, 'тёс мезонина'); const mGlass = []; { const keepT = trim.length, keepG = glassy.length; for (const x of [-.78, 0, .78]) { sash(x, .66, 4.45, 5.68, mz - .04); } mTrim.push(...trim.splice(keepT)); mGlass.push(...glassy.splice(keepG)); mTrim.push(plank(2.6, .06, .14, [0, 4.39, mz - .10]), plank(2.6, .16, .05, [0, 5.80, mz - .09]), plank(2.8, .04, .14, [0, 5.90, mz - .10])); for (const x of [-1.17, -.39, .39, 1.17]) mTrim.push(plank(.10, 1.36, .05, [x, 5.05, mz - .08])); mFine.push(...lace(2.6, .15, .16, .02, 3, 0).map(g => put(g, [0, 4.36, mz - .09]))); }
-  const gab = Math.atan2(1.42, mw + .35); for (const s of [-1, 1]) { const L = Math.hypot(1.42, mw + .35) + .1; mTrim.push(plank(L, .17, .035, [s * (mw + .35) / 2, 6.02 + .71 + .02, mz - .42], [0, 0, -s * gab])); mFine.push(...lace(L, .16, .14, .018, 3, 0).map(g => put(g, [s * (mw + .35) / 2 - s * .05, 6.69 + .0, mz - .415], [0, 0, -s * gab]))); roof.push(put(new THREE.BoxGeometry(L + .06, .03, 4.8), [s * (mw + .35) / 2, 6.86, mz + 1.9], [0, 0, -s * gab])); } { const s = new THREE.Shape(); s.absarc(0, 0, .30, 0, TAU); dot(s, 0, 0, .06); for (let i = 0; i < 8; i++) drop(s, Math.cos(i * TAU / 8) * .165, Math.sin(i * TAU / 8) * .165, .07, .15, i * TAU / 8 + Math.PI / 2); mFine.push(put(sawn(s, .03, 8), [0, 6.46, mz - .10])); mFine.push(put(lathe([[.05, 0], [.03, .08], [.055, .16], [.02, .26], [.035, .34], [.004, .56]], 10), [0, 7.42, mz - .42])); }
+  const gab = Math.atan2(1.42, mw + .35);
+  for (const s of [-1, 1]) {
+    const L = Math.hypot(1.42, mw + .35) + .1;
+    mTrim.push(plank(L, .17, .035, [s * (mw + .35) / 2, 6.02 + .71 + .02, mz - .42], [0, 0, -s * gab]));
+    mFine.push(...lace(L, .16, .14, .018, 3, 0).map(g => put(g, [s * (mw + .35) / 2 - s * .05, 6.69 + .0, mz - .415], [0, 0, -s * gab])));
+    roof.push(put(new THREE.BoxGeometry(L + .06, .032, 4.82), [s * (mw + .35) / 2, 6.86, mz + 1.9], [0, 0, -s * gab]));
+    // Стоячие фальцы и на скатах мезонина
+    for (let z = mz - .35; z <= mz + 4.18; z += .62) {
+      roof.push(put(new THREE.BoxGeometry(L + .04, .022, .016), [s * (mw + .35) / 2, 6.882, z], [0, 0, -s * gab]));
+    }
+  }
+  // Конёк крыши мезонина
+  roof.push(put(new THREE.BoxGeometry(.14, .065, 4.88), [0, 7.515, mz + 1.90]));
+  { const s = new THREE.Shape(); s.absarc(0, 0, .30, 0, TAU); dot(s, 0, 0, .06); for (let i = 0; i < 8; i++) drop(s, Math.cos(i * TAU / 8) * .165, Math.sin(i * TAU / 8) * .165, .07, .15, i * TAU / 8 + Math.PI / 2); mFine.push(put(sawn(s, .03, 8), [0, 6.46, mz - .10])); mFine.push(put(lathe([[.05, 0], [.03, .08], [.055, .16], [.02, .26], [.035, .34], [.004, .56]], 10), [0, 7.42, mz - .42])); }
   add(mTrim, M.trim, 'обвязка мезонина'); add(mFine, M.trimFine, 'резьба мезонина'); add(mGlass, M.glass({ min: .5, max: .95, pow: 1.8, shade: true, env: 1.1, side: THREE.FrontSide, depth: false }), 'стёкла мезонина', { cast: false, receive: false });
   add([put(new THREE.PlaneGeometry(2.4, 1.3), [0, 5.05, mz + .2], [0, Math.PI, 0])], M.void, 'темнота мезонина', { cast: false }); add(roof, roofM, 'кровля');
-  const ch = []; for (const x of [-4.1, 4.4]) ch.push(put(new THREE.BoxGeometry(.62, 2.1, .52), [x, 7.4, wall + 3.4]), put(new THREE.BoxGeometry(.76, .16, .66), [x, 8.4, wall + 3.4])); add(ch, std({ color: 0x8d5a45, roughness: .95 }), 'трубы');
+  // Старинные кирпичные печные трубы: известковая кладка, выдра, ступенчатая распушка и кованый дымник со шпилем
+  const brickM = std({ color: 0xffffff, roughness: .93 }, {
+    fPars: 'float bh(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7)))*43758.5453); } float bn(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f); return mix(mix(bh(i),bh(i+vec2(1,0)),f.x),mix(bh(i+vec2(0,1)),bh(i+vec2(1,1)),f.x),f.y); }',
+    fColor: /* glsl */`{
+      float rowH = .074, colW = .24;
+      float rIdx = floor(vWPos.y / rowH);
+      float uAlong = (vWPos.x + vWPos.z) / colW + mod(rIdx, 2.) * .5;
+      float cIdx = floor(uAlong);
+      float fy = fract(vWPos.y / rowH), fx = fract(uAlong);
+      float fwy = max(.045, fwidth(vWPos.y / rowH) * 1.8), fwx = max(.028, fwidth(uAlong) * 1.8);
+      float mY = 1. - smoothstep(.055, .055 + fwy, fy) * (1. - smoothstep(.945 - fwy, .945, fy));
+      float mX = 1. - smoothstep(.028, .028 + fwx, fx) * (1. - smoothstep(.972 - fwx, .972, fx));
+      float mortar = clamp(max(mY, mX), 0., 1.);
+      float tone = bh(vec2(cIdx, rIdx));
+      vec3 brick = mix(vec3(.21, .078, .048), vec3(.34, .138, .086), tone) * (.86 + .24 * bn(vWPos.xy * 7. + vWPos.z * 5.));
+      vec3 lime = vec3(.48, .44, .37) * (.90 + .16 * bn(vWPos.xz * 9.));
+      float soot = smoothstep(7.85, 8.42, vWPos.y) * .34;
+      diffuseColor.rgb = mix(brick, lime, mortar * .76) * (1. - soot);
+    }`,
+  });
+  const ch = [];
+  for (const x of [-4.1, 4.4]) {
+    const cz = wall + 3.4;
+    // Основание-выдра на кровле, тело трубы и 3-ступенчатая кирпичная распушка
+    ch.push(
+      put(new THREE.BoxGeometry(.64, .32, .56), [x, 6.72, cz]),
+      put(new THREE.BoxGeometry(.54, 1.38, .46), [x, 7.50, cz]),
+      put(new THREE.BoxGeometry(.62, .08, .54), [x, 8.21, cz]),
+      put(new THREE.BoxGeometry(.70, .09, .62), [x, 8.29, cz]),
+      put(new THREE.BoxGeometry(.64, .06, .56), [x, 8.36, cz]),
+    );
+    // Тёмный воротник примыкания у кровли, обвод оголовка и кованый двускатный дымник
+    ironParts.push(
+      put(new THREE.BoxGeometry(.68, .06, .60), [x, 6.84, cz]),
+      put(new THREE.BoxGeometry(.66, .03, .58), [x, 8.395, cz]),
+      put(new THREE.BoxGeometry(.36, .05, .28), [x, 8.405, cz]),
+    );
+    for (const sx of [-.24, .24]) for (const sz of [-.20, .20]) {
+      ironParts.push(put(new THREE.BoxGeometry(.022, .25, .022), [x + sx, 8.52, cz + sz]));
+    }
+    const hoodW = .76, hoodD = .68, pitch = .46, sl = Math.hypot(hoodD * .5, .17);
+    for (const sz of [-1, 1]) {
+      ironParts.push(put(new THREE.BoxGeometry(hoodW, .020, sl), [x, 8.71, cz + sz * hoodD * .24], [sz * pitch, 0, 0]));
+    }
+    // Конёк дымника и маленький кованый шпиль
+    ironParts.push(
+      put(new THREE.BoxGeometry(hoodW + .04, .032, .045), [x, 8.80, cz]),
+      put(lathe([[.026, 0], [.016, .05], [.024, .10], [.005, .24]], 8), [x, 8.81, cz]),
+    );
+  }
+  add(ch, brickM, 'трубы');
+  add(ironParts, M.iron, 'дымники труб');
   root.userData = { left, right }; return root;
 }
 

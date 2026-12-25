@@ -104,8 +104,8 @@ export class Pipeline {
               lit = max(le.x, le.y) < .49 ? smoothstep(-.0025, .0008, texture2D(tLow, l.xy).r - l.z) : 0.;
             }
             else { vec4 s = uShadowM * vec4(q, 1.); vec2 e = abs(s.xy - .5); lit = max(e.x, e.y) < .499 ? smoothstep(-.0035, .0010, texture2D(tShadow, s.xy).r - s.z) : home ? 0. : 1.; }
-            // Во всех комнатах мягко приглушаем грубый 8-шаговый дым у камеры — без застывших вертикальных столбов при повороте (аналитический луч кабинета выше работает отдельно)
-            if (home) dusty += lit * seg * .20 * smoothstep(1.0, 3.0, t); else acc += lit * seg;
+            // Внутри комнат (столовая, сени, детская) отключаем грубый 8-шаговый дым — он давал застывшие светлые полосы при повороте; аналитический луч кабинета выше работает отдельно
+            if (!home) acc += lit * seg;
           }
           if (uBeam > .01) { vec2 b = beamSpan(eye, dir, len, uAltDir); if (b.y > b.x) { float st = (b.y - b.x)/6.; for (int i = 0; i < 6; i++) { vec3 q = eye + dir*(b.x + (float(i) + n)*st); float mote = mn(q*vec3(2.3, 2.8, 2.3) + vec3(uTime*.03, -uTime*.02, uTime*.017)) * .7 + mn(q*vec3(5.1, 4.4, 5.1) - vec3(uTime*.02, uTime*.015, 0.)) * .3; room += st*studyBeam(q, uAltDir)*(.38 + 1.15*mote); } } }
           float k = hg(dot(dir, uSunDir))*.08 + .018; ray = (acc + dusty*uDust)*k + room*uDust*uBeam*(hg(dot(dir, uAltDir))*.05 + .035);

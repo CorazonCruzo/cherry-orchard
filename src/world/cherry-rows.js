@@ -29,18 +29,26 @@ const vertex = /* glsl */`
     vNormalW = normalize(vec3(side.x*x*invR*1.12, (h - cY)*invR*1.22, side.y*x*invR*1.12) + vec3(front.x, .26, front.y)*.95);
     vCrownH = clamp((h - H*.14) / max(H*.78, .5), 0., 1.);
     #ifndef SHADOW
-      // Согласованный наклон целого дерева от корня (без бегущей волны по текстуре кроны).
-      float hNorm = clamp((h - H*.05) / max(H*.90, .5), 0., 1.);
+      // Согласованный живой наклон целого дерева от корня по ветру + мягкое маятниковое качание внешних плакучих ветвей (без искусственной «волны» по текстуре).
+      float hNorm = clamp((h - H*.04) / max(H*.92, .5), 0., 1.);
       float lean = hNorm * hNorm;
       float s = swayAt(root.xz);
       float tPh = dot(root.xz, vec2(1.73, 2.91));
       float fr = uTreeDim.w, amp = uTreeDim.z;
-      float rock = uWind.z * (.022 * sin(uTime * fr + tPh) + .013 * sin(uTime * fr * 1.64 + tPh * 1.67));
-      // Деликатное стоячее дыхание только самых крайних ветвей кроны.
-      float rim = smoothstep(.35, .85, length(vec2(x, h - cY)) / max(H*.5, 1.)) * smoothstep(.18, .44, hNorm);
-      float rimSway = uWind.z * rim * (.014 * (H / 4.2)) * cos(x * .62 + tPh) * sin(uTime * fr * 1.85 + tPh * 1.3);
+      float wBase = .16 + .84 * uWind.z;
+      float rock = wBase * (.062 * sin(uTime * fr + tPh) + .038 * sin(uTime * fr * 1.618 + tPh * 1.67));
+      #ifdef IS_CHERRY
+        float rim = smoothstep(.30, .82, length(vec2(x, h - cY)) / max(H*.48, 1.)) * smoothstep(.16, .42, hNorm);
+        float rimSway = wBase * rim * (.048 * (H / 4.2)) * sin(uTime * fr * 1.75 + tPh * 1.3 + sign(x) * .7);
+      #else
+        // У плакучих берёз и ив боковые свисающие плети раскачиваются цельным маятником, пока ствол у центра держит опору
+        float skirt = smoothstep(.16, .68, abs(x) / max(H*.36, 1.)) * smoothstep(.08, .28, hNorm);
+        float pend = sin(uTime * fr * 1.38 + tPh + sign(x) * .85) + .45 * sin(uTime * fr * 2.15 + tPh * 1.9);
+        float rimSway = wBase * skirt * (.115 * (H / 10.5)) * pend;
+      #endif
       wp.xz += uWind.xy * ((amp * s + rock * (H / 4.2)) * lean + rimSway);
-      wp.y -= .024 * (H / 4.2) * lean * s * s;
+      wp.xz += side * (rimSway * .55);
+      wp.y -= .032 * (H / 4.2) * lean * s * s;
     #endif
     vWPos = wp; vUv = uv;
     gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.);
@@ -95,16 +103,27 @@ function relief(map, width, height, rootU, rootV, { isCherry = true, swayAmp = .
           float through = max(0., dot(normalize(vWPos - cameraPosition), uSunDir));
           float light = .035 + .62*wrap + .18*through*through*through;
           vec3 shadowCool = mix(vec3(.86, .91, 1.06), vec3(1.04, 1.01, .95), smoothstep(.15, .8, wrap));
-          vec3 lit = c * (sky * shadowCool + uSunCol * (.3183 * light));
+          float rootAO = mix(.54, 1., smoothstep(.01, .11, vUv.y));
+          vec3 lit = c * rootAO * (sky * shadowCool + uSunCol * (.3183 * light));
         #else
-          // Плакучие берёзы и ивы: живая майская зелень, мягкое просвечивание плакучих прядей, светлые берёзовые стволы
-          vec3 c = a.rgb * uTreeTint * (.88 + vTone*.10);
-          float domeAO = mix(.62, 1.04, smoothstep(.05, .88, vCrownH));
-          vec3 sky = mix(uAmbGnd, uAmbSky, .54 + .36*n.y) * domeAO;
-          float wrap = smoothstep(-.38, 1., dot(n, uSunDir));
+          // Берёзы и ивы: естественная среднерусская майская зелень с защитой белой коры и глубоким объёмом кроны
+          vec3 raw = a.rgb;
+          float lum = dot(raw, vec3(.2126, .7152, .0722));
+          // Точное отделение листвы от белой/тёмной коры по поглощению синего канала (кора нейтральна, лист поглощает B)
+          float foliage = smoothstep(.14, .34, (raw.g - raw.b) / max(raw.g, .05)) * smoothstep(-.018, .048, raw.g - raw.r * .86);
+          float rawMax = max(raw.r, max(raw.g, raw.b)), rawMin = min(raw.r, min(raw.g, raw.b));
+          float sat = (rawMax - rawMin) / max(rawMax, .001);
+          float excessLime = smoothstep(.46, .82, sat) * foliage;
+          vec3 leaf = mix(raw, mix(vec3(lum), raw, .68) * vec3(.86, .88, .80), excessLime) * uTreeTint;
+          vec3 c = mix(raw * .98, leaf, foliage) * (.88 + vTone * .12);
+          float crevice = smoothstep(.03, .30, lum);
+          float rootAO = mix(.50, 1., smoothstep(.01, .11, vUv.y));
+          float domeAO = mix(.58, 1.05, smoothstep(.04, .88, vCrownH)) * mix(.80, 1.04, crevice) * rootAO;
+          vec3 sky = mix(uAmbGnd * .92, uAmbSky, .48 + .38 * n.y) * domeAO;
+          float wrap = smoothstep(-.24, 1., dot(n, uSunDir));
           float through = max(0., dot(normalize(vWPos - cameraPosition), uSunDir));
-          float light = .03 + .58*wrap + .24*pow(through, 3.2);
-          vec3 shadowCool = mix(vec3(.88, .94, 1.04), vec3(1.03, 1.01, .94), smoothstep(.15, .8, wrap));
+          float light = .025 + .64 * wrap + .24 * pow(through, 3.2) * foliage;
+          vec3 shadowCool = mix(vec3(.84, .90, 1.04), vec3(1.04, 1.00, .92), smoothstep(.12, .78, wrap));
           vec3 lit = c * (sky * shadowCool + uSunCol * (.3183 * light));
         #endif
         gl_FragColor = vec4(squeeze(estateFog(lit, vWPos)), coverage);
@@ -120,16 +139,16 @@ function relief(map, width, height, rootU, rootV, { isCherry = true, swayAmp = .
 export function plantRows(stand, spots) {
   // Координаты пятки ствола в исходных снимках, UV от левого нижнего угла.
   const forms = [
-    relief(ASSETS.vladimirskaya, 4.58, 4.13, .505, .011),
-    relief(ASSETS.shubinka, 4.24, 4.14, .502, .014),
-    relief(ASSETS.lyubskaya, 4.15, 4.56, .462, .003),
+    relief(ASSETS.vladimirskaya, 4.58, 4.13, .505, .011, { swayAmp: .24, swayFreq: 1.18 }),
+    relief(ASSETS.shubinka, 4.24, 4.14, .502, .014, { swayAmp: .24, swayFreq: 1.14 }),
+    relief(ASSETS.lyubskaya, 4.15, 4.56, .462, .003, { swayAmp: .25, swayFreq: 1.16 }),
   ];
   const rows = forms.map(() => []);
   for (const t of spots) {
     const i = Math.floor(t.ry * 15 / (2*Math.PI)) % forms.length;
     // Ограничиваем общий рост с учётом масштаба и вытянутости силуэта.
     const sy = THREE.MathUtils.clamp(t.s*t.sy, .89, i === 2 ? 1.06 : 1.15) / t.s;
-    rows[i].push({...t, sy});
+    rows[i].push({...t, p: t.p.clone().setY(t.p.y - .05), sy});
   }
   forms.forEach((form, i) => stand.plant(rows[i], form));
 }
@@ -138,8 +157,8 @@ export function plantRows(stand, spots) {
 export function plantGrove(stand, birches, willows) {
   if (birches.length && ASSETS.weepingBirch1 && ASSETS.weepingBirch2) {
     const bForms = [
-      relief(ASSETS.weepingBirch1, 11.2, 11.2, .4848, .0144, { isCherry: false, swayAmp: .20, swayFreq: .92, tint: [.93, .98, .92], alphaCut: [.16, .74] }),
-      relief(ASSETS.weepingBirch2, 10.8, 10.8, .4455, .0144, { isCherry: false, swayAmp: .19, swayFreq: .96, tint: [.93, .98, .92], alphaCut: [.16, .74] }),
+      relief(ASSETS.weepingBirch1, 11.8, 11.8, .4747, .0144, { isCherry: false, swayAmp: .52, swayFreq: .92, tint: [.77, 1.09, .80], alphaCut: [.10, .66] }),
+      relief(ASSETS.weepingBirch2, 11.6, 11.6, .5049, .0144, { isCherry: false, swayAmp: .50, swayFreq: .96, tint: [.88, 1.05, .88], alphaCut: [.10, .66] }),
     ];
     const groups = [[], []];
     birches.forEach((t, idx) => groups[idx % 2].push(t));
@@ -147,8 +166,8 @@ export function plantGrove(stand, birches, willows) {
   }
   if (willows.length && ASSETS.weepingWillow) {
     const wForms = [
-      relief(ASSETS.weepingWillow, 9.8, 9.8, .3670, .0136, { isCherry: false, swayAmp: .18, swayFreq: .86, tint: [.94, .98, .93], alphaCut: [.14, .72] }),
-      ...(ASSETS.weepingWillow2 ? [relief(ASSETS.weepingWillow2, 10.0, 10.0, .6522, .0144, { isCherry: false, swayAmp: .18, swayFreq: .84, tint: [.94, .98, .93], alphaCut: [.14, .72] })] : []),
+      relief(ASSETS.weepingWillow, 10.6, 10.6, .4216, .0144, { isCherry: false, swayAmp: .46, swayFreq: .86, tint: [.82, 1.07, .84], alphaCut: [.10, .66] }),
+      ...(ASSETS.weepingWillow2 ? [relief(ASSETS.weepingWillow2, 10.8, 10.8, .5044, .0144, { isCherry: false, swayAmp: .48, swayFreq: .84, tint: [.76, 1.10, .80], alphaCut: [.10, .66] })] : []),
     ];
     const wGroups = wForms.map(() => []);
     willows.forEach((t, idx) => wGroups[idx % wForms.length].push(t));
