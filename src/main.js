@@ -277,7 +277,7 @@ async function open() {
   atmosphere.adaptTo(camera, rooms.inside, 0);
   await atmosphere.warmShadowsAsync(scene, paintFrame); await step(.94, 'ждём ветра');
   await atmosphere.bakeProbeAsync(paintFrame); await step(.96, 'ждём ветра');
-  tick(performance.now(), .016); await paintFrame(); await step(.98, 'ждём ветра');
+  tick(performance.now(), .016); await paintFrame(); tick(performance.now(), .016); await paintFrame(); await step(.98, 'ждём ветра');
   await pipeline.warmAsync(paintFrame); await step(1);
   const loop = t => { if (resized) { fit(); quality.at = -1e9; } if (quality.due(t)) tick(t); }; window.estateDirector = director; director.debug = { stage, tick, loop, G }; await quality.learn(); last = performance.now(); renderer.setAnimationLoop(loop); veil.hide(query.get('ui') === '0'); window.__ready = true; dispatchEvent(new CustomEvent('estate:ready', { detail: director }));
   // Тихий фоновый прогрев скрытых комнат: запускается только при переходе в дом, не мешая прогулке по веранде и саду

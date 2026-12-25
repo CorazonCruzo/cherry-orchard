@@ -329,8 +329,9 @@ export async function buildTable(breathe) {
   });
   const teaGlass = (x, z, ry, fill) => {
     const g = new THREE.Group(); g.position.set(x, Y, z); g.rotation.y = ry;
-    const amber = phys({ color: new THREE.Color(.20, .042, .003), roughness: .06, clearcoat: .35 }, { shade: false, glow: { back: .42, fwd: .7, pow: 2.6 }, glowTint: [.52, .105, .004] });
-    g.add(mesh(lathe([[0, .008], [.0245, .008], [.0255, .012], [.0278, .008 + .088 * fill], [0, .0084 + .088 * fill]], 26), amber, { cast: false }));
+    // Чистый 1.9 мм зазор между поверхностью чая (r=26 мм) и внутренней стенкой стакана (r=27.9 мм) + depthWrite:false на стекле — ноль ряби и z-fighting в чае!
+    const amber = phys({ color: new THREE.Color(.22, .048, .004), roughness: .16, clearcoat: .24, clearcoatRoughness: .20, side: THREE.FrontSide }, { shade: false, glow: { back: .36, fwd: .55, pow: 2.8 }, glowTint: [.50, .105, .005] });
+    g.add(mesh(lathe([[0, .0085], [.0235, .0085], [.0242, .012], [.0260, .008 + .086 * fill], [0, .0083 + .086 * fill]], 28), amber, { cast: false }));
     const body = lathe([[0, .001], [.0352, .001], [.0370, .0035], [.0356, .0075], [.0324, .0115], [.0338, .0155], [.0334, .018], [.0342, .036], [.0348, .054], [.0368, .0575], [.0358, .0612], [.0330, .0592], [.0326, .014], [0, .006]], 48, { shape: (a, t, p) => 1 + .022 * Math.cos(a * 12) * smooth(.016, .022, p.y) * smooth(.055, .048, p.y) });
     g.add(mesh(body, holderBandM));
     const trim = [
@@ -340,7 +341,8 @@ export async function buildTable(breathe) {
       put(new THREE.SphereGeometry(.0042, 8, 6), [0, .066, .048], [0, 0, 0], [1.2, .75, 1.1]),
     ];
     g.add(mesh(merge(trim), M.silver));
-    g.add(mesh(lathe([[0, .0052], [.0262, .0052], [.0272, .008], [.0302, .108], [.0290, .1082], [.0260, .010], [0, .0075]], 30), M.glass({ min: .035, max: .50, pow: 2.7, env: 1.0 }), { cast: false }));
+    const gl = mesh(lathe([[0, .0052], [.0262, .0052], [.0272, .008], [.0302, .108], [.0290, .1082], [.0260, .010], [0, .0075]], 30), M.glass({ min: .035, max: .48, pow: 2.7, env: .95, depth: false, side: THREE.FrontSide }), { cast: false });
+    gl.renderOrder = 4; g.add(gl);
     const sp = mesh(spoonG, M.silver, { cast: false }); sp.position.set(.010, .078, -.004); sp.rotation.set(-1.30, .8, 0, 'YXZ'); g.add(sp); root.add(g); return g;
   };
   teaGlass(-.13, -.345, .9, .74); teaGlass(-1.08, .06, 2.2, .52);

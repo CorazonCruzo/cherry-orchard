@@ -24,31 +24,35 @@ const vertex = /* glsl */`
     float h = position.y, x = position.x, H = uTreeDim.x, cY = uTreeDim.y;
     vec2 xz = root.xz + (side*x + front*position.z)*scale.x;
     vec3 wp = vec3(xz.x, root.y + h*scale.y, xz.y);
-    // Сферическая нормаль купола без избыточного выплощения в камеру: солнце и тень лепят объём кроны.
+    // Сферическая нормаль купола: у берёз и ив честный 3D-разворот к солнцу (без выплощения в камеру), чтобы свет и тень совпадали с вишнями!
     float invR = 2.2 / max(H, 1.);
-    vNormalW = normalize(vec3(side.x*x*invR*1.12, (h - cY)*invR*1.22, side.y*x*invR*1.12) + vec3(front.x, .26, front.y)*.95);
+    #ifdef IS_CHERRY
+      vNormalW = normalize(vec3(side.x*x*invR*1.12, (h - cY)*invR*1.22, side.y*x*invR*1.12) + vec3(front.x, .26, front.y)*.95);
+    #else
+      vNormalW = normalize(vec3(side.x*x*invR*1.28, (h - cY)*invR*1.24, side.y*x*invR*1.28) + vec3(front.x, .22, front.y)*.36);
+    #endif
     vCrownH = clamp((h - H*.14) / max(H*.78, .5), 0., 1.);
     #ifndef SHADOW
-      // Согласованный живой наклон целого дерева от корня по ветру + мягкое маятниковое качание внешних плакучих ветвей (без искусственной «волны» по текстуре).
+      // Согласованный живой наклон целого дерева от корня по ветру (без резинового растяжения sign(x) по ширине кроны!).
       float hNorm = clamp((h - H*.04) / max(H*.92, .5), 0., 1.);
       float lean = hNorm * hNorm;
       float s = swayAt(root.xz);
       float tPh = dot(root.xz, vec2(1.73, 2.91));
       float fr = uTreeDim.w, amp = uTreeDim.z;
-      float wBase = .16 + .84 * uWind.z;
-      float rock = wBase * (.062 * sin(uTime * fr + tPh) + .038 * sin(uTime * fr * 1.618 + tPh * 1.67));
+      float wBase = .14 + .86 * uWind.z;
+      float rock = wBase * (.048 * sin(uTime * fr + tPh) + .028 * sin(uTime * fr * 1.618 + tPh * 1.67));
       #ifdef IS_CHERRY
         float rim = smoothstep(.30, .82, length(vec2(x, h - cY)) / max(H*.48, 1.)) * smoothstep(.16, .42, hNorm);
-        float rimSway = wBase * rim * (.048 * (H / 4.2)) * sin(uTime * fr * 1.75 + tPh * 1.3 + sign(x) * .7);
+        float rimSway = wBase * rim * (.048 * (H / 4.2)) * sin(uTime * fr * 1.75 + tPh * 1.3 + x * .45);
+        wp.xz += uWind.xy * ((amp * s + rock * (H / 4.2)) * lean + rimSway);
+        wp.xz += side * (rimSway * .35);
       #else
-        // У плакучих берёз и ив боковые свисающие плети раскачиваются цельным маятником, пока ствол у центра держит опору
-        float skirt = smoothstep(.16, .68, abs(x) / max(H*.36, 1.)) * smoothstep(.08, .28, hNorm);
-        float pend = sin(uTime * fr * 1.38 + tPh + sign(x) * .85) + .45 * sin(uTime * fr * 2.15 + tPh * 1.9);
-        float rimSway = wBase * skirt * (.115 * (H / 10.5)) * pend;
+        // Жёсткий ствол и ветви не растягиваются резинкой: цельный плавный наклон по ветру + едва заметное непрерывное дыхание кончиков ветвей
+        float outerTips = smoothstep(.42, .92, abs(x) / max(H*.44, 1.)) * smoothstep(.22, .55, hNorm);
+        float tipBreeze = wBase * outerTips * (.032 * (H / 10.5)) * sin(uTime * fr * 1.25 + tPh + x * .18);
+        wp.xz += uWind.xy * ((amp * .68 * s + rock * (H / 5.2)) * lean + tipBreeze);
       #endif
-      wp.xz += uWind.xy * ((amp * s + rock * (H / 4.2)) * lean + rimSway);
-      wp.xz += side * (rimSway * .55);
-      wp.y -= .032 * (H / 4.2) * lean * s * s;
+      wp.y -= .024 * (H / 4.2) * lean * s * s;
     #endif
     vWPos = wp; vUv = uv;
     gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.);
@@ -61,7 +65,7 @@ function relief(map, width, height, rootU, rootV, { isCherry = true, swayAmp = .
   const { uv, position } = g.attributes;
   const cY = height * (isCherry ? .60 : .58);
   const r2 = Math.pow(Math.max(width, height) * .50, 2);
-  const depthScale = Math.min(1.15, width * .165);
+  const depthScale = isCherry ? Math.min(1.15, width * .165) : Math.min(.48, width * .048);
   for (let i = 0; i < uv.count; i++) {
     const x = (uv.getX(i) - rootU) * width, y = (uv.getY(i) - rootV) * height;
     const z = Math.max(0, 1 - (x*x + (y - cY)**2) / r2);
@@ -106,24 +110,28 @@ function relief(map, width, height, rootU, rootV, { isCherry = true, swayAmp = .
           float rootAO = mix(.54, 1., smoothstep(.01, .11, vUv.y));
           vec3 lit = c * rootAO * (sky * shadowCool + uSunCol * (.3183 * light));
         #else
-          // Берёзы и ивы: естественная среднерусская майская зелень с защитой белой коры и глубоким объёмом кроны
-          vec3 raw = a.rgb;
+          // Берёзы и ивы: живой направленный свет сцены (тёплое золото на солнце, прохладная тень с обратной стороны, 0 «аппликационной» белой обводки)
+          vec3 raw = pow(max(a.rgb, vec3(0.)), vec3(1.14));
           float lum = dot(raw, vec3(.2126, .7152, .0722));
-          // Точное отделение листвы от белой/тёмной коры по поглощению синего канала (кора нейтральна, лист поглощает B)
-          float foliage = smoothstep(.14, .34, (raw.g - raw.b) / max(raw.g, .05)) * smoothstep(-.018, .048, raw.g - raw.r * .86);
+          // Точное отделение листвы от белой/тёмной коры по поглощению синего канала
+          float foliage = smoothstep(.13, .32, (raw.g - raw.b) / max(raw.g, .05)) * smoothstep(-.018, .048, raw.g - raw.r * .86);
           float rawMax = max(raw.r, max(raw.g, raw.b)), rawMin = min(raw.r, min(raw.g, raw.b));
           float sat = (rawMax - rawMin) / max(rawMax, .001);
-          float excessLime = smoothstep(.46, .82, sat) * foliage;
-          vec3 leaf = mix(raw, mix(vec3(lum), raw, .68) * vec3(.86, .88, .80), excessLime) * uTreeTint;
-          vec3 c = mix(raw * .98, leaf, foliage) * (.88 + vTone * .12);
+          float excessLime = smoothstep(.42, .78, sat) * foliage;
+          vec3 leaf = mix(raw, mix(vec3(lum), raw, .64) * vec3(.84, .87, .78), excessLime) * uTreeTint;
+          // Мягкое приглушение самых крайних полупрозрачных пикселей листвы — полностью убирает светлую «бумажную» обводку силуэта
+          float edgeTrim = mix(.74, 1., smoothstep(.34, .88, a.a));
+          vec3 bark = raw * vec3(.86, .85, .83);
+          vec3 c = mix(bark, leaf * edgeTrim, foliage) * (.86 + vTone * .12);
           float crevice = smoothstep(.03, .30, lum);
-          float rootAO = mix(.50, 1., smoothstep(.01, .11, vUv.y));
-          float domeAO = mix(.58, 1.05, smoothstep(.04, .88, vCrownH)) * mix(.80, 1.04, crevice) * rootAO;
-          vec3 sky = mix(uAmbGnd * .92, uAmbSky, .48 + .38 * n.y) * domeAO;
-          float wrap = smoothstep(-.24, 1., dot(n, uSunDir));
+          float rootAO = mix(.48, 1., smoothstep(.01, .12, vUv.y));
+          float domeAO = mix(.48, 1.04, smoothstep(.04, .88, vCrownH)) * mix(.76, 1.04, crevice) * rootAO;
+          vec3 sky = mix(uAmbGnd * .88, uAmbSky, .46 + .40 * n.y) * domeAO;
+          float sunDot = dot(n, uSunDir);
+          float wrap = smoothstep(-.16, 1., sunDot);
           float through = max(0., dot(normalize(vWPos - cameraPosition), uSunDir));
-          float light = .025 + .64 * wrap + .24 * pow(through, 3.2) * foliage;
-          vec3 shadowCool = mix(vec3(.84, .90, 1.04), vec3(1.04, 1.00, .92), smoothstep(.12, .78, wrap));
+          float light = .015 + .72 * wrap + .22 * pow(through, 3.2) * foliage;
+          vec3 shadowCool = mix(vec3(.74, .82, 1.05), vec3(1.06, 1.00, .90), smoothstep(.08, .76, wrap));
           vec3 lit = c * (sky * shadowCool + uSunCol * (.3183 * light));
         #endif
         gl_FragColor = vec4(squeeze(estateFog(lit, vWPos)), coverage);
@@ -157,8 +165,8 @@ export function plantRows(stand, spots) {
 export function plantGrove(stand, birches, willows) {
   if (birches.length && ASSETS.weepingBirch1 && ASSETS.weepingBirch2) {
     const bForms = [
-      relief(ASSETS.weepingBirch1, 11.4, 11.4, .4910, .0280, { isCherry: false, swayAmp: .48, swayFreq: .92, tint: [.90, .96, .88], alphaCut: [.18, .68] }),
-      relief(ASSETS.weepingBirch2, 11.2, 11.2, .4999, .0288, { isCherry: false, swayAmp: .46, swayFreq: .96, tint: [.86, .95, .86], alphaCut: [.18, .68] }),
+      relief(ASSETS.weepingBirch1, 11.4, 11.4, .4912, .0312, { isCherry: false, swayAmp: .42, swayFreq: .86, tint: [.88, .94, .86], alphaCut: [.34, .74] }),
+      relief(ASSETS.weepingBirch2, 11.2, 11.2, .5000, .0288, { isCherry: false, swayAmp: .40, swayFreq: .90, tint: [.84, .93, .84], alphaCut: [.34, .74] }),
     ];
     const groups = [[], []];
     birches.forEach((t, idx) => groups[idx % 2].push(t));

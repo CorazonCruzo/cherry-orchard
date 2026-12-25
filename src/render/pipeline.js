@@ -93,9 +93,12 @@ export class Pipeline {
         float ray = 0.;
         if (uRays > 0.) {
           float len = min(far, uFar), acc = 0., dusty = 0., room = 0.;
-          // 9 сглаженных шагов по глубине + мягкий край карты теней: солнечный воздух на веранде плавный и лёгкий для GPU
-          for (int i = 0; i < 9; i++) {
-            float k = (float(i) + n) / 9., t = k*k*len, seg = k * len * (2./9.) * exp(-t*.045);
+          // 12 сглаженных шагов по глубине; лучи мягко начинаются в садовом воздухе (t > 1.6 м), не шумя и не давая прямоугольников на деревянном потолке и резьбе веранды!
+          for (int i = 0; i < 12; i++) {
+            float k = (float(i) + n) / 12., t = k*k*len;
+            float nearFade = smoothstep(1.6, 4.4, t);
+            float seg = k * len * (2./12.) * exp(-t*.045) * nearFade;
+            if (seg < 1e-4) continue;
             vec3 q = eye + dir*t;
             bool home = uHouse > .5 && q.z > 2.62 && q.z < 11.06 && abs(q.x) < 7.36 && q.y < 3.3;
             if (home && q.x < -1.5 && q.z > 6.68) continue;
@@ -135,14 +138,16 @@ export class Pipeline {
       varying vec2 vUv; uniform sampler2D tA; uniform vec2 uStep; uniform float uRayOnly;
       void main(){
         vec4 c = T(tA, vUv);
-        // Первый проход сглаживает AO (x) по краям глубины и воздух (y, w); второй широкий проход размывает только воздух (y, w), полностью убирая мерцание лучей
+        // Сплошной шаг без перескоков по NearestFilter (7 соседних точек в проходе 1, затем плавный шаг 2px в проходе 2):
+        // ни одного прямоугольного блока света на резной деревянной резьбе и потолке веранды!
         float sa = c.x, wa = 1., kAo = 1./(c.z*.03 + .01);
-        vec2 sr = c.yw; float wr = 1., kRay = 1./(c.z*.85 + 4.5);
-        for (int i = -2; i <= 2; i++) { if (i == 0) continue;
+        vec2 sr = c.yw; float wr = 1., kRay = 1./(c.z*.35 + 1.2);
+        for (int i = -3; i <= 3; i++) { if (i == 0) continue;
+          if (uRayOnly > .5 && abs(i) > 2) continue;
           vec4 q = T(tA, vUv + uStep*float(i));
           float dz = abs(q.z - c.z);
-          if (uRayOnly < .5) { float ga = exp(-float(i*i)*.24), ka = ga * exp(-dz*kAo); sa += q.x*ka; wa += ka; }
-          float gr = exp(-float(i*i)*.14), kr = gr * exp(-dz*kRay);
+          if (uRayOnly < .5) { float ga = exp(-float(i*i)*.22), ka = ga * exp(-dz*kAo); sa += q.x*ka; wa += ka; }
+          float gr = exp(-float(i*i)*.18), kr = gr * exp(-dz*kRay);
           sr += q.yw*kr; wr += kr; }
         gl_FragColor = vec4(uRayOnly < .5 ? sa/wa : c.x, sr.x/wr, c.z, sr.y/wr);
       }`, { tA: { value: null }, uStep: { value: new THREE.Vector2() }, uRayOnly: { value: 0 } });
@@ -172,19 +177,24 @@ export class Pipeline {
         }
         gl_FragColor = vec4(c, 1.);
       }`, { tA: { value: null }, uPx: { value: new THREE.Vector2() }, uKnee: { value: 0 } });
-    // Объединённый проход 1/4 разрешения для bloom без DOF: 9-точечное ядро с усреднением Кариса гасит пульсацию ореола на колышущихся на ветру белых кронах
+    // Объединённый проход 1/4 разрешения для bloom без DOF: 13-точечное перекрывающееся ядро Кариса (убирает пульсацию просветов сквозь резной подзор веранды!)
     this.mDownAir = pass(/* glsl */`
       varying vec2 vUv; uniform sampler2D tCol, tAir; uniform float uHasAir, uKnee; uniform vec2 uPx;
       ${DEPTH} ${AIR}
       vec3 S(vec2 o){ vec2 uv = vUv + o*uPx; vec3 c = wide(F(tCol, uv).rgb); if (uHasAir > .5) c = withAir(c, T(tAir, uv).xyw, uv); return c; }
       float kw(vec3 c){ return 1. / (1. + max(c.r, max(c.g, c.b))); }
       void main(){
-        vec3 s0 = S(vec2(0.)), s1 = S(vec2(-.8,-.8)), s2 = S(vec2(.8,-.8)), s3 = S(vec2(-.8,.8)), s4 = S(vec2(.8,.8)), s5 = S(vec2(-1.5,0.)), s6 = S(vec2(1.5,0.)), s7 = S(vec2(0.,-1.5)), s8 = S(vec2(0.,1.5));
-        float w0 = .22*kw(s0), w1 = .12*kw(s1), w2 = .12*kw(s2), w3 = .12*kw(s3), w4 = .12*kw(s4), w5 = .075*kw(s5), w6 = .075*kw(s6), w7 = .075*kw(s7), w8 = .075*kw(s8);
-        vec3 c = (s0*w0 + s1*w1 + s2*w2 + s3*w3 + s4*w4 + s5*w5 + s6*w6 + s7*w7 + s8*w8) / max(w0 + w1 + w2 + w3 + w4 + w5 + w6 + w7 + w8, 1e-4);
+        vec3 s0 = S(vec2(0.)), s1 = S(vec2(-.55,-.55)), s2 = S(vec2(.55,-.55)), s3 = S(vec2(-.55,.55)), s4 = S(vec2(.55,.55));
+        vec3 s5 = S(vec2(-1.15,0.)), s6 = S(vec2(1.15,0.)), s7 = S(vec2(0.,-1.15)), s8 = S(vec2(0.,1.15));
+        vec3 s9 = S(vec2(-1.25,-1.25)), s10 = S(vec2(1.25,-1.25)), s11 = S(vec2(-1.25,1.25)), s12 = S(vec2(1.25,1.25));
+        float w0 = .14*kw(s0), w1 = .10*kw(s1), w2 = .10*kw(s2), w3 = .10*kw(s3), w4 = .10*kw(s4);
+        float w5 = .07*kw(s5), w6 = .07*kw(s6), w7 = .07*kw(s7), w8 = .07*kw(s8);
+        float w9 = .045*kw(s9), w10 = .045*kw(s10), w11 = .045*kw(s11), w12 = .045*kw(s12);
+        vec3 c = (s0*w0 + s1*w1 + s2*w2 + s3*w3 + s4*w4 + s5*w5 + s6*w6 + s7*w7 + s8*w8 + s9*w9 + s10*w10 + s11*w11 + s12*w12)
+               / max(w0 + w1 + w2 + w3 + w4 + w5 + w6 + w7 + w8 + w9 + w10 + w11 + w12, 1e-4);
         float l = max(c.r, max(c.g, c.b)); c *= smoothstep(uKnee*.40, uKnee*1.65, l); c = c / (1. + l*.07);
         gl_FragColor = vec4(c, 1.);
-      }`, { ...D, ...A, tCol: this.mHalf.uniforms.tCol, tAir: air, uHasAir: this.mHalf.uniforms.uHasAir, uPx: { value: new THREE.Vector2() }, uKnee: { value: 1.48 } });
+      }`, { ...D, ...A, tCol: this.mHalf.uniforms.tCol, tAir: air, uHasAir: this.mHalf.uniforms.uHasAir, uPx: { value: new THREE.Vector2() }, uKnee: { value: 1.52 } });
     this.mUp = pass(/* glsl */`
       varying vec2 vUv; uniform sampler2D tA, tB; uniform vec2 uPx; uniform float uMix;
       vec3 S(vec2 o){ return T(tA, vUv + o*uPx, uPx).rgb; }
@@ -222,12 +232,12 @@ export class Pipeline {
       ${DEPTH} ${AIR}
       void main(){
         vec3 c = wide(F(tCol, vUv).rgb);
-        if (uHasAir > .5) { // четыре соседа половинного кадра: AO держит края глубины, лучи и туман интерполируются мягко без «ступенек»
+        if (uHasAir > .5) { // четыре соседа половинного кадра: жёсткий порог глубины не даёт свету неба и сада протекать прямоугольниками на тёмную резьбу веранды
           float z = viewZ(vUv); float aoAcc = 0., aoW = 0., airW = 0.; vec2 airAcc = vec2(0.);
           for (int i = 0; i < 4; i++) {
             vec4 a = T(tAir, vUv + (vec2(i&1, i>>1) - .5)*uAirPx);
             float dz = abs(a.z - z)/max(z, .2);
-            float ka = 1. / (.004 + dz), kr = 1. / (.12 + dz);
+            float ka = 1. / (.004 + dz), kr = 1. / (.025 + dz * 2.2);
             aoAcc += a.x*ka; aoW += ka; airAcc += a.yw*kr; airW += kr;
           }
           c = withAir(c, vec3(aoAcc/aoW, airAcc/airW), vUv);
@@ -322,13 +332,13 @@ export class Pipeline {
       this._draw(this.mAir, this.air[0]);
       const b = this.mBlur.uniforms;
       b.uRayOnly.value = 0;
-      b.tA.value = this.air[0].texture; b.uStep.value.set(1.65 / hw, 0); this._draw(this.mBlur, this.air[1]);
-      b.tA.value = this.air[1].texture; b.uStep.value.set(0, 1.65 / hh); this._draw(this.mBlur, this.air[0]);
-      // Второй широкий мягкий проход только по каналам лучей/тумана: свет в воздухе абсолютно спокоен без зерна и мерцания
+      b.tA.value = this.air[0].texture; b.uStep.value.set(1.0 / hw, 0); this._draw(this.mBlur, this.air[1]);
+      b.tA.value = this.air[1].texture; b.uStep.value.set(0, 1.0 / hh); this._draw(this.mBlur, this.air[0]);
+      // Второй мягкий проход с шагом 2px строго по каналам лучей/тумана (уже после сплошного 7-пиксельного сглаживания — 0 прямоугольников!)
       if (rays || mist) {
         b.uRayOnly.value = 1;
-        b.tA.value = this.air[0].texture; b.uStep.value.set(3.8 / hw, 0); this._draw(this.mBlur, this.air[1]);
-        b.tA.value = this.air[1].texture; b.uStep.value.set(0, 3.8 / hh); this._draw(this.mBlur, this.air[0]);
+        b.tA.value = this.air[0].texture; b.uStep.value.set(2.0 / hw, 0); this._draw(this.mBlur, this.air[1]);
+        b.tA.value = this.air[1].texture; b.uStep.value.set(0, 2.0 / hh); this._draw(this.mBlur, this.air[0]);
       }
     }
     S.tAir.value = this.air[0].texture; const c = this.mHalf.uniforms; c.tCol.value = this.main.texture; c.uHasAir.value = air ? 1 : 0;
