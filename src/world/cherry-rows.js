@@ -3,7 +3,6 @@
 import * as THREE from 'three';
 import { G, FOG_FN, WIND_GLSL, SQUEEZE_GLSL } from '../render/shading.js';
 import { ASSETS } from './assets.js';
-import { plantBirches3D } from './trees.js';
 
 const vertex = /* glsl */`
   ${WIND_GLSL}
@@ -154,9 +153,17 @@ export function plantRows(stand, spots) {
   forms.forEach((form, i) => stand.plant(rows[i], form));
 }
 
-/** Живые 3D-берёзы и пышные серебристо-зелёные плакучие ивы по периметру и позади вишнёвого сада. */
+/** Фотореалистичные русские плакучие берёзы и пышные серебристо-зелёные плакучие ивы по периметру и позади вишнёвого сада. */
 export function plantGrove(stand, birches, willows) {
-  if (birches.length) plantBirches3D(stand, birches);
+  if (birches.length && ASSETS.weepingBirch1 && ASSETS.weepingBirch2) {
+    const bForms = [
+      relief(ASSETS.weepingBirch1, 11.4, 11.4, .4910, .0280, { isCherry: false, swayAmp: .48, swayFreq: .92, tint: [.90, .96, .88], alphaCut: [.18, .68] }),
+      relief(ASSETS.weepingBirch2, 11.2, 11.2, .4999, .0288, { isCherry: false, swayAmp: .46, swayFreq: .96, tint: [.86, .95, .86], alphaCut: [.18, .68] }),
+    ];
+    const groups = [[], []];
+    birches.forEach((t, idx) => groups[idx % 2].push(t));
+    bForms.forEach((form, i) => { if (groups[i].length) stand.plant(groups[i], form); });
+  }
   if (willows.length && ASSETS.weepingWillow) {
     const wForms = [
       relief(ASSETS.weepingWillow, 11.2, 11.2, .3842, .0136, { isCherry: false, swayAmp: .46, swayFreq: .86, tint: [.92, .97, .94], alphaCut: [.10, .64] }),

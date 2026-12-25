@@ -113,16 +113,14 @@ const SHADOW_FN = /* glsl */`
   void sunGrain(vec2 uv){ vec2 w = max(max(abs(dFdx(uv)), abs(dFdy(uv))), 1e-7), c = floor(uv/exp2(ceil(log2(w)))); c -= floor(c/1024.)*1024.; gDither = fract(52.9829189*fract(dot(c, vec2(.06711056, .00583715)))); }
   // Глубина сравнивается с плоскостью предмета ровно в середине того же текселя: даже крупный тексель не рябит на полу под низким солнцем
   float sunTap(highp sampler2D map, vec3 q, vec2 o, vec2 slope, float px, float slack){ vec2 t = (floor((q.xy + o)/px) + .5)*px; return smoothstep(-slack, slack*.2, texture(map, t).r - q.z - dot(t - q.xy, slope) + slack*.4); }
-  #ifdef ROOM
-    // То же с плавным весом четырёх соседних текселей: на стене и мебели широкая кромка тает без гребёнки
-    float sunBlend(highp sampler2D map, vec3 q, vec2 o, vec2 slope, float px, float slack){
-      vec2 g = (q.xy + o)/px - .5, f = fract(g), t = (floor(g) + .5)*px, e = vec2(px, 0.); float base = q.z - slack*.4 - dot(q.xy, slope);
-      vec4 v = vec4(texture(map, t).r, texture(map, t + e.xy).r, texture(map, t + e.yx).r, texture(map, t + e.xx).r) - base - vec4(dot(t, slope), dot(t + e.xy, slope), dot(t + e.yx, slope), dot(t + e.xx, slope));
-      v = smoothstep(vec4(-slack), vec4(slack*.2), v); return mix(mix(v.x, v.y, f.x), mix(v.z, v.w, f.x), f.y);
-    }
-  #endif
-  // Узкая полутень: шестнадцать соседних текселей со сплайновыми весами. Край ровный, без зерна и ступенек; если все четыре угла на свету, дальше не смотрим. Преграды дальше deep здесь не в счёт
-  float sunNear(highp sampler2D map, vec3 q, vec2 t, vec2 slope, float slack, float deep){ float v = texture(map, t).r - q.z - dot(t - q.xy, slope); return max(smoothstep(-slack, slack*.2, v + slack*.4), step(deep, -v)); }
+  // Плавная билинейная проба по четырём соседним текселям карты теней: ровные края без «квадратных» ступенек и на скатерти, и в комнатах
+  float sunBlend(highp sampler2D map, vec3 q, vec2 o, vec2 slope, float px, float slack){
+    vec2 g = (q.xy + o)/px - .5, f = fract(g), t = (floor(g) + .5)*px, e = vec2(px, 0.); float base = q.z - slack*.4 - dot(q.xy, slope);
+    vec4 v = vec4(texture(map, t).r, texture(map, t + e.xy).r, texture(map, t + e.yx).r, texture(map, t + e.xx).r) - base - vec4(dot(t, slope), dot(t + e.xy, slope), dot(t + e.yx, slope), dot(t + e.xx, slope));
+    v = smoothstep(vec4(-slack), vec4(slack*.2), v); return mix(mix(v.x, v.y, f.x), mix(v.z, v.w, f.x), f.y);
+  }
+  // Узкая полутень: шестнадцать соседних текселей со сплайновыми весами. Край ровный, без зерна и ступенек; если все четыре угла на свету, дальше не смотрим. Преграды дальше deep плавно передаются в мягкую полутень (без резкого разрыва step!)
+  float sunNear(highp sampler2D map, vec3 q, vec2 t, vec2 slope, float slack, float deep){ float v = texture(map, t).r - q.z - dot(t - q.xy, slope); return max(smoothstep(-slack, slack*.2, v + slack*.4), smoothstep(deep*.65, deep*1.35, -v)); }
   #define EDGE(i, j) sunNear(map, q, at + vec2(i, j)*px, slope, slack, deep)
   float sunEdge(highp sampler2D map, vec3 q, vec2 slope, float px, float slack, float deep){
     vec2 g = q.xy/px - .5, f = fract(g), at = (floor(g) + .5)*px, u = 1. - f; vec4 X = vec4(u.x*u.x*u.x, 4. - 6.*f.x*f.x + 3.*f.x*f.x*f.x, 4. - 6.*u.x*u.x + 3.*u.x*u.x*u.x, f.x*f.x*f.x)/6., Y = vec4(u.y*u.y*u.y, 4. - 6.*f.y*f.y + 3.*f.y*f.y*f.y, 4. - 6.*u.y*u.y + 3.*u.y*u.y*u.y, f.y*f.y*f.y)/6.;
@@ -150,16 +148,12 @@ const SHADOW_FN = /* glsl */`
       if (n == 0.) return sunEdge(map, q, slope, px, slack, 9.);
       // Рядом две преграды — чашка и столб: у ближней кромка узкая, у дальней широкая, и свет доходит, только если его пропустили обе. Карта помнит лишь верхнюю преграду, поэтому широкая выборка считает все: иначе по стыку теней пробежала бы щель света
       float s = sunEdge(map, q, slope, px, slack, deep); if (s < .004) return 0.;
-      float pen = clamp(sum/n*grow, 1.7*px, wide), open = 0.; mat2 B = R*(pen*inversesqrt(float(SHADOW_TAPS)));
-      #ifdef ROOM
-        // Гладкая билинейная полутень без рваной 8-точечной пробы: ровные края оконных теней на часах, стенах и буфете
-        #if SHADOW_TAPS < 20
-          for (int i = 0; i < SHADOW_TAPS; i++) open += sunBlend(map, q, VOGEL[i] * (pen * inversesqrt(float(SHADOW_TAPS))), slope, px, slack);
-        #else
-          for (int i = 0; i < SHADOW_TAPS; i++) open += sunBlend(map, q, B * VOGEL[i], slope, px, slack);
-        #endif
+      float pen = clamp(sum/n*grow, 2.2*px, wide), open = 0.; mat2 B = R*(pen*inversesqrt(float(SHADOW_TAPS)));
+      // Гладкая билинейная полутень повсюду (и на скатерти веранды, и в комнатах): ноль квадратных текселей
+      #if SHADOW_TAPS < 20
+        for (int i = 0; i < SHADOW_TAPS; i++) open += sunBlend(map, q, VOGEL[i] * (pen * inversesqrt(float(SHADOW_TAPS))), slope, px, slack);
       #else
-        for (int i = 0; i < SHADOW_TAPS; i++) open += sunTap(map, q, B*VOGEL[i], slope, px, slack);
+        for (int i = 0; i < SHADOW_TAPS; i++) open += sunBlend(map, q, B * VOGEL[i], slope, px, slack);
       #endif
       return s*open/float(SHADOW_TAPS);
     #endif
@@ -370,7 +364,7 @@ export function enliven(material, o = {}) {
     if (shade && !room) f = f.replace('#include <aomap_fragment>', /* glsl */`#include <aomap_fragment>
       { vec3 wn = inverseTransformDirection(normal, viewMatrix);
         float vis = skyShare(vWPos, wn);
-        reflectedLight.indirectDiffuse *= vis; float inner = (vWPos.x > 7.4 ? .4 : .9)*step(abs(vWPos.x) > 4.9 ? 2.17 : 2.285, vWPos.z)*step(vWPos.z, 6.)*step(abs(vWPos.x), 7.61)*max(step(2.6, vWPos.z), max(step(.2, wn.z), step(.9, wn.y)*step(vWPos.y, .05))); reflectedLight.indirectDiffuse = mix(reflectedLight.indirectDiffuse, dot(reflectedLight.indirectDiffuse, vec3(.3, .5, .2))*vec3(1.62, 1.05, .40)*(vWPos.z > 2.6 ? 2.1 : 1.8), inner);   // рамы и створки со стороны комнат: свет дома, а не неба
+        reflectedLight.indirectDiffuse *= vis; float inner = (vWPos.x > 7.4 ? .4 : .9)*step(abs(vWPos.x) > 4.9 ? 2.17 : 2.285, vWPos.z)*step(vWPos.z, 6.)*step(abs(vWPos.x), 7.56)*step(abs(wn.x)*step(7.35, abs(vWPos.x)), .5)*max(step(2.6, vWPos.z), max(step(.2, wn.z), step(.9, wn.y)*step(vWPos.y, .05))); reflectedLight.indirectDiffuse = mix(reflectedLight.indirectDiffuse, dot(reflectedLight.indirectDiffuse, vec3(.3, .5, .2))*vec3(1.62, 1.05, .40)*(vWPos.z > 2.6 ? 2.1 : 1.8), inner);   // рамы и створки со стороны комнат: свет дома, а не неба
         reflectedLight.indirectSpecular *= mix(vis, 1., .12); reflectedLight.indirectSpecular *= mix(vec3(1.), vec3(.55, .42, .28), inner);
         reflectedLight.indirectDiffuse += uBounce * bounceShare(vWPos, wn) * diffuseColor.rgb; }`);
     if (glass) f = f.replace('#include <transmission_fragment>', /* glsl */`

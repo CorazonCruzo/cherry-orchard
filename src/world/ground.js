@@ -217,10 +217,11 @@ export function buildGrass(treesNear) {
     scatterCards(3550, -11.8, 11.8, -13.6, 2.2, nearClump, [.96, 1.44], [.78, 1.32], 5.2, { stratified: true });
     scatterCards(1950, -23.5, 23.5, -26.5, -13.0, midClump, [1.02, 1.54], [.86, 1.40], 12, { stratified: true });
     scatterCards(1350, -25.5, 25.5, -54.0, -25.5, farClump, [1.05, 1.62], [.88, 1.44], 16, { stratified: true });
-    scatterCards(480, 11.2, 22.0, -13.5, 9.5, midClump, [.94, 1.44], [.82, 1.32], 11, { stratified: true });
+    scatterCards(920, 9.2, 28.5, -13.5, 22.5, midClump, [.94, 1.48], [.82, 1.34], 11, { stratified: true });
     scatterCards(620, -22.5, -11.2, -13.5, 13.5, midClump, [.96, 1.48], [.82, 1.34], 10, { stratified: true });
-    // 2-й тип травы: мягкие широколистные куртинки клевера и манжетки у ступеней, вдоль кромки дорожки и между злаками (убирают проплешины и не рябят!)
+    // 2-й тип травы: мягкие широколистные куртинки клевера и манжетки у ступеней, вдоль кромки дорожки, у крыльца сеней и между злаками
     scatterCards(1950, -11.5, 11.5, -18.5, 2.3, cloverClump, [.92, 1.42], [.82, 1.28], 6.0, { stratified: true, useMat: cloverMat, pathClear: -.08 });
+    scatterCards(620, 8.8, 25.0, -6.0, 19.5, cloverClump, [.94, 1.44], [.82, 1.30], 10.0, { stratified: true, useMat: cloverMat, pathClear: -.08 });
     scatterCards(850, -18.5, 18.5, -38.0, -18.0, cloverMid, [1.00, 1.52], [.86, 1.34], 14.0, { stratified: true, useMat: cloverMat, pathClear: -.08 });
   } else {
     const mat = grassMaterial();
@@ -254,13 +255,22 @@ export function buildGrass(treesNear) {
   return group;
 }
 
-/** Лепестки, уже лёгшие на траву, ступени и край досок. floorAt(x, z) возвращает высоту опоры или null. */
+/** Лепестки, уже лёгшие на траву, ступени и край досок. Мягкое смешивание и polygonOffset убирают рябь на ступенях при повороте камеры. */
 export function buildFallen(trees, floorAt) {
   const r = rng(88), list = []; const lay = (x, z, y, tilt = .35) => list.push({ p: V(x, y, z), face: V(r.gauss() * tilt, 1, r.gauss() * tilt).normalize(), roll: r() * TAU, size: r.range(.014, .021), bend: 0, ao: .9, phase: r(), n: V(0, 1, 0), tile: [r() < .5 ? .01 : .51, .01, .48, .98] });
-  for (let i = 0; i < 820; i++) { const t = r.pick(trees), a = r() * TAU, d = Math.sqrt(r()) * 3.4 * t.s, x = t.p.x + Math.cos(a) * d + r() * .8, z = t.p.z + Math.sin(a) * d + r() * .5; const f = floorAt(x, z); if (f === null) continue; lay(x, z, f + (f > -.6 ? .004 : pathEdge(x, z) < 0 ? .012 : r.range(.02, .13)), f > -.6 ? .16 : .5); }
-  for (let i = 0; i < 280; i++) { const st = HOUSE.steps, x = r.range(st.x0, st.x1), z = HOUSE.front - r() * st.n * st.run * 1.25, f = floorAt(x, z); if (f !== null) lay(x, z, f + .004, .16); }
-  for (let i = 0; i < 320; i++) { const x = r.range(HOUSE.x0, HOUSE.x1), z = HOUSE.front + Math.pow(r(), 2.6) * 3.4; lay(x, z, .004, .16); }
-  return cards(list, cardMaterial(petalTex(), { px: '256., 128.', bloom: true, glow: { back: .2, fwd: .3, pow: 4 }, dew: '.8*(1. - smoothstep(-2.1, -1.2, vWPos.z))' }), { cast: false, bowl: false });
+  for (let i = 0; i < 820; i++) { const t = r.pick(trees), a = r() * TAU, d = Math.sqrt(r()) * 3.4 * t.s, x = t.p.x + Math.cos(a) * d + r() * .8, z = t.p.z + Math.sin(a) * d + r() * .5; const f = floorAt(x, z); if (f === null) continue; lay(x, z, f + (f > -.6 ? .006 : pathEdge(x, z) < 0 ? .012 : r.range(.02, .13)), f > -.6 ? .02 : .42); }
+  for (let i = 0; i < 240; i++) {
+    const st = HOUSE.steps, x = r.range(st.x0 + .05, st.x1 - .05), dz = r() * st.n * st.run, z = HOUSE.front - dz;
+    // Не сажаем лепестки на самый срез ребра ступеньки (там они свисали и рябили при повороте)
+    const inStep = (dz % st.run) / st.run;
+    if (inStep < .16 || inStep > .84) continue;
+    const f = floorAt(x, z); if (f !== null) lay(x, z, f + .006, .015);
+  }
+  for (let i = 0; i < 300; i++) { const x = r.range(HOUSE.x0 + .08, HOUSE.x1 - .08), z = HOUSE.front + .08 + Math.pow(r(), 2.6) * 3.3; lay(x, z, .006, .015); }
+  const pm = cardMaterial(petalTex(), { px: '256., 128.', bloom: true, glow: { back: .16, fwd: .22, pow: 4 }, dew: '.8*(1. - smoothstep(-2.1, -1.2, vWPos.z))' });
+  pm.transparent = true; pm.alphaTest = .04; pm.alphaToCoverage = false; pm.depthWrite = false;
+  pm.polygonOffset = true; pm.polygonOffsetFactor = -2; pm.polygonOffsetUnits = -2;
+  const im = cards(list, pm, { cast: false, bowl: false }); im.renderOrder = 2; return im;
 }
 
 // ── Подмосковная даль ───────────────────────────────────────────────────────

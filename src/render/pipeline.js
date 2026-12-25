@@ -104,7 +104,18 @@ export class Pipeline {
               vec4 l = uLowM * vec4(q, 1.); vec2 le = abs(l.xy - .5);
               lit = max(le.x, le.y) < .49 ? smoothstep(-.0035, .0015, texture2D(tLow, l.xy).r - l.z) : 0.;
             }
-            else { vec4 s = uShadowM * vec4(q, 1.); vec2 e = abs(s.xy - .5); lit = max(e.x, e.y) < .499 ? smoothstep(-.0055, .0025, texture2D(tShadow, s.xy).r - s.z) : home ? 0. : 1.; }
+            else {
+              // 2×2 мягкая выборка по карте теней: дрожащие на ветру веточки вишен не вызывают мерцания солнечного воздуха
+              vec4 s = uShadowM * vec4(q, 1.); vec2 e = abs(s.xy - .5);
+              if (max(e.x, e.y) < .497) {
+                float d = 2.5 / 2048.;
+                float v0 = smoothstep(-.006, .003, texture2D(tShadow, s.xy + vec2(-d, -d)).r - s.z);
+                float v1 = smoothstep(-.006, .003, texture2D(tShadow, s.xy + vec2( d, -d)).r - s.z);
+                float v2 = smoothstep(-.006, .003, texture2D(tShadow, s.xy + vec2(-d,  d)).r - s.z);
+                float v3 = smoothstep(-.006, .003, texture2D(tShadow, s.xy + vec2( d,  d)).r - s.z);
+                lit = (v0 + v1 + v2 + v3) * .25;
+              } else lit = home ? 0. : 1.;
+            }
             // Внутри комнат (столовая, сени, детская) отключаем грубый объёмный дым — он давал застывшие светлые полосы при повороте; аналитический луч кабинета работает отдельно
             if (!home) acc += lit * seg;
           }
@@ -121,20 +132,20 @@ export class Pipeline {
       }`, { ...D, uCamM: A.uCamM, tShadow: G.tSunWide, tNoise: { value: noiseTex() }, uShadowM: { value: new THREE.Matrix4() }, uRes: { value: new THREE.Vector2() }, uAO: { value: 1 }, uRays: { value: 1 }, uFar: { value: 34 }, uSunDir: G.uSunDir, uAltDir: ROOM.uAltDir, tLow: ROOM.tLow, uLowM: ROOM.uLowM, uLowOn: ROOM.uLowOn, uWind: G.uWind, uTime: G.uTime, uMist: { value: 0 }, uDust: { value: 5 }, uBeam: { value: 11.8 }, uHouse: { value: 1 } });
 
     this.mBlur = pass(/* glsl */`
-      varying vec2 vUv; uniform sampler2D tA; uniform vec2 uStep;
+      varying vec2 vUv; uniform sampler2D tA; uniform vec2 uStep; uniform float uRayOnly;
       void main(){
         vec4 c = T(tA, vUv);
-        // Контактную тень (x) бережно храним у краёв глубины, а атмосферные лучи и туман (y, w) размываем широко и быстро
+        // Первый проход сглаживает AO (x) по краям глубины и воздух (y, w); второй широкий проход размывает только воздух (y, w), полностью убирая мерцание лучей
         float sa = c.x, wa = 1., kAo = 1./(c.z*.03 + .01);
-        vec2 sr = c.yw; float wr = 1., kRay = 1./(c.z*.65 + 3.2);
+        vec2 sr = c.yw; float wr = 1., kRay = 1./(c.z*.85 + 4.5);
         for (int i = -2; i <= 2; i++) { if (i == 0) continue;
           vec4 q = T(tA, vUv + uStep*float(i));
           float dz = abs(q.z - c.z);
-          float ga = exp(-float(i*i)*.24), ka = ga * exp(-dz*kAo);
-          float gr = exp(-float(i*i)*.15), kr = gr * exp(-dz*kRay);
-          sa += q.x*ka; wa += ka; sr += q.yw*kr; wr += kr; }
-        gl_FragColor = vec4(sa/wa, sr.x/wr, c.z, sr.y/wr);
-      }`, { tA: { value: null }, uStep: { value: new THREE.Vector2() } });
+          if (uRayOnly < .5) { float ga = exp(-float(i*i)*.24), ka = ga * exp(-dz*kAo); sa += q.x*ka; wa += ka; }
+          float gr = exp(-float(i*i)*.14), kr = gr * exp(-dz*kRay);
+          sr += q.yw*kr; wr += kr; }
+        gl_FragColor = vec4(uRayOnly < .5 ? sa/wa : c.x, sr.x/wr, c.z, sr.y/wr);
+      }`, { tA: { value: null }, uStep: { value: new THREE.Vector2() }, uRayOnly: { value: 0 } });
 
     // Половинный кадр: цвет с воздухом и расстояние в альфе. Из него растут боке и ореол.
     this.mHalf = pass(/* glsl */`
@@ -161,19 +172,19 @@ export class Pipeline {
         }
         gl_FragColor = vec4(c, 1.);
       }`, { tA: { value: null }, uPx: { value: new THREE.Vector2() }, uKnee: { value: 0 } });
-    // Объединённый проход 1/4 разрешения для bloom без DOF: 9 точек с усреднением Кариса убирают мерцание ореола на траве и кронах
+    // Объединённый проход 1/4 разрешения для bloom без DOF: 9-точечное ядро с усреднением Кариса гасит пульсацию ореола на колышущихся на ветру белых кронах
     this.mDownAir = pass(/* glsl */`
       varying vec2 vUv; uniform sampler2D tCol, tAir; uniform float uHasAir, uKnee; uniform vec2 uPx;
       ${DEPTH} ${AIR}
       vec3 S(vec2 o){ vec2 uv = vUv + o*uPx; vec3 c = wide(F(tCol, uv).rgb); if (uHasAir > .5) c = withAir(c, T(tAir, uv).xyw, uv); return c; }
       float kw(vec3 c){ return 1. / (1. + max(c.r, max(c.g, c.b))); }
       void main(){
-        vec3 c0 = S(vec2(0.)), c1 = S(vec2(-.75,-.75)), c2 = S(vec2(.75,-.75)), c3 = S(vec2(-.75,.75)), c4 = S(vec2(.75,.75));
-        float w0 = .28*kw(c0), w1 = .18*kw(c1), w2 = .18*kw(c2), w3 = .18*kw(c3), w4 = .18*kw(c4);
-        vec3 c = (c0*w0 + c1*w1 + c2*w2 + c3*w3 + c4*w4) / max(w0 + w1 + w2 + w3 + w4, 1e-4);
-        float l = max(c.r, max(c.g, c.b)); c *= smoothstep(uKnee*.35, uKnee*1.6, l); c = c / (1. + l*.06);
+        vec3 s0 = S(vec2(0.)), s1 = S(vec2(-.8,-.8)), s2 = S(vec2(.8,-.8)), s3 = S(vec2(-.8,.8)), s4 = S(vec2(.8,.8)), s5 = S(vec2(-1.5,0.)), s6 = S(vec2(1.5,0.)), s7 = S(vec2(0.,-1.5)), s8 = S(vec2(0.,1.5));
+        float w0 = .22*kw(s0), w1 = .12*kw(s1), w2 = .12*kw(s2), w3 = .12*kw(s3), w4 = .12*kw(s4), w5 = .075*kw(s5), w6 = .075*kw(s6), w7 = .075*kw(s7), w8 = .075*kw(s8);
+        vec3 c = (s0*w0 + s1*w1 + s2*w2 + s3*w3 + s4*w4 + s5*w5 + s6*w6 + s7*w7 + s8*w8) / max(w0 + w1 + w2 + w3 + w4 + w5 + w6 + w7 + w8, 1e-4);
+        float l = max(c.r, max(c.g, c.b)); c *= smoothstep(uKnee*.40, uKnee*1.65, l); c = c / (1. + l*.07);
         gl_FragColor = vec4(c, 1.);
-      }`, { ...D, ...A, tCol: this.mHalf.uniforms.tCol, tAir: air, uHasAir: this.mHalf.uniforms.uHasAir, uPx: { value: new THREE.Vector2() }, uKnee: { value: 1.25 } });
+      }`, { ...D, ...A, tCol: this.mHalf.uniforms.tCol, tAir: air, uHasAir: this.mHalf.uniforms.uHasAir, uPx: { value: new THREE.Vector2() }, uKnee: { value: 1.48 } });
     this.mUp = pass(/* glsl */`
       varying vec2 vUv; uniform sampler2D tA, tB; uniform vec2 uPx; uniform float uMix;
       vec3 S(vec2 o){ return T(tA, vUv + o*uPx, uPx).rgb; }
@@ -310,8 +321,15 @@ export class Pipeline {
       u.uRes.value.set(hw, hh); u.uAO.value = o.ao ? 1 : 0; u.uRays.value = rays ? 1 : 0; u.uMist.value = L.mist; u.uDust.value = L.dust; u.uBeam.value = L.beam && L.dust > .01 ? 11.8 : 0; u.uHouse.value = L.house ? 1 : 0;
       this._draw(this.mAir, this.air[0]);
       const b = this.mBlur.uniforms;
-      b.tA.value = this.air[0].texture; b.uStep.value.set(2.05 / hw, 0); this._draw(this.mBlur, this.air[1]);
-      b.tA.value = this.air[1].texture; b.uStep.value.set(0, 2.05 / hh); this._draw(this.mBlur, this.air[0]);
+      b.uRayOnly.value = 0;
+      b.tA.value = this.air[0].texture; b.uStep.value.set(1.65 / hw, 0); this._draw(this.mBlur, this.air[1]);
+      b.tA.value = this.air[1].texture; b.uStep.value.set(0, 1.65 / hh); this._draw(this.mBlur, this.air[0]);
+      // Второй широкий мягкий проход только по каналам лучей/тумана: свет в воздухе абсолютно спокоен без зерна и мерцания
+      if (rays || mist) {
+        b.uRayOnly.value = 1;
+        b.tA.value = this.air[0].texture; b.uStep.value.set(3.8 / hw, 0); this._draw(this.mBlur, this.air[1]);
+        b.tA.value = this.air[1].texture; b.uStep.value.set(0, 3.8 / hh); this._draw(this.mBlur, this.air[0]);
+      }
     }
     S.tAir.value = this.air[0].texture; const c = this.mHalf.uniforms; c.tCol.value = this.main.texture; c.uHasAir.value = air ? 1 : 0;
     // боке — только на настоящих крупных планах (стол, самовар, порог), общие виды и комнаты остаются бритвенно живыми

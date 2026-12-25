@@ -59,31 +59,30 @@ export function buildShell(kits) {
   floor(D, rd, 'parquet', herring); paper(D, rd, 'damask'); dado(D, rd, .92, 'paint', IVORY); openings(D, rd, IVORY); cornice(D, rd); ceiling(D, rd); rosette(D, 2.35, rd.h, 5.05); for (const w of walls(rd)) D.at(w.o, w.ry, () => D.add('paint', run([[0, -.022], [.014, -.016], [.018, 0], [.006, .012], [0, .014]], w.x0, w.x1, { y: 2.86 }), IVORY));
   // Кухня: белёные стены, скоблёный пол, тяжёлая балка
   floor(K, rk, 'bricks', (x, z) => [z, x]); paper(K, rk, 'plaster', LIME); skirting(K, rk, 'paint', C('#a9a088')); openings(K, rk, C('#cfc6ae')); ceiling(K, rk, C('#d8d2c0')); K.add('raw', bar(rk.x1 - rk.x0, .20, .20, [(rk.x0 + rk.x1) / 2, rk.h - .10, 9.5], [0, 0, 0], .012), C('#8a7256'));
-  // Сени в палитре ZORVED (Тетрадь IV · Архитектура, Таблица 30-1: тёплый терракотовый пол M #87563F, празелено-голубоватый тёс B #84A29B, жемчужно-известковая побелка с лёгким сиреневым отголоском I #DFDCDD)
+  // Сени в благородной приглушённой палитре ZORVED (Таблица 30-1): чистые разнесённые плоскости без z-fighting на стыках и углах
   floor(S, rs, 'boardsSeni', (x, z) => [x, z]);
-  paper(S, rs, 'plaster', C('#dfdcdc'));
-  const SENI_PANEL = C('#84a29b'), SENI_SEAM = C('#5d7973'), SENI_TRIM = C('#749089'), SENI_BEAM = C('#5b412e');
+  paper(S, rs, 'plaster', C('#ddd9d4'));
+  const SENI_PANEL = C('#7b928b'), SENI_SEAM = C('#556862'), SENI_TRIM = C('#6c827b'), SENI_BEAM = C('#583f2c');
   openings(S, rs, SENI_TRIM);
   for (const w of walls(rs)) S.at(w.o, w.ry, () => {
     for (const [a0, b0, h] of piers(w, 1.36)) {
-      const l = w.cut.some(c => Math.abs(c.x + c.w / 2 - a0) < .01) && h > 1.3 ? .108 : 0;
-      const q = w.cut.some(c => Math.abs(c.x - c.w / 2 - b0) < .01) && h > 1.3 ? .108 : 0;
-      const a = a0 + l, b = b0 - q, L = b - a;
+      const cutL = w.cut.some(c => Math.abs(c.x + c.w / 2 - a0) < .01) && h > 1.3;
+      const cutR = w.cut.some(c => Math.abs(c.x - c.w / 2 - b0) < .01) && h > 1.3;
+      const a = a0 + (cutL ? .112 : .032), b = b0 - (cutR ? .112 : .032), L = b - a;
       if (L < .04) continue;
       const n = Math.max(1, Math.round(L / .162)), k = L / n;
-      // Глубокая теневая подложка между вертикальными досками тёса — чёткий объём без ряби
-      S.add('paint', plane(L, h - .02, (a + b) / 2, h / 2, .005), SENI_SEAM);
-      for (let i = 0; i < n; i++) S.add('paint', bar(k - .0032, h - .02, .018, [a + (i + .5) * k, h / 2, .012], [0, 0, 0], .0025), SENI_PANEL);
-      // Резной профилированный поручень и плинтус с выраженным теневым свесом
-      S.add('paint', run(RAIL.map(([d, y]) => [d + .014, y]), a, b, { y: h }), SENI_TRIM);
-      S.add('paint', run(SKIRT.map(([d, y]) => [d + .014, y]), a, b), SENI_TRIM);
+      // Чёткие зазоры по глубине (стена 0 → шов 8 мм → доски 11…27 мм → плинтус/поручень 24+ мм): 0 проступания текстур!
+      S.add('paint', plane(L, h - .02, (a + b) / 2, h / 2, .008), SENI_SEAM);
+      for (let i = 0; i < n; i++) S.add('paint', bar(k - .004, h - .02, .016, [a + (i + .5) * k, h / 2, .019], [0, 0, 0], .0025), SENI_PANEL);
+      S.add('paint', run(RAIL.map(([d, y]) => [d + .022, y]), a, b, { y: h }), SENI_TRIM);
+      S.add('paint', run(SKIRT.map(([d, y]) => [d + .022, y]), a, b), SENI_TRIM);
     }
   });
-  // Дощатый потолок с видимыми теневыми стыками и мощные тёсаные усадебные балки с резными кронштейнами и коваными хомутами
-  S.add('paint', put(plane(rs.x1 - rs.x0 + .12, rs.z1 - rs.z0 + .12), [(rs.x0 + rs.x1) / 2, rs.h + .004, (rs.z0 + rs.z1) / 2], [PI / 2, 0, 0]), C('#9fa69e'));
+  // Дощатый потолок (плоскость фона на +16 мм выше досок, чтобы текстуры потолка никогда не проступали друг сквозь друга)
+  S.add('paint', put(plane(rs.x1 - rs.x0 + .12, rs.z1 - rs.z0 + .12), [(rs.x0 + rs.x1) / 2, rs.h + .018, (rs.z0 + rs.z1) / 2], [PI / 2, 0, 0]), C('#979d95'));
   for (let i = 0; i < 12; i++) {
     const cw = (rs.x1 - rs.x0) / 12;
-    S.add('paint', bar(cw - .004, .022, rs.z1 - rs.z0, [rs.x0 + (i + .5) * cw, rs.h - .004, (rs.z0 + rs.z1) / 2], [0, 0, 0], .0025), C('#c9cec6'));
+    S.add('paint', bar(cw - .005, .022, rs.z1 - rs.z0, [rs.x0 + (i + .5) * cw, rs.h - .004, (rs.z0 + rs.z1) / 2], [0, 0, 0], .0025), C('#c5cac2'));
   }
   // Пристенные подбалочные прогоны вдоль левой и правой стен
   for (const sx of [rs.x0 + .045, rs.x1 - .045]) {
@@ -143,11 +142,29 @@ export function buildAnnex() {
   const row = .152, k = opening('kitchen'); for (let y = -.1; y < 4.72; y += row) { const hit = y + row > k.y0 - .08 && y < k.y1 + .08; for (const [a, b] of hit ? [[-7.6, k.c - k.w / 2 - .06], [k.c + k.w / 2 + .06, 7.6]] : [[-7.6, 7.6]]) wall.push(bar(b - a, row + .012, .022, [(a + b) / 2, y + row / 2, 11.29], [-.075, 0, 0], .003)); }
   const casing = (o, ry, p, y0) => { const X = [], w = o.w, h = o.y1 - y0, cy = (o.y1 + y0) / 2; for (const s of [-1, 1]) X.push(bar(.115, h + .16, .036, [s * (w / 2 + .05), cy, 0]), bar(.03, h + .1, .05, [s * (w / 2 + .10), cy, 0])); if (o.y0 > 0) X.push(bar(w + .36, .05, .13, [0, y0 - .055, .03])); X.push(bar(w + .30, .12, .04, [0, o.y1 + .07, 0]), bar(w + .44, .035, .11, [0, o.y1 + .145, .025])); for (const q of X) trim.push(put(q, p, [0, ry, 0])); if (o.y0 > 0) glass.push(put(new THREE.PlaneGeometry(w - .06, h - .06), [p[0] - (o.axis === 'x' ? o.dir * -.03 : 0), cy, p[2] + (o.axis === 'z' ? -.03 : 0)], [0, ry, 0])); };
   { const o = opening('study'); casing(o, -PI / 2, [-7.63, 0, o.c], o.y0); } casing(k, 0, [k.c, 0, 11.32], k.y0); const p = opening('porch'); casing(p, PI / 2, [7.63, 0, p.c], .02); for (const s of [-1, 1]) trim.push(bar(.17, p.y1 + .02, .034, [7.555, p.y1 / 2, p.c + s * (p.w / 2 + .013)])); trim.push(bar(.17, .034, p.w + .06, [7.555, p.y1 + .012, p.c]));
-  // крыльцо: настил, ступени, опорные пристенные и угловые столбы, нижний брус на настиле, точёные балясины и навес
+  // крыльцо: настил, 4 полноценные основательные ступени с подступенками и тетивами до самой земли, цоколь до грунта, столбы и точёные перила
   const z = p.c, x0 = 7.62;
   for (let i = 0; i < 7; i++) grey.push(bar(1.7, .036, .166, [x0 + .85, -.018 - .001 * (i % 2), z - .54 + i * .172], [0, 0, 0], .006));
-  for (let s = 0; s < 3; s++) for (let i = 0; i < 2; i++) grey.push(bar(.150, .036, 1.16, [x0 + 1.80 + s * .30 + i * .155 - .02, -.19 - s * .17, z], [0, 0, 0], .007));
-  grey.push(bar(.04, .54, 1.2, [x0 + 1.69, -.31, z]), bar(1.66, .54, .03, [x0 + .84, -.31, z - .61]), bar(1.66, .54, .03, [x0 + .84, -.31, z + .61]));
+  const nSteps = 4, runS = .30, riseS = .175, stW = 1.18;
+  for (let s = 0; s < nSteps; s++) {
+    const sx = x0 + 1.70 + s * runS, sy = -(s + 1) * riseS;
+    // Проступь (две доски) + глухой вертикальный подступенок под каждой ступенью + боковые тетивы до земли
+    for (let i = 0; i < 2; i++) grey.push(bar(.148, .036, stW, [sx + .08 + i * .152, sy, z], [0, 0, 0], .006));
+    grey.push(bar(.028, riseS + .02, stW - .02, [sx + .01, sy + riseS * .5 - .01, z], [0, 0, 0], .004));
+    // Под каждой ступенью глухой опорный косоур/щёчка, уходящая в землю до y = -0.96
+    const hDrop = sy - (-.96);
+    for (const side of [-1, 1]) {
+      grey.push(bar(runS + .01, hDrop, .048, [sx + runS * .5, -.96 + hDrop * .5, z + side * (stW * .5 - .03)], [0, 0, 0], .005));
+    }
+  }
+  // Нижний передний подступенок последней ступени до земли
+  grey.push(bar(.032, .32, stW - .02, [x0 + 1.70 + nSteps * runS - .015, -nSteps * riseS - .15, z], [0, 0, 0], .004));
+  // Глухая цокольная зашивка самого крыльца до земли (y = -0.95)
+  grey.push(
+    bar(.04, .95, 1.24, [x0 + 1.69, -.49, z]),
+    bar(1.68, .95, .036, [x0 + .84, -.49, z - .61]),
+    bar(1.68, .95, .036, [x0 + .84, -.49, z + .61]),
+  );
   // Точёная балясина бокового крыльца (высота 0.72 м: сидит плотно от нижнего бруса y=.13 до подпоручневой рейки y=.85)
   const balProf = [[.021, 0], [.021, .055], [.013, .08], [.021, .11], [.013, .145], [.023, .26], [.024, .34], [.018, .44], [.012, .53], [.020, .575], [.013, .615], [.021, .66], [.021, .72]];
   const balGeo = lathe(balProf, 10);

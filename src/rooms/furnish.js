@@ -41,9 +41,9 @@ export function picture(kit, p, ry, w, h, box, { gilt = GILT, k = 1, lean = .03,
 // ── Посуда ───────────────────────────────────────────────────────────────────
 const CHINA = C('#efeadd'), COBALT = C('#27356e'), GOLD = C('#a8803c');
 export const ring = (r0, y0, r1, y1, c, seg = 32) => ({ g: lathe([[r0, y0], [r1, y1]], seg), c });
-function porcelainDishGeo(R, { depth = .024, seg = 36, scallop = .018, sx = 1, sz = 1 } = {}) {
+function porcelainDishGeo(R, { depth = .024, seg = 72, scallop = .004, sx = 1, sz = 1 } = {}) {
   const g = lathe([
-    [0, .0035], [R * .54, .0042], [R * .62, .0085], [R * .74, depth * .62], [R * .96, depth * .94], [R, depth],
+    [0, .0035], [R * .54, .0042], [R * .62, .0085], [R * .74, depth * .62], [R * .95, depth * .92], [R, depth],
     [R * .99, depth * .76], [R * .70, depth * .36], [R * .58, .001], [R * .54, 0], [R * .50, .002], [0, .002],
   ], seg, { shape: a => 1 + scallop * Math.cos(a * 12) });
   if (sx !== 1 || sz !== 1) g.scale(sx, 1, sz);
@@ -66,7 +66,7 @@ export function plateStack(kit, p, count = 4, R = .118) {
 }
 /** Овальное фестончатое фарфоровое блюдо для буфета. */
 export function ovalPlatter(kit, p, rot, R = .145, aspect = 1.34) {
-  kit.tilt(p, rot, () => kit.add('chinaDecor', porcelainDishGeo(R, { depth: .022, seg: 44, scallop: .022, sx: aspect, sz: 1 })));
+  kit.tilt(p, rot, () => kit.add('chinaDecor', porcelainDishGeo(R, { depth: .022, seg: 72, scallop: .005, sx: aspect, sz: 1 })));
 }
 export function cup(kit, p, { tea = 0, spoon = false } = {}) { kit.at(p, .6, () => { kit.add('china', lathe([[0, .003], [.030, .004], [.040, .009], [.070, .017], [.071, .019], [.069, .016], [.038, .003], [0, 0]], 20), CHINA); kit.add('china', lathe([[.054, .0132], [.064, .0160]], 20), COBALT); kit.add('china', [lathe([[.020, .006], [.022, .010], [.026, .018], [.037, .042], [.043, .068], [.0415, .068], [.035, .042], [.022, .014], [0, .012]], 20), tube([[.036, .058, 0], [.056, .060, 0], [.060, .042, 0], [.044, .030, 0], [.031, .032, 0]], .0028, 5, { steps: 10 })], CHINA); kit.add('china', lathe([[.0402, .054], [.0424, .063]], 20), COBALT); if (tea) kit.add('china', put(lathe([[0, 0], [.0385, 0]], 16), [0, .052, 0]), C('#5a2408')); if (spoon) kit.add('metal', [tube([[-.02, .022, .052], [.03, .021, .056], [.078, .026, .046]], .0018, 5, { steps: 8 }), put(new THREE.SphereGeometry(.0115, 8, 6), [-.032, .0215, .050], [0, .1, 0], [1.4, .25, 1])], SILVER); }); }
 export function teapot(kit, p, ry, k = 1) { kit.at(p, ry, () => { const q = [lathe([[0, 0], [.040, 0], [.042, .006], [.064, .030], [.074, .062], [.062, .096], [.036, .112], [.032, .116]], 24, { smoothPts: 18 }), tube([[.062, .040, 0], [.098, .056, 0], [.112, .092, 0], [.132, .112, 0]], t => .0145 - .008 * t, 7, { steps: 12 }), tube([[-.056, .092, 0], [-.106, .096, 0], [-.112, .052, 0], [-.062, .034, 0]], .0052, 6, { steps: 12 }), lathe([[.036, .114], [.030, .124], [.010, .132], [.006, .138], [.011, .147], [0, .153]], 18)]; q.forEach(g => g.scale(k, k, k)); kit.add('china', q, CHINA); const b = lathe([[.0745, .056], [.0735, .070]], 24); b.scale(k, k, k); kit.add('china', b, COBALT); }); }
