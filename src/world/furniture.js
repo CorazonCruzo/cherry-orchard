@@ -61,19 +61,52 @@ export class Lamp {
   update(dt, t) { this.level = damp(this.level, this.target, this.target > this.level ? 1.5 : 2.6, dt); if (this.level < .002 && this.target < .002) this.level = 0; const f = this.level * (1 + .022 * Math.sin(t * 9.1) + .018 * Math.sin(t * 23.7) + .012 * Math.sin(t * 3.3)); this.uLit.value = f; this.light.intensity = f * 1.55; this.down.intensity = f * .42; this.flame.visible = this.level > .015; }
 }
 
-// ── Кисейная занавеска в дверях ─────────────────────────────────────────────
+// ── Кисейные занавески по обеим сторонам главных дверей веранды (живое асинхронное колыхание на ветру) ──
 export function buildCurtain() {
-  const g = new THREE.Group(), w = 1.02, h = 2.56, x0 = H.door.x - H.door.w / 2 + .02, y1 = 2.60, z = H.wall - .085; g.name = 'занавеска';
-  const geo = new THREE.PlaneGeometry(1, 1, 44, 34); geo.translate(.5, -.5, 0);
-  const fn = /* glsl */`
-    vec3 cur(vec3 p){ float u = p.x, v = -p.y, t = uTime, s = swayAt(vec2(.6, 1.9)), w = uWind.z; float open = .40 + .10*v + s*.42*v*v;
-      float pl = sin(u*44. + .9*sin(v*3. + u*5.) + .35*sin(t*.7))*(.026 - .010*v) + sin(u*19. + 1.)*.012; float b = v*v*(1.25 - .25*v);
-      float bill = (s*.95 + .10*w)*b*(.62 + .38*sin(u*3.2 - t*.9)) + .055*w*sin(v*7. - t*2.4 + u*2.2)*v + .030*w*sin(v*13. - t*3.6 + u*5.)*v; bill += .30*s*v*v*smoothstep(.2, 1., u);
-      return vec3(u*${w.toFixed(3)}*open + s*.10*v*v*sin(t*.6), -v*${h.toFixed(3)} + bill*bill*.34, -.02 - bill*.92 + pl*(1. - .45*clamp(bill, 0., 1.))); }`;
-  const opt = { vPars: fn, vMain: 'transformed = cur(position);', vNormal: '{ float e = .006; vec3 a = cur(position), b = cur(position + vec3(e,0.,0.)), c = cur(position + vec3(0.,e,0.)); objectNormal = normalize(cross(b - a, c - a)); }' };
-  const m = std({ map: curtainLace(), transparent: true, side: THREE.DoubleSide, roughness: .95, color: new THREE.Color(.97, .95, .90), depthWrite: true, alphaTest: .06 }, { ...opt, glow: { back: 1.5, fwd: 1.7, pow: 2.6 }, shade: false, fEnd: 'diffuseColor.a = min(1., diffuseColor.a*(1. + .55*pow(1. - abs(dot(normalize(vViewPosition), normal)), 2.)));' });
-  const c = mesh(geo, m, { name: 'кисея' }); c.frustumCulled = false; c.renderOrder = 8; c.position.set(x0, y1, z); c.customDepthMaterial = shadowTwin(m, { map: curtainLace(), alphaTest: .62 }); g.add(c);
-  const rod = [tube([[H.door.x - H.door.w / 2 - .12, y1 + .012, z], [H.door.x + H.door.w / 2 + .12, y1 + .012, z]], .0095, 12)]; for (const s of [-1, 1]) rod.push(put(new THREE.SphereGeometry(.020, 16, 12), [H.door.x + s * (H.door.w / 2 + .135), y1 + .012, z]), tube([[H.door.x + s * (H.door.w / 2 + .07), y1 + .012, z], [H.door.x + s * (H.door.w / 2 + .07), y1 + .012, z + .08]], .006, 8)); for (let i = 0; i < 12; i++) rod.push(put(new THREE.TorusGeometry(.0145, .0019, 6, 18), [x0 + .012 + i * w * .40 / 11.5, y1 + .008, z], [0, Math.PI / 2, 0])); g.add(mesh(merge(rod), M.brassDull, { name: 'карниз занавески' })); return g;
+  const g = new THREE.Group(), h = 2.56, xL = H.door.x - H.door.w / 2 + .02, xR = H.door.x + H.door.w / 2 - .02, y1 = 2.60, z = H.wall - .085; g.name = 'занавеска';
+  const makePanel = ({ x, side, w, openBase, windPt, ph, freq, amp, folds, name }) => {
+    const geo = new THREE.PlaneGeometry(1, 1, 44, 34); geo.translate(.5, -.5, 0);
+    const fn = /* glsl */`
+      uniform vec4 uCurA, uCurB; // uCurA: side, w, openBase, folds; uCurB: ph1, ph2, freqMul, ampMul
+      uniform vec2 uCurWind;
+      vec3 cur(vec3 p){
+        float u = p.x, v = -p.y, t = uTime, s = swayAt(uCurWind), w = uWind.z;
+        float open = uCurA.z + .10*v + s*.40*uCurB.w*v*v;
+        float pl = sin(u*uCurA.w + uCurB.x + .9*sin(v*3. + u*5. + uCurB.y) + .35*sin(t*.7*uCurB.z + uCurB.x))*(.025 - .010*v)
+                 + sin(u*19. + 1. + uCurB.y)*.011;
+        float b = v*v*(1.25 - .25*v);
+        float bill = (s*.92*uCurB.w + .10*w)*b*(.60 + .40*sin(u*3.1 - t*.88*uCurB.z + uCurB.x))
+                   + .052*w*sin(v*7.2 - t*2.35*uCurB.z + u*2.3 + uCurB.y)*v
+                   + .028*w*sin(v*13.4 - t*3.55*uCurB.z + u*4.8 + uCurB.x*1.7)*v;
+        bill += .28*s*uCurB.w*v*v*smoothstep(.2, 1., u);
+        float drift = s*.10*uCurB.w*v*v*sin(t*.58*uCurB.z + uCurB.y);
+        return vec3(uCurA.x*(u*uCurA.y*open + drift), -v*${h.toFixed(3)} + bill*bill*.34, -.02 - bill*.90 + pl*(1. - .45*clamp(bill, 0., 1.)));
+      }`;
+    const uniforms = {
+      uCurA: { value: new THREE.Vector4(side, w, openBase, folds) },
+      uCurB: { value: new THREE.Vector4(ph[0], ph[1], freq, amp) },
+      uCurWind: { value: new THREE.Vector2(...windPt) },
+    };
+    const opt = {
+      uniforms, vPars: fn, vMain: 'transformed = cur(position);',
+      vNormal: `{ float e = .006; vec3 a = cur(position), b = cur(position + vec3(e,0.,0.)), c = cur(position + vec3(0.,e,0.)); objectNormal = normalize(cross(b - a, c - a) * uCurA.x); }`,
+    };
+    const m = std({ map: curtainLace(), transparent: true, side: THREE.DoubleSide, roughness: .95, color: new THREE.Color(.97, .95, .90), depthWrite: true, alphaTest: .06 }, { ...opt, glow: { back: 1.5, fwd: 1.7, pow: 2.6 }, shade: false, fEnd: 'diffuseColor.a = min(1., diffuseColor.a*(1. + .55*pow(1. - abs(dot(normalize(vViewPosition), normal)), 2.)));' });
+    const c = mesh(geo, m, { name }); c.frustumCulled = false; c.renderOrder = 8; c.position.set(x, y1, z); c.customDepthMaterial = shadowTwin(m, { map: curtainLace(), alphaTest: .62 });
+    return c;
+  };
+  // Левая (со стороны столовой) и правая шторы на несоизмеримых частотах и фазах: каждая живёт своей порывистой жизнью!
+  g.add(
+    makePanel({ x: xL, side: 1, w: .96, openBase: .38, windPt: [.30, 1.9], ph: [0, 0], freq: 1.0, amp: 1.0, folds: 44, name: 'кисея левая' }),
+    makePanel({ x: xR, side: -1, w: .94, openBase: .36, windPt: [1.85, 2.05], ph: [2.27, 4.13], freq: .81, amp: .86, folds: 39, name: 'кисея правая' }),
+  );
+  const rod = [tube([[H.door.x - H.door.w / 2 - .12, y1 + .012, z], [H.door.x + H.door.w / 2 + .12, y1 + .012, z]], .0095, 12)];
+  for (const s of [-1, 1]) rod.push(put(new THREE.SphereGeometry(.020, 16, 12), [H.door.x + s * (H.door.w / 2 + .135), y1 + .012, z]), tube([[H.door.x + s * (H.door.w / 2 + .07), y1 + .012, z], [H.door.x + s * (H.door.w / 2 + .07), y1 + .012, z + .08]], .006, 8));
+  for (let i = 0; i < 11; i++) {
+    rod.push(put(new THREE.TorusGeometry(.0145, .0019, 6, 18), [xL + .012 + i * (.96 * .38) / 10.5, y1 + .008, z], [0, Math.PI / 2, 0]));
+    rod.push(put(new THREE.TorusGeometry(.0145, .0019, 6, 18), [xR - .012 - i * (.94 * .36) / 10.5, y1 + .008, z], [0, Math.PI / 2, 0]));
+  }
+  g.add(mesh(merge(rod), M.brassDull, { name: 'карниз занавески' })); return g;
 }
 
 /** Старый дорожный чемодан и зонтик у двери: кто-то уезжает. */

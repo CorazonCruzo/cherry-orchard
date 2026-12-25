@@ -39,11 +39,17 @@ export function frame(profile, w, h, { x = 0, y = 0, z = 0, open = false } = {})
   for (let s = open ? 1 : 0; s < 4; s++) { let l = 0; const q = roll(), horiz = s % 2 === 0; for (let i = 0; i < profile.length - 1; i++) { const [o0, d0] = profile[i], [o1, d1] = profile[i + 1], k = Math.hypot(o1 - o0, d1 - d0), b = pos.length / 3, a0 = P(o0, s), a1 = P(o0, (s + 1) % 4), b0 = P(o1, s), b1 = P(o1, (s + 1) % 4); for (const [p, d, v] of [[a0, d0, l], [b0, d1, l + k], [b1, d1, l + k], [a1, d0, l]]) { pos.push(x + p[0], y + p[1], z + d); uv.push(q[0] + (horiz ? p[0] : p[1]), q[1] + v); } idx.push(b, b + 1, b + 2, b, b + 2, b + 3); l += k; } }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals(); return g;
 }
-/** Филёнка: рамка-калёвка и приподнятое поле. */
-export const fielded = (w, h, x, y, z, k = 1) => [frame([[.030 * k, .013 * k], [.022 * k, .014 * k], [.010 * k, .008 * k], [0, 0]], w - .06 * k, h - .06 * k, { x, y, z }), frame([[0, 0], [-.030 * k, .010 * k]], w - .09 * k, h - .09 * k, { x, y, z }), plane(w - .15 * k, h - .15 * k, x, y, z + .010 * k), plane(w - .02, h - .02, x, y, z)];
+/** Филёнка: рамка-калёвка и приподнятое поле (все плоскости чисто разнесены по глубине — 0 z-fighting и ряби на дверях и буазери!). */
+export const fielded = (w, h, x, y, z, k = 1) => [frame([[.030 * k, .013 * k], [.022 * k, .014 * k], [.010 * k, .008 * k], [0, .0015 * k]], w - .06 * k, h - .06 * k, { x, y, z }), frame([[0, .0015 * k], [-.030 * k, .010 * k]], w - .09 * k, h - .09 * k, { x, y, z }), plane(w - .15 * k, h - .15 * k, x, y, z + .010 * k)];
 /** Дверное полотно с филёнками с обеих сторон. Петля в начале координат, полотно уходит в +x. */
 export function panelDoor(w, h, t = .042, rows = [[.12, .72], [.84, 1.46], [1.58, null]]) {
-  const g = [], s = .105, bot = .20; g.push(bar(s, h, t, [s / 2, h / 2, 0]), bar(s, h, t, [w - s / 2, h / 2, 0])); const R = rows.map(([a, b]) => [Math.max(a, bot), b ?? h - .12]), rails = [[0, R[0][0]]]; R.forEach((q, i) => rails.push([q[1], i < R.length - 1 ? R[i + 1][0] : h])); for (const [a, b] of rails) g.push(bar(w - s * 2 + .004, b - a, t, [w / 2, (a + b) / 2, 0])); const pw = w - s * 2; for (const [a, b] of R) for (const f of [1, -1]) for (const q of fielded(pw + .02, b - a + .02, 0, 0, 0)) g.push(put(q, [w / 2, (a + b) / 2, f * (t / 2 - .013)], [0, f > 0 ? 0 : Math.PI, 0])); return g;
+  const g = [], s = .105, bot = .20; g.push(bar(s, h, t, [s / 2, h / 2, 0]), bar(s, h, t, [w - s / 2, h / 2, 0])); const R = rows.map(([a, b]) => [Math.max(a, bot), b ?? h - .12]), rails = [[0, R[0][0]]]; R.forEach((q, i) => rails.push([q[1], i < R.length - 1 ? R[i + 1][0] : h])); for (const [a, b] of rails) g.push(bar(w - s * 2 + .004, b - a, t, [w / 2, (a + b) / 2, 0])); const pw = w - s * 2;
+  // Сплошной сердечник полотна между филёнками (толщина t - 22 мм) + чистый рельеф филёнок с обеих сторон без щелей и z-fighting
+  for (const [a, b] of R) {
+    g.push(bar(pw + .01, b - a + .01, t - .022, [w / 2, (a + b) / 2, 0], [0, 0, 0], .001));
+    for (const f of [1, -1]) for (const q of fielded(pw + .02, b - a + .02, 0, 0, 0)) g.push(put(q, [w / 2, (a + b) / 2, f * (t / 2 - .011)], [0, f > 0 ? 0 : Math.PI, 0]));
+  }
+  return g;
 }
 export const knob = (x, y, z, s) => [put(lathe([[.004, 0], [.012, .004], [.007, .016], [.008, .024], [.020, .034], [.024, .046], [.019, .058], [0, .062]], 16), [x, y, z], [s * Math.PI / 2, 0, 0]), bar(.036, .17, .006, [x, y - .02, z + s * .002], [0, 0, 0], .002)];
 

@@ -257,26 +257,26 @@ export const cloverCushionTex = () => once('cc', () => {
   };
   for (let i = 0; i < 4; i++) {
     const ox = i * S; c.save(); c.beginPath(); c.rect(ox, 0, S, S); c.clip();
-    // Нижний плотный мягкий слой широких листьев и трав (заполняет проплешины у земли без резких пиков)
+    // Спокойная тёплая подмосковная палитра (оливково-шалфейный тон в гармонии с луговыми злаками — ноль кислотной зелени!)
     for (let k = 0; k < 28; k++) {
       const bx = ox + S * rnd.range(.16, .84), by = S - rnd.range(0, 14);
       const ang = (bx - (ox + S * .5)) / S * 1.25 + rnd.range(-.38, .38);
-      softBlade(bx, by, rnd.range(78, 152), ang, rnd.range(7.5, 13.5), rnd.range(86, 108), rnd.range(30, 42), rnd.range(20, 31));
+      softBlade(bx, by, rnd.range(78, 152), ang, rnd.range(7.5, 13.5), rnd.range(64, 79), rnd.range(16, 25), rnd.range(18, 27));
     }
-    // Пышный ярус широких трилистников клевера и манжетки
+    // Пышный ярус мягких трилистников клевера и манжетки
     for (let k = 0; k < 34; k++) {
       const t = k / 34, cx = ox + S * rnd.range(.14, .86), cy = S - rnd.range(18, 175) * (.55 + .45 * (1 - Math.abs(cx - (ox + S * .5)) / (S * .46)));
-      stem(c, ox + S * .5 + rnd.range(-38, 38), S + 4, cx, cy, 3.2, `hsl(96,28%,${rnd.range(16, 24)}%)`);
-      cloverLeaf(cx, cy, rnd.range(14, 24), rnd() * TAU, rnd.range(88, 112), rnd.range(32, 44), rnd.range(22, 34) + t * 5);
+      stem(c, ox + S * .5 + rnd.range(-38, 38), S + 4, cx, cy, 3.2, `hsl(72,18%,${rnd.range(15, 22)}%)`);
+      cloverLeaf(cx, cy, rnd.range(14, 24), rnd() * TAU, rnd.range(65, 80), rnd.range(17, 26), rnd.range(19, 28) + t * 4);
     }
     // Деликатные головки белого клевера на 2 из 4 плиток (живая весенняя фактура луга)
     if (i === 1 || i === 3) {
       for (let f = 0; f < 3; f++) {
         const fx = ox + S * rnd.range(.24, .76), fy = S - rnd.range(115, 178);
-        stem(c, fx + rnd.range(-12, 12), S, fx, fy, 2.6, '#506430');
+        stem(c, fx + rnd.range(-12, 12), S, fx, fy, 2.6, '#58603c');
         for (let p = 0; p < 14; p++) {
           const a = rnd() * TAU, d = Math.sqrt(rnd()) * 11;
-          c.fillStyle = rnd() < .75 ? 'rgba(242,238,224,.94)' : 'rgba(220,214,196,.90)';
+          c.fillStyle = rnd() < .75 ? 'rgba(238,234,220,.92)' : 'rgba(216,210,192,.88)';
           c.beginPath(); c.arc(fx + Math.cos(a) * d, fy + Math.sin(a) * d * .85, rnd.range(2.6, 4.2), 0, TAU); c.fill();
         }
       }

@@ -11,8 +11,10 @@ import { rng, smooth } from '../core/util.js';
 
 const PI = Math.PI, r = rng(831);
 export const NIGHT_AT = [-7.086, 1.08, 3.30];
-export const HORSE_AT = [-5.02, 0, 4.46];
-const HORSE_RY = -.72;
+export const HORSE_AT = [-3.98, 0, 4.62];
+export const HORSE_RY = -.54;
+export const TOP_AT = [-4.86, 0, 4.78];
+export const YULA_AT = [-5.08, 0, 5.10];
 
 /** «Дорогой, многоуважаемый шкаф!» — светлый усадебный шкаф-витрина карельской берёзы / медового ореха с кремовым фоном полок. */
 function dearCupboard(kit, x, z) {
@@ -150,9 +152,10 @@ function rockingHorse(kit, x, z, ry) {
     }
     const paint = [body, neck, head];
     for (const s of [-1, 1]) {
+      // Ноги точно приходят в верх копыта над перекладинами полозьев (передняя перекладина y_top = .125, задняя = .122 — ноль утопления!)
       paint.push(
-        tube([[s * .066, .545, .176], [s * .070, .49, .204], [s * .082, .36, .262], [s * .074, .24, .345], [s * .076, .098, .420]], t => (.046 - .027 * smooth(.05, .58, t) + .004 * smooth(.8, 1, t)) * Math.sqrt(smooth(-.05, .17, t)), 14, { steps: 30 }),
-        tube([[s * .062, .585, -.168], [s * .070, .52, -.194], [s * .086, .38, -.230], [s * .076, .27, -.345], [s * .078, .098, -.400]], t => (.060 - .040 * smooth(.05, .58, t) + .003 * smooth(.8, 1, t)) * Math.sqrt(smooth(-.05, .19, t)), 14, { steps: 30 }),
+        tube([[s * .066, .545, .176], [s * .070, .49, .204], [s * .082, .37, .262], [s * .074, .26, .345], [s * .076, .148, .420]], t => (.046 - .027 * smooth(.05, .58, t) + .004 * smooth(.8, 1, t)) * Math.sqrt(smooth(-.05, .17, t)), 14, { steps: 30 }),
+        tube([[s * .062, .585, -.168], [s * .070, .52, -.194], [s * .086, .39, -.230], [s * .076, .28, -.345], [s * .078, .145, -.400]], t => (.060 - .040 * smooth(.05, .58, t) + .003 * smooth(.8, 1, t)) * Math.sqrt(smooth(-.05, .19, t)), 14, { steps: 30 }),
       );
       const e = headAt(.055, s * .74, -.004);
       paint.push(put(lathe([[.0085, 0], [.0128, .008], [.0150, .020], [.0138, .036], [.0092, .052], [.0036, .064], [.0004, .069]], 20, { shape: (a, t) => 1 - .62 * Math.exp(-((Math.min(a, TAU - a)) ** 2) / .55) * smooth(.02, .22, t) }), [e.x, e.y, e.z], [.04, s * .55, -s * .16], [1.16, .92, .95]));
@@ -165,7 +168,12 @@ function rockingHorse(kit, x, z, ry) {
       kit.add('dapple', [tube([[.352, 1.20], [.338, 1.02], [.304, .945], [.268, 1.00], [.248, 1.17]].map(([t, a]) => headAt(t, s * a, .0010)), t => .0034 * Math.sin(Math.PI * (.10 + .80 * t)), 8, { steps: 20 }), tube([[.350, 1.22], [.325, 1.36], [.295, 1.38], [.262, 1.30], [.250, 1.18]].map(([t, a]) => headAt(t, s * a, .0002)), t => .0022 * Math.sin(Math.PI * (.10 + .80 * t)), 8, { steps: 18 })], C('#c6bfb2'));
       kit.add('paint', [tube([[.905, .98], [.922, 1.00], [.932, 1.10], [.924, 1.20]].map(([t, a]) => headAt(t, s * a, .0004)), t => .0021 * Math.sin(Math.PI * (.10 + .8 * t)), 6, { steps: 12 }), tube([.80, .84, .88, .92, .955].map(t => headAt(t, s * (2.02 + (t - .9) * .5), .0006)), t => .0011 * (.4 + .6 * t), 5, { steps: 12 })], C('#3a2a26'));
     }
-    kit.add('paint', [-1, 1].flatMap(s => [bar(.034, .030, .058, [s * .076, .092, .425], [0, 0, 0], .008), bar(.034, .030, .058, [s * .078, .092, -.398], [0, 0, 0], .008)]), dark);
+    // Аккуратные копыта, стоящие ровно НА перекладинах полозьев (y = .126 спереди и y = .122 сзади — ни миллиметра в текстуре!)
+    const hoofGeo = () => lathe([[0, 0], [.024, 0], [.025, .005], [.022, .024], [.018, .034], [0, .034]], 18, { shape: a => 1 + .16 * Math.cos(a) });
+    kit.add('paint', [-1, 1].flatMap(s => [
+      put(hoofGeo(), [s * .076, .1255, .422]),
+      put(hoofGeo(), [s * .078, .1220, -.400]),
+    ]), dark);
     // Пышная льняная грива, чёлка и хвост
     const hair = [];
     for (let i = 0; i < 116; i++) {
@@ -241,14 +249,14 @@ function plushPillow(kit, p, rot, { rx = .27, rz = .195, h = .078, tone = '#f2ed
       sheet(44, 10, (u, v) => puff(u, v, false), { uv: (u, v) => [u * 2, v * 1.4] }),
     ], col);
     if (frill) {
-      // Волнистая кружевная оборка по всему шву наволочки
-      const ruffle = sheet(64, 4, (u, v) => {
+      // Воздушная настоящая ажурная кружевная оборка (прошва с фестонами из laceEdge: v=1 пришито к шву, v=0 — резной край!)
+      const ruffle = sheet(72, 5, (u, v) => {
         const a = u * TAU, s = squircle(3.2, rx, rz)(a);
-        const w = v * .042;
-        const wave = .0085 * Math.sin(a * 28) * v + .004 * Math.cos(a * 14) * v;
+        const w = v * .054;
+        const wave = .0075 * Math.sin(a * 26) * v + .0035 * Math.cos(a * 13) * v;
         return V(Math.sin(a) * (s + w), wave, Math.cos(a) * (s + w));
-      }, { uv: (u, v) => [u * 4, v], up: true });
-      kit.add('cloth', ruffle, C('#f7f3e9'));
+      }, { uv: (u, v) => [u * 4.5, 1 - v], up: true });
+      kit.add('pillowLace', ruffle);
     }
   });
 }
@@ -346,11 +354,11 @@ function bed(kit, x, z, ry) {
     }, { up: true });
     kit.add('cloth', turndown, C('#f8f5ec'));
 
-    // 4. ДВЕ настоящие пуховые подушки (большая пышная с кружевной оборкой + уютная голубовато-кремовая думка) и фарфоровая кукла!
-    plushPillow(kit, [0, .675, -L / 2 + .22], [.60, .02, 0], { rx: .325, rz: .215, h: .096, tone: '#f7f2e8', frill: true });
-    plushPillow(kit, [.09, .628, -L / 2 + .36], [.42, -.16, .04], { rx: .215, rz: .155, h: .072, tone: '#ccd6da', frill: true });
-    // Кукла сидит поверх отворота простыни, чуть прислонившись к подушке (туфельки аккуратно лежат сверху на одеяле, без провала!)
-    bisqueDoll(kit, [-.18, .592, -L / 2 + .35], [-.20, .38, .06]);
+    // 4. ДВЕ настоящие пуховые подушки: лежат чисто ПОВЕРХ простыни и отворота, не утопая в одеяле, с воздушным ажурным кружевом!
+    plushPillow(kit, [0, .748, -L / 2 + .18], [.82, .02, 0], { rx: .325, rz: .215, h: .092, tone: '#f7f2e8', frill: true });
+    plushPillow(kit, [.10, .690, -L / 2 + .33], [.58, -.16, .04], { rx: .215, rz: .155, h: .068, tone: '#ccd6da', frill: true });
+    // Кукла сидит чисто поверх одеяла, чуть прислонившись к подушке (туфельки аккуратно на одеяле, без провала!)
+    bisqueDoll(kit, [-.18, .622, -L / 2 + .36], [-.18, .36, .05]);
 
     // 5. Небрежно и мягко накинутый лоскутный плед в ногах кровати (чисто поверх одеяла и свешивается с запасом — без прорезания одеялом!)
     const throwFold = sheet(36, 22, (u, v) => {
@@ -485,20 +493,50 @@ function toySailboat(kit, x, y, z, ry) {
   });
 }
 
-/** Овальные деревянные пяльцы с детской вышивкой крестиком на стене над кроватью. */
+/** Старинный детский сачок для бабочек: тонкое лакированное ясеневое древко, латунная обойма, гнутый обруч с льняной обшивкой и мягко свисающая вниз марлевая сетка. */
+function butterflyNet(kit, x, z, ry) {
+  kit.at([x, 0, z], ry, () => {
+    // Лёгкий естественный наклон к стене (чисто в светлом простенке между шкафом и шторой окна!)
+    kit.tilt([0, 0, 0], [-.13, 0, .02], () => {
+      // Древко из светлого ясеня с точёной ручкой внизу и латунной втулкой у обруча
+      kit.add('wood', [
+        tube([[0, 0, 0], [0, 1.16, 0]], t => .0085 + .0022 * smooth(.12, 0, t), 10, { steps: 14 }),
+        put(lathe([[0, 0], [.0125, .006], [.0135, .016], [.010, .030]], 12), [0, 0, 0]),
+      ], C('#a68052'));
+      kit.add('metal', lathe([[.010, 1.12], [.0118, 1.135], [.0118, 1.185], [.009, 1.195]], 12), BRASS);
+      // Гнутый тростниковый обруч сачка с аккуратной полотняной тесьмой крепления, повёрнутый лицом в комнату
+      const rH = .142, cy = 1.185 + rH;
+      kit.add('wood', put(new THREE.TorusGeometry(rH, .0065, 8, 36), [0, cy, 0], [0, .18, 0]), C('#b89260'));
+      kit.add('cloth', put(new THREE.TorusGeometry(rH - .003, .0075, 6, 36), [0, cy, .003], [0, .18, 0]), C('#ede6d4'));
+      // Воздушный полупрозрачный мешок из марли: крепится по обручу и естественно свисает мягким колоколом вниз и чуть вперёд
+      const bag = sheet(36, 18, (u, v) => {
+        const a = u * TAU, ca = Math.cos(a), sa = Math.sin(a);
+        const rx = rH * ca, ry0 = rH * sa;
+        const rimX = rx * Math.cos(.18), rimZ = -rx * Math.sin(.18);
+        const taper = Math.pow(1 - v * .86, .68);
+        const fold = .009 * Math.sin(a * 6 + v * 3.5) * Math.sin(v * PI);
+        // По мере удаления от обруча (v: 0..1) ткань плавно спадает вниз (гравитация) и мягко отходит от стены вперёд (+z)
+        const droopY = -.34 * Math.pow(v, 1.18) - .04 * (1 - sa) * v;
+        const droopZ = .085 * Math.sin(v * PI * .78) + .035 * v;
+        return V(rimX * taper + fold, cy + ry0 * taper * (1 - .45 * v) + droopY, rimZ * taper + droopZ);
+      }, { uv: (u, v) => [u * 2, v * 2] });
+      kit.add('gauze', bag);
+    });
+  });
+}
+
+/** Овальные деревянные пяльцы с настоящей детской вышивкой крестиком (веточка вишни в веночке) на стене над кроватью. */
 function embroideryHoop(kit, x, y, z, ry) {
   kit.at([x, y, z], ry, () => {
-    const rH = .125;
+    const rH = .128;
     kit.add('wood', [
-      put(new THREE.TorusGeometry(rH, .0085, 8, 36), [0, 0, .008]),
-      bar(.016, .022, .014, [0, rH + .010, .008], [0, 0, 0], .002),
-    ], C('#966e44'));
-    kit.add('metal', bar(.026, .005, .005, [0, rH + .014, .008]), BRASS);
-    // Вышитый крестиком фрагмент из CLOTH_AT.towel (красный мотив на белёном льне)
-    const disc = new THREE.CircleGeometry(rH - .003, 32);
-    const uv = disc.attributes.uv;
-    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * .20 + .06, uv.getY(i));
-    kit.add('weave', onSheet(disc.translate(0, 0, .006), CLOTH_AT.towel));
+      put(new THREE.TorusGeometry(rH, .008, 10, 38), [0, 0, .007]),
+      bar(.015, .022, .013, [0, rH + .010, .007], [0, 0, 0], .002),
+    ], C('#9b7448'));
+    kit.add('metal', bar(.026, .005, .005, [0, rH + .014, .007]), BRASS);
+    // Круг белёного льна с полной вышивкой крестиком из CLOTH_AT.hoop
+    const disc = new THREE.CircleGeometry(rH - .002, 36);
+    kit.add('weave', onSheet(disc.translate(0, 0, .005), CLOTH_AT.hoop));
   });
 }
 
@@ -525,52 +563,194 @@ export function rockingHorseLive(R) {
   };
 }
 
+/** Интерактивный деревянный расписной волчок на коврике детской: по клику встаёт, резво крутится с гироскопической прецессией, слегка гуляет по кругу и мягко ложится на бок. */
+export function spinningTopLive(R) {
+  const k = new Kit();
+  // Остриё волчка строго в (0, 0, 0): латунный наконечник, рубиновый конус, золотой ободок, кобальтовый верх и точёная ручка
+  k.add('metal', lathe([[0, 0], [.003, .004], [.005, .009]], 14), BRASS);
+  k.add('paint', lathe([[.005, .009], [.024, .026], [.043, .045], [.045, .050]], 32), C('#9e342a'));
+  k.add('paint', lathe([[.045, .050], [.046, .056], [.044, .062]], 32), C('#e4cf92'));
+  k.add('paint', lathe([[.044, .062], [.028, .071], [.010, .075]], 32), C('#3c5772'));
+  k.add('wood', lathe([[.010, .075], [.007, .080], [.0065, .102], [.0095, .108], [.006, .112], [0, .113]], 24), C('#ba8f58'));
+  const meshG = k.build('волчок', R);
+
+  const root = new THREE.Group(); root.name = 'волчок';
+  const baseY = .011; // поверхность овального коврика
+  root.position.set(TOP_AT[0], baseY, TOP_AT[2]);
+  const wander = new THREE.Group();
+  const prec = new THREE.Group();
+  const tiltG = new THREE.Group();
+  const spinG = new THREE.Group();
+  spinG.add(meshG); tiltG.add(spinG); prec.add(tiltG); wander.add(prec); root.add(wander);
+
+  // Покой: естественно лежит на боку на коврике
+  let omega = 0, spinAng = .4, precAng = .8, tilt = 1.04, wanderPh = 0, settleY = .008;
+  const apply = () => {
+    spinG.rotation.y = spinAng;
+    tiltG.rotation.z = tilt;
+    prec.rotation.y = precAng;
+    // При наклоне точка опоры чуть приподнимается, чтобы ободок не уходил под коврик
+    prec.position.y = Math.sin(tilt) * .006;
+  };
+  apply();
+  return {
+    group: root,
+    get spinning() { return omega > 1.2; },
+    spin() {
+      omega = Math.min(54, Math.max(44, omega + 28));
+      tilt = .05;
+    },
+    update(dt) {
+      if (omega <= .05 && Math.abs(tilt - 1.04) < .004) return;
+      if (omega > .05) {
+        // Плавное затухание вращения за ~9.5 секунд
+        omega = Math.max(0, omega - (2.4 + omega * .18) * dt);
+        spinAng += omega * dt;
+        // По мере замедления нарастает гироскопическая прецессия и нутация (волчок начинает красиво «гулять» и покачиваться)
+        const slow = 1 - Math.min(1, omega / 26);
+        const targetTilt = .03 + slow * slow * .52 + (omega < 4 ? (1 - omega / 4) * .54 : 0);
+        tilt += (targetTilt - tilt) * Math.min(1, dt * 5.5);
+        precAng += (1.8 + 8.5 * slow) * dt;
+        wanderPh += (1.1 + 1.4 * slow) * dt;
+        const rad = .048 * Math.min(1, omega / 16) * (.45 + .55 * Math.sin(wanderPh * .7));
+        wander.position.x += (Math.cos(wanderPh) * rad - wander.position.x) * Math.min(1, dt * 4);
+        wander.position.z += (Math.sin(wanderPh * 1.3) * rad - wander.position.z) * Math.min(1, dt * 4);
+      } else {
+        omega = 0;
+        tilt += (1.04 - tilt) * Math.min(1, dt * 7);
+        precAng += (1.04 - tilt) * 2.2 * dt;
+      }
+      apply();
+      void settleY;
+    },
+  };
+}
+
+/** Интерактивная русская юла на коврике детской: по клику ручка-стержень нажимается вниз и раскручивает полосатый жестяной корпус. */
+export function yulaLive(R) {
+  // Неподвижная подставка + центральная ось с нажимной ручкой (не крутится вокруг Y, зато физически нажимается вниз!)
+  const baseK = new Kit();
+  baseK.add('rubber', lathe([[0, 0], [.026, 0], [.027, .005], [.022, .012], [.012, .016], [0, .016]], 24));
+  baseK.add('metal', lathe([[.004, .014], [.004, .112]], 10), C('#c8c3b8'));
+  const baseG = baseK.build('юла-основа', R);
+
+  const handleK = new Kit();
+  handleK.add('metal', lathe([[.0055, .072], [.0055, .128]], 10), C('#d0cbc0'));
+  handleK.add('paint', lathe([[0, .124], [.016, .126], [.021, .135], [.018, .145], [.008, .149], [0, .150]], 20), C('#a8352d'));
+  const handleG = handleK.build('юла-ручка', R);
+
+  // Вращающийся полосатый купол юлы (крем, вишня, кобальт, охра, шалфей + асимметричный «цветок»-маркер, чтобы вращение было живо видно глазом!)
+  const bodyK = new Kit();
+  bodyK.add('paint', lathe([[.010, .016], [.032, .025], [.056, .042], [.064, .052]], 36), C('#b23b32'));
+  bodyK.add('paint', lathe([[.064, .052], [.065, .059], [.061, .066]], 36), C('#eadcb6'));
+  bodyK.add('paint', lathe([[.061, .066], [.048, .079], [.030, .088]], 36), C('#3e5b78'));
+  bodyK.add('paint', lathe([[.030, .088], [.016, .094], [.008, .096]], 36), C('#d4a84e'));
+  // Яркие декоративные ромбики по экватору купола, чтобы скорость вращения сразу считывалась визуально
+  for (let i = 0; i < 6; i++) {
+    const a = i / 6 * TAU;
+    bodyK.add('paint', put(new THREE.SphereGeometry(.009, 8, 6), [Math.sin(a) * .061, .058, Math.cos(a) * .061], [0, 0, 0], [1, .6, .4]), C(i % 2 ? '#c43e36' : '#3a5672'));
+  }
+  const bodyG = bodyK.build('юла-корпус', R);
+
+  const root = new THREE.Group(); root.name = 'юла';
+  root.position.set(YULA_AT[0], .011, YULA_AT[2]);
+  const wobble = new THREE.Group();
+  const bodySpin = new THREE.Group();
+  bodySpin.add(bodyG);
+  wobble.add(baseG, bodySpin, handleG);
+  root.add(wobble);
+
+  let omega = 0, ang = 0, pumpT = 0, wobPh = 0;
+  return {
+    group: root,
+    get spinning() { return omega > 1.2; },
+    spin() {
+      pumpT = 1.0; // физически нажимаем шток юлы вниз и отпускаем!
+      omega = Math.min(62, Math.max(50, omega + 32));
+    },
+    update(dt) {
+      if (pumpT > 0) {
+        pumpT = Math.max(0, pumpT - dt * 2.8);
+        const stroke = Math.sin(pumpT * PI);
+        handleG.position.y = -.036 * stroke;
+      } else {
+        handleG.position.y = 0;
+      }
+      if (omega <= .05) {
+        wobble.rotation.x *= .88; wobble.rotation.z *= .88;
+        return;
+      }
+      omega = Math.max(0, omega - (2.0 + omega * .15) * dt);
+      ang += omega * dt;
+      bodySpin.rotation.y = ang;
+      const slow = 1 - Math.min(1, omega / 24);
+      wobPh += (4.5 + slow * 6.5) * dt;
+      const amp = .02 + .085 * slow * (omega > 1.5 ? 1 : omega / 1.5);
+      wobble.rotation.x = Math.sin(wobPh) * amp;
+      wobble.rotation.z = Math.cos(wobPh) * amp;
+    },
+  };
+}
+
 export function buildNursery(kit) {
   const R = room('nursery');
   dearCupboard(kit, -4.38, R.z0 + .025);
-  // Кровать изголовьем в кадр: пышные кружевные подушки, пуховое одеяло и фарфоровая кукла!
-  bed(kit, -6.80, 5.14, 0);
-  occupy(HORSE_AT[0], HORSE_AT[2], .34, .92, { ry: HORSE_RY, y0: .05, y1: .6 });
+  // Кровать стоит изголовьем вплотную к левой стене (x = R.x0) — уютно, естественно и с пышными подушками у изголовья!
+  bed(kit, R.x0 + .90, 5.38, PI / 2);
+  // Запись в карту floorAO с малой нижней границей (y0 = .005), чтобы полозья лошадки отбрасывали ясную мягкую тень на коврик!
+  occupy(HORSE_AT[0], HORSE_AT[2], .34, .92, { ry: HORSE_RY, y0: .005, y1: .62, walk: false });
+  occupy(TOP_AT[0], TOP_AT[2], .14, .14, { y0: .004, y1: .12, walk: false });
+  occupy(YULA_AT[0], YULA_AT[2], .18, .18, { y0: .004, y1: .15, walk: false });
 
-  // ── Пастельный овальный плетёный коврик в центре детской (в гармонии с ситцевыми обоями!) ──
-  kit.at([-4.95, 0, 5.05], .12, () => {
+  // ── Пастельный овальный плетёный коврик в центре детской + мягкая контактная тень по краю на полу ──
+  kit.at([-4.68, 0, 4.92], .10, () => {
     const rx = 1.24, rz = .84;
-    const oval = sheet(44, 14, (u, v) => {
+    const oval = sheet(48, 14, (u, v) => {
       const a = u * TAU, q = v;
-      const y = .003 + .007 * smooth(1, .88, q) + .0014 * Math.sin(a * 5 + q * 7);
+      const y = .003 + .008 * smooth(1, .86, q) + .0014 * Math.sin(a * 5 + q * 7);
       return V(Math.sin(a) * rx * q, y, Math.cos(a) * rz * q);
     }, { uv: (u, v) => [.5 + Math.sin(u * TAU) * .48 * v, .5 + Math.cos(u * TAU) * .48 * v], up: true });
     kit.add('weave', onSheet(oval, CLOTH_AT.stitch));
+    // Контактная тень под внешним краем овала (приземляет ковёр на деревянные половицы)
+    const rimSh = sheet(48, 4, (u, v) => {
+      const a = u * TAU, rad = lerp(.96, 1.07, v);
+      return V(Math.sin(a) * rx * rad, .0018, Math.cos(a) * rz * rad);
+    }, { uv: (u, v) => [u, v], up: true });
+    kit.add('rugShadow', rimSh);
   });
 
-  // ── Детские следы эпохи: серсо у стены рядом со шкафом, расписной барабанчик у кровати ──
+  // ── Детские следы эпохи: серсо, винтажный сачок для бабочек у окна, расписной барабанчик и кубики Азбуки на полу! ──
   cersoGame(kit, -5.24, R.z0 + .04);
-  toyDrum(kit, -5.88, 5.38, .45);
+  butterflyNet(kit, -3.44, R.z0 + .16, -.08);
+  toyDrum(kit, -5.45, 5.45, .45);
 
-  // ── Столик юного акварелиста у окна в сад: акварель, баночка, кисти, детский рисунок сада, кубики Азбуки и сказка ──
+  // Деревянные кубики старой Азбуки (А, В, Ж, Ѣ, Ѳ) — на полу у края коврика рядом с волчком и юлой!
+  {
+    const s = .054;
+    const floorBlock = (bx, by, bz, a, faces) => {
+      if (by < .01) occupy(bx, bz, s * 1.4, s * 1.4, { y0: .002, y1: s, walk: false });
+      kit.at([bx, by + s / 2, bz], a, () => {
+        const f = [[0, 0, 0], [0, PI / 2, 0], [0, PI, 0], [0, -PI / 2, 0], [-PI / 2, 0, 0]];
+        kit.add('print', f.map((q, i) => onSheet(put(plane(s, s, 0, 0, s / 2, false), [0, 0, 0], q), AT.block(faces[i % faces.length]))));
+      });
+    };
+    const rugY = .010;
+    floorBlock(-5.18, rugY, 4.46, .28, [1, 4, 2, 5, 0]);
+    floorBlock(-5.11, rugY, 4.43, .14, [2, 5, 0, 3, 1]);
+    floorBlock(-5.15, rugY + s, 4.45, .52, [0, 3, 1, 4, 2]);
+    floorBlock(-5.05, rugY, 4.54, -.42, [3, 0, 5, 2, 4]);
+    floorBlock(-5.25, rugY, 4.56, .68, [4, 1, 3, 0, 5]);
+  }
+
+  // ── Столик юного акварелиста у окна в сад: акварель, баночка, кисти, детский рисунок сада и раскрытая «СКАЗКА» ──
   const o = opening('nursery-1'), X = o.c + .02, Z = 3.26;
   occupy(X, Z, .86, .56, { y0: .48, y1: .58 });
   table(kit, X, Z, .86, .56, { h: .575, tone: C('#d4cab0'), bin: 'paint', r: .03, legR: .024, apron: .07 });
   plainChair(kit, X + .32, Z + .52, PI - .5, .70, C('#b9ad90'));
   occupy(X + .32, Z + .52, .30, .30, { y0: .28, y1: .33 });
   kit.at([X, .5765, Z], 0, () => {
-    const s = .052;
-    const block = (x, y, z, a, faces) => kit.at([x, y + s / 2, z], a, () => {
-      const f = [[0, 0, 0], [0, PI / 2, 0], [0, PI, 0], [0, -PI / 2, 0], [-PI / 2, 0, 0]];
-      kit.add('print', f.map((q, i) => onSheet(put(plane(s, s, 0, 0, s / 2, false), [0, 0, 0], q), AT.block(faces[i % faces.length]))));
-    });
-    block(.255, 0, .06, .34, [0, 3, 1, 4, 5]);
-    block(.320, 0, .035, .22, [1, 4, 2, 5, 3]);
-    block(.286, s, .050, .52, [2, 5, 0, 1, 4]);
-    block(.356, 0, .148, -.36, [3, 0, 5, 2, 1]);
-    // Волчок лёг на бок
-    kit.tilt([.135, .028, .175], [.0, .7, 1.18], () => {
-      kit.add('paint', lathe([[0, -.030], [.004, -.026], [.018, -.012], [.033, .004]], 26), C('#8a3428'));
-      kit.add('paint', lathe([[.033, .004], [.036, .010], [.033, .016]], 26), C('#d8c48c'));
-      kit.add('paint', lathe([[.033, .016], [.018, .024], [.007, .028], [.0055, .054], [.007, .058], [0, .060]], 26), C('#3c5566'));
-    });
     // Раскрытая книга «СКАЗКА»
-    kit.at([-.22, .001, .09], .14, () => {
+    kit.at([-.20, .001, .09], .14, () => {
       const page = sd => sheet(14, 4, (u, v) => {
         const q = sd < 0 ? 1 - u : u;
         return V(sd * q * .145, .004 + .020 * Math.sin(Math.min(1, q * 1.9) * PI * .56) * (1 - q * .72), (v - .5) * .190);
@@ -579,19 +759,55 @@ export function buildNursery(kit) {
       kit.add('hide', bar(.304, .004, .200, [0, .002, 0], [0, 0, 0], .001), C('#5a3322'));
     });
     // Детский акварельный рисунок вишнёвого сада (AT.shade) + открытая коробка акварели и баночка с водой!
-    kit.at([.03, .0015, -.12], -.10, () => kit.add('print', onSheet(put(plane(.20, .175, 0, 0, 0, false), [0, 0, 0], [-PI / 2, 0, 0]), AT.shade)));
-    watercolorSet(kit, -.22, 0, -.14, .22);
+    kit.at([.12, .0015, -.04], -.12, () => kit.add('print', onSheet(put(plane(.22, .19, 0, 0, 0, false), [0, 0, 0], [-PI / 2, 0, 0]), AT.shade)));
+    watercolorSet(kit, -.20, 0, -.14, .22);
   });
 
-  // ── Комодик: деревянный парусник с парусами, фарфоровая пастушка и латунный ночник ──
-  occupy(R.x0 + .234, 3.30, .44, .78, { y1: .84 });
+  // ── Изящный усадебный комодик на 4 точёных ножках: светлая карельская берёза / медовый орех, резной подзор, латунные ручки-скобки ──
+  occupy(R.x0 + .234, 3.30, .44, .78, { y0: .02, y1: .84 });
   kit.at([R.x0 + .026, 0, 3.30], PI / 2, () => {
     const w = .74, d = .40;
-    const g = [bar(w, .66, d - .02, [0, .44, d / 2 - .01], [0, 0, 0], .008), bar(w + .05, .028, d + .03, [0, .80, d / 2 + .005], [0, 0, 0], .010)];
-    for (const s of [-1, 1]) g.push(put(lathe([[.012, 0], [.020, .02], [.014, .05], [.026, .10]], 14), [s * (w / 2 - .05), 0, d - .05]));
-    for (let i = 0; i < 3; i++) for (const q of fielded(w - .06, .19, 0, .215 + i * .212, d - .010, .7)) g.push(q);
-    kit.add('wood', g, C('#7e5432'));
-    kit.add('metal', [0, 1, 2].flatMap(i => [-1, 1].map(s => ball(.013, [s * .20, .215 + i * .212, d + .012], 12))), BRASS);
+    const body = [
+      // Корпус стоит строго на ножках (y = .145..0.785), столешница с изящным профилем на y = .802
+      bar(w, .64, d - .02, [0, .465, d / 2 - .01], [0, 0, 0], .007),
+      bar(w + .024, .022, d + .006, [0, .155, d / 2 - .002], [0, 0, 0], .005), // нижний цокольный обвод
+      bar(w + .052, .026, d + .032, [0, .802, d / 2 + .006], [0, 0, 0], .009), // профилированная крышка
+    ];
+    // Все 4 точёные антикварные ножки (передние И задние!), плотно уходящие в корпус (y = 0..0.155)
+    const legProf = [[.009, 0], [.016, .012], [.011, .028], [.019, .056], [.015, .092], [.024, .126], [.026, .158]];
+    for (const sx of [-1, 1]) for (const sz of [.052, d - .052]) {
+      body.push(put(lathe(legProf, 16), [sx * (w / 2 - .052), 0, sz]));
+    }
+    // Фигурная волнистая передняя царга между передними ножками
+    const apron = new THREE.Shape();
+    apron.moveTo(-(w / 2 - .06), .148); apron.lineTo(w / 2 - .06, .148);
+    apron.lineTo(w / 2 - .06, .096);
+    apron.quadraticCurveTo(w * .24, .106, 0, .084);
+    apron.quadraticCurveTo(-w * .24, .106, -(w / 2 - .06), .096);
+    apron.closePath();
+    body.push(put(sawn(apron, .016, 12, .003), [0, 0, d - .042]));
+    // 3 ящика с деликатными утопленными филёнками
+    for (let i = 0; i < 3; i++) for (const q of fielded(w - .072, .178, 0, .262 + i * .202, d - .010, .62)) body.push(q);
+    // Благородный светлый медовый орех / карельская берёза (в гармонии со шкафом и ситцевыми обоями!)
+    kit.add('wood', body, C('#a6784b'));
+    // Тонкая тёмная окантовка между ящиками для изящества
+    kit.add('wood', [0, 1].map(i => bar(w - .04, .010, .012, [0, .362 + i * .202, d - .010], [0, 0, 0], .002)), C('#78502e'));
+    // Антикварные латунные ручки-скобки на овальных накладках и замочные скважины по центру ящиков
+    const pulls = [];
+    for (let i = 0; i < 3; i++) {
+      const py = .262 + i * .202;
+      // Центральная накладка замочной скважины
+      pulls.push(put(new THREE.CylinderGeometry(.010, .010, .004, 12), [0, py, d - .002], [PI / 2, 0, 0], [.72, 1, 1.35]));
+      for (const s of [-1, 1]) {
+        const px = s * .205;
+        // Овальная розетка + висячая полукруглая скобка
+        pulls.push(
+          put(new THREE.CylinderGeometry(.016, .016, .004, 14), [px, py + .004, d - .001], [PI / 2, 0, 0], [1.25, 1, .80]),
+          put(new THREE.TorusGeometry(.017, .0028, 6, 16, PI), [px, py + .002, d + .008], [PI, 0, 0]),
+        );
+      }
+    }
+    kit.add('metal', pulls, BRASS);
     kit.add('cloth', sheet(24, 14, (u, v) => { const a = u * 2 - 1, s = v * .46, z = d + .022 - s; return s < 0 ? V(0, 0, 0) : V(a * .30, .8175 + .001 * Math.sin(u * 20), Math.max(z, .03)); }, { up: true }), C('#ece5d4'));
     // Игрушечный парусник
     toySailboat(kit, -.22, .816, .21, .92);
@@ -626,10 +842,10 @@ export function buildNursery(kit) {
     });
   }
 
-  // ── Картины и следы детства на стене над кроватью (слева в кадре) и на дальней стене ──
-  picture(kit, [R.x0 + .016, 1.66, 4.86], PI / 2, .44, .34, AT.water, { k: .38, gilt: C('#7a5332'), bin: 'wood', lean: .02 });
-  embroideryHoop(kit, R.x0 + .014, 1.56, 5.56, PI / 2);
-  picture(kit, [-5.80, 1.62, R.z1 - .012], PI, .34, .27, AT.engraving, { k: .30, gilt: C('#6b482c'), bin: 'wood' });
+  // ── Картины и пяльцы в изящном тонком старинном багете (над изголовьем развёрнутой кровати и на дальней стене) ──
+  picture(kit, [R.x0 + .012, 1.66, 5.14], PI / 2, .44, .34, AT.water, { k: .24, gilt: C('#88603c'), bin: 'wood', slip: BRASS, lean: .015 });
+  embroideryHoop(kit, R.x0 + .012, 1.60, 5.74, PI / 2);
+  picture(kit, [-5.80, 1.62, R.z1 - .010], PI, .34, .27, AT.engraving, { k: .22, gilt: C('#785232'), bin: 'wood', slip: BRASS, lean: .015 });
 }
 
 export function nightLight(glow) {

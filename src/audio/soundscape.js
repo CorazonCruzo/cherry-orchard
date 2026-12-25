@@ -65,6 +65,29 @@ export class Soundscape {
     setTimeout(() => { try { p.disconnect(); } catch {} }, 1800);
   }
   page() { if (!this.on || !this.ctx) return; this.burst(this.white, { f: 2400, f1: 5200, q: .8, a: .04, d: .16, gain: .035, p: this.samPan }); }
+  /** Звук детского волчка (мягкий деревянный шелест) или поющей жестяной юлы (тёплое переливчатое гудение с плавным спадом тона). */
+  spinTop(isYula = false) {
+    if (!this.on || !this.ctx) return;
+    const c = this.ctx, t = c.currentTime + .01, p = this.home;
+    // Короткий щелчок запуска / нажатия ручки
+    this.burst(this.pink, { f: isYula ? 1150 : 620, f1: isYula ? 1850 : 380, q: 2.2, a: .004, d: .07, gain: .14, p });
+    const dur = isYula ? 6.2 : 5.2;
+    const master = c.createGain();
+    master.gain.setValueAtTime(0, t);
+    master.gain.linearRampToValueAtTime(isYula ? .048 : .034, t + .18);
+    master.gain.exponentialRampToValueAtTime(.0008, t + dur);
+    master.connect(p);
+    const ratios = isYula ? [[1, 1, 'triangle'], [1.5, .55, 'sine'], [2.0, .38, 'sine'], [2.98, .18, 'sine']] : [[1, 1, 'sine'], [2.02, .35, 'triangle']];
+    const f0 = isYula ? 310 : 190, f1 = isYula ? 148 : 96;
+    for (const [k, a, type] of ratios) {
+      const o = c.createOscillator(), g = c.createGain();
+      o.type = type; g.gain.value = a;
+      o.frequency.setValueAtTime(f0 * k, t);
+      o.frequency.exponentialRampToValueAtTime(f1 * k, t + dur);
+      o.connect(g).connect(master); o.start(t); o.stop(t + dur + .1);
+    }
+    this.burst(this.pink, { f: isYula ? 720 : 480, f1: 240, q: 2.6, a: .12, d: dur * .65, gain: isYula ? .035 : .055, p });
+  }
   /** «Отдалённый звук, точно с неба, звук лопнувшей струны, замирающий, печальный». */
   string() { const c = this.ctx, t = c.currentTime + .05, p = this.spot(34, 26), g = c.createGain(), w = c.createGain(); w.gain.value = 1.5; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.22, t + .008); g.gain.setTargetAtTime(.10, t + .02, .25); g.gain.setTargetAtTime(0, t + .8, 1.9); g.connect(p); g.connect(w).connect(this.hall); [[1, 1, 'triangle'], [2.003, .42, 'sine'], [3.01, .26, 'sine'], [4.03, .15, 'sine'], [5.07, .09, 'sine']].forEach(([k, a, type]) => { const o = c.createOscillator(), q = c.createGain(); o.type = type; o.frequency.setValueAtTime(196 * k * 1.12, t); o.frequency.exponentialRampToValueAtTime(174 * k, t + .16); o.frequency.exponentialRampToValueAtTime(139 * k, t + 6); q.gain.value = a; o.connect(q).connect(g); o.start(t); o.stop(t + 9); }); this.burst(this.white, { f: 3100, f1: 700, q: 2, a: .001, d: .05, gain: .05, p, wet: 1 }); }
   axe() { const p = this.spot(38, 2); for (let i = 0; i < 5; i++) this.burst(this.brown, { type: 'bandpass', f: 330, f1: 180, q: 2.5, a: .002, d: .10, gain: 1.3, p, wet: 1.1, at: i * 1.45 + this.r() * .12 }); }

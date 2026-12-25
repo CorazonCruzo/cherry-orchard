@@ -76,8 +76,9 @@ const vertex = /* glsl */`
     #ifndef STILL
       detail = uDetail.x;
       folds = uDetail.y;
-      float flutter = sin(uTime*(4.1+seed*2.3) + 23.*seed + p.x);
-      axis = normalize(axis + (.04 + .20 * uWind.z)*flutter*x);
+      // Мягкое, плавное дыхание лепестков без быстрого дрожания — на неподвижной камере цветущий сад спокоен и не рябит
+      float flutter = sin(uTime*(1.65+seed*1.05) + 19.*seed + p.x*.6);
+      axis = normalize(axis + (.012 + .062 * uWind.z)*flutter*x);
     #endif
     vec3 n = normalize(cross(x,axis));
     #ifdef LEAF

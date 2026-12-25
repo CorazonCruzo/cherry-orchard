@@ -20,8 +20,8 @@ let TREE_OBS = [];
 export function setTreeObstacles(list) { TREE_OBS = list ?? []; }
 /** Где можно стоять: настил без стола и стульев, ступени, дорожка и луг у неё, комнаты без мебели. */
 export function canStand(x, z) {
-  if (Math.abs(x - H.door.x) < .62 && z >= H.wall - .45 && z <= 3.10) return true;
-  if (x > H.x0 + .30 && x < H.x1 - .30 && z > H.front + .30 && z < H.wall - .26) { if (Math.abs(x - T.x) < T.w / 2 + .26 && Math.abs(z - T.z) < T.d / 2 + .26) return false; return !CHAIRS.some(c => Math.hypot(c.x - x, c.z - z) < .32); }
+  if (Math.abs(x - H.door.x) < .72 && z >= H.wall - .65 && z <= 3.30) return true;
+  if (x > H.x0 + .26 && x < H.x1 - .26 && z > H.front + .26 && z < H.wall - .20) { if (Math.abs(x - T.x) < T.w / 2 + .18 && Math.abs(z - T.z) < T.d / 2 + .18) return false; return !CHAIRS.some(c => Math.hypot(c.x - x, c.z - z) < .20); }
   const s = H.steps; if (x > s.x0 + .2 && x < s.x1 - .2 && z <= H.front + .32 && z > -4) return true;
   if (z >= H.wall - .32) return canStandInside(x, z);
   if (z <= -3.35 && z > -36 && Math.abs(x - pathX(z)) < pathHalf(z) + 3.8) {

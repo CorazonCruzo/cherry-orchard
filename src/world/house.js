@@ -66,7 +66,7 @@ export function buildHouse() {
   // ── Двери ──
   const dz = wall + .02, leafW = D.w / 2 - .01, leafH = D.h, panes = []; const casingD = s => plank(.13, 2.86, .045, [D.x + s * (D.w / 2 + .055), 1.43, wall - .028]); trim.push(casingD(-1), casingD(1), plank(D.w + .34, .14, .05, [D.x, 2.86, wall - .03]), plank(D.w + .46, .04, .13, [D.x, 2.945, wall - .05]), plank(D.w, .06, .09, [D.x, D.h + .035, wall + .04]), plank(D.w + .1, .03, .34, [D.x, -.002, wall + .08]));
   for (let i = 0; i <= 4; i++) trim.push(plank(.026, .33, .035, [D.x + (i / 4 - .5) * (D.w - .03), 2.625, wall + .04])); glassy.push(put(new THREE.PlaneGeometry(D.w, .33), [D.x, 2.625, wall + .045], [0, Math.PI, 0])); for (const s of [-1, 1]) trim.push(plank(.05, 2.8, .13, [D.x + s * (D.w / 2 + .015), 1.4, wall + .06]));
-  const leaf = side => { const g = new THREE.Group(), t = [], w = leafW, th = .044, X = x => side * x; t.push(plank(.095, leafH, th, [X(.0475), leafH / 2, 0]), plank(.085, leafH, th, [X(w - .0425), leafH / 2, 0]), plank(w, .11, th, [X(w / 2), leafH - .055, 0]), plank(w, .20, th, [X(w / 2), .10, 0]), plank(w, .10, th, [X(w / 2), .74, 0]), plank(w - .24, .42, .018, [X(w / 2), .45, 0], undefined, .016)); const gw = w - .18, gx = .095 + gw / 2, y0_ = .79, y1_ = leafH - .11; t.push(plank(.022, y1_ - y0_, .032, [X(gx), (y0_ + y1_) / 2, 0])); for (let i = 1; i < 4; i++) t.push(plank(gw, .022, .032, [X(gx), lerp(y0_, y1_, i / 4), 0]));
+  const leaf = side => { const g = new THREE.Group(), t = [], w = leafW, th = .044, X = x => side * x; const px = .095 + (w - .18) / 2; t.push(plank(.095, leafH, th, [X(.0475), leafH / 2, 0]), plank(.085, leafH, th, [X(w - .0425), leafH / 2, 0]), plank(w, .11, th, [X(w / 2), leafH - .055, 0]), plank(w, .20, th, [X(w / 2), .10, 0]), plank(w, .10, th, [X(w / 2), .74, 0]), plank(w - .15, .53, .018, [X(px), .445, 0], undefined, .002), plank(w - .24, .40, .030, [X(px), .445, 0], undefined, .010), plank(w - .18, .022, .036, [X(px), .208, 0], undefined, .003), plank(w - .18, .022, .036, [X(px), .682, 0], undefined, .003), plank(.022, .49, .036, [X(.104), .445, 0], undefined, .003), plank(.022, .49, .036, [X(w - .094), .445, 0], undefined, .003)); const gw = w - .18, gx = .095 + gw / 2, y0_ = .79, y1_ = leafH - .11; t.push(plank(.022, y1_ - y0_, .032, [X(gx), (y0_ + y1_) / 2, 0])); for (let i = 1; i < 4; i++) t.push(plank(gw, .022, .032, [X(gx), lerp(y0_, y1_, i / 4), 0]));
     g.add(mesh(merge(t), M.trim)); const pane = mesh(put(new THREE.PlaneGeometry(gw, y1_ - y0_), [X(gx), (y0_ + y1_) / 2, 0]), M.glass({ min: .10, max: .85, pow: 2.2, shade: true, env: 1.4, depth: false }), { cast: false }); g.add(pane); for (const s of [-1, 1]) { const k = mesh(merge([put(lathe([[.004, 0], [.010, .006], [.007, .02], [.017, .034], [.019, .046], [.012, .056], [0, .058]], 14), [0, 0, 0], [s * Math.PI / 2, 0, 0]), plank(.034, .15, .005, [0, .02, s * .002])]), M.brassDull); k.position.set(X(w - .043), 1.02, s * .023); g.add(k); } g.position.set(D.x - side * (D.w / 2 - .005), 0, dz + .05); return g; };
   const left = leaf(1), right = leaf(-1); left.rotation.y = -2.25; right.rotation.y = 1.86; left.name = 'створка левая'; right.name = 'створка правая'; root.add(left, right);
   add(trim, M.trim, 'обвязка'); add(fine, M.trimFine, 'наличники');
@@ -74,42 +74,86 @@ export function buildHouse() {
   // ── Ступени ──
   const st = H.steps, steps = [], sw = st.x1 - st.x0, sx = (st.x0 + st.x1) / 2; for (let i = 0; i < st.n; i++) { const y = -st.rise * (i + 1) + (i === st.n - 1 ? 0 : 0), z = front - .06 - st.run * (i + .5); if (i < st.n - 1 || true) for (let k = 0; k < 2; k++) steps.push(plank(sw, .04, .158, [sx, y - .02 + r.range(-.002, .001), z + .155 - .075 - k * .163], [r.range(-.008, .008), 0, r.range(-.0025, .0025)], .009)); steps.push(plank(sw - .06, st.rise - .04, .022, [sx, y - .04 - (st.rise - .04) / 2 + .0, z - .13], undefined, .003)); steps.push(plank(sw - .06, st.rise - .04, .022, [sx, y + (st.rise - .04) / 2, z + .165], undefined, .003)); }
   for (const s of [st.x0 + .03, st.x1 - .03]) steps.push(plank(.05, .22, Math.hypot(st.n * st.run, st.n * st.rise) + .1, [s, -.42, front - .06 - st.n * st.run / 2], [-Math.atan2(st.rise, st.run), 0, 0])); add(steps, M.grey, 'ступени');
-  // ── Крыша, верх дома, мезонин (усадебная фальцевая кровля и кирпичные трубы с распушкой и дымником) ──
-  const roofM = std({ color: 0x4b5f55, roughness: .74, metalness: .14 }, {
+  // ── Крыша, верх дома, мезонин (усадебная фальцевая кровля «ярь-медянка», подшивные свесы с кобылками, водосточные трубы с воронками и русские кирпичные трубы с выдрой, распушкой и просечным дымником) ──
+  const roofM = std({ color: 0x3b5346, roughness: .64, metalness: .22, side: THREE.DoubleSide }, {
     fPars: 'float rh(vec2 p){ return fract(sin(dot(p, vec2(41.3,289.1)))*43758.5); } float rn(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f); return mix(mix(rh(i),rh(i+vec2(1,0)),f.x),mix(rh(i+vec2(0,1)),rh(i+vec2(1,1)),f.x),f.y); }',
     fColor: /* glsl */`{
-      float k = rn(vWPos.xz*vec2(.9,.55))*.62 + rn(vWPos.xz*vec2(3.6,2.1))*.38;
-      // Горизонтальные лежачие фальцы листов (шаг ~1.28 м) с мягкой fwidth-фильтрацией без ряби
+      // Живописная ровная покраска листового кровельного железа (традиционная русская зелёная «ярь-медянка» без грязно-коричневых пятен)
+      float sheetTone = rh(vec2(floor(vWPos.x / .62), floor(vWPos.z * .78 + .15)));
+      float k = rn(vWPos.xz * vec2(.65, .45)) * .55 + rn(vWPos.xz * vec2(2.4, 1.6)) * .45;
+      // Мягкие лежачие фальцы листов (шаг ~1.28 м) с защитой от ряби на дистанции
+      float fwz = fwidth(vWPos.z * .78);
       float lap = abs(fract(vWPos.z * .78 + .15) - .5);
-      float fw = max(.012, fwidth(vWPos.z * .78) * 1.8);
-      float seam = 1. - smoothstep(.0, fw, .5 - lap);
-      diffuseColor.rgb *= (.84 + .28 * k) * (1. - .16 * seam);
-      // Благородная патина и лёгкая ржавчина по швам и низу скатов
-      float rust = smoothstep(.70, .89, k + seam * .14) * .42;
-      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.22, .11, .06), rust);
+      float seam = (1. - smoothstep(.0, max(.014, fwz * 1.6), .5 - lap)) * smoothstep(.32, .10, fwz);
+      diffuseColor.rgb *= (.88 + .12 * sheetTone + .10 * k) * (1. - .14 * seam);
+      // Благородное лёгкое выгорание краски на солнце к коньку (сизовато-зелёная патина, а не коричневая ржавчина)
+      float sunFade = smoothstep(4.6, 7.6, vWPos.y) * .16;
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.24, .34, .29), sunFade);
     }`,
   });
-  const roof = [], ironParts = [];
+  const roof = [], ironParts = [], eaveTrim = [];
   const slope = (xa, xb, za, ya, zb, yb) => {
     const L = Math.hypot(zb - za, yb - ya), a = Math.atan2(yb - ya, zb - za), w = xb - xa;
-    roof.push(put(new THREE.BoxGeometry(w, .032, L), [(xa + xb) / 2, (ya + yb) / 2, (za + zb) / 2], [-a, 0, 0]));
-    // Тонкие настоящие стоячие фальцы (шаг 62 см)
-    for (let x = xa + .04; x <= xb - .02; x += .62) {
-      roof.push(put(new THREE.BoxGeometry(.016, .024, L), [x, (ya + yb) / 2 + .022, (za + zb) / 2], [-a, 0, 0]));
+    roof.push(put(new THREE.BoxGeometry(w, .036, L), [(xa + xb) / 2, (ya + yb) / 2, (za + zb) / 2], [-a, 0, 0]));
+    // Настоящие двойные стоячие фальцы с шагом 62 см (классическая русская усадебная фальцевая картина)
+    for (let x = xa + .06; x <= xb - .04; x += .62) {
+      roof.push(put(new THREE.BoxGeometry(.018, .026, L), [x, (ya + yb) / 2 + .024, (za + zb) / 2], [-a, 0, 0]));
     }
   };
+  // Кровля веранды (односкатная железная с фальцами) и двускатная вальмово-фронтонная крыша главного дома
   slope(x0 - .42, x1 + .42, front - .56, 3.135, wall + .05, 3.92);
-  slope(-8.1, -1.97, wall - .55, 4.72, wall + 4.6, 7.5);
-  slope(1.97, 8.1, wall - .55, 4.72, wall + 4.6, 7.5);
-  slope(-8.1, 8.1, wall + 9.7, 4.72, wall + 4.5, 7.5);
-  // Конёк основной крыши и полукруглые водосточные желоба вдоль свесов
+  slope(-8.15, -1.96, wall - .60, 4.70, wall + 4.6, 7.46);
+  slope(1.96, 8.15, wall - .60, 4.70, wall + 4.6, 7.46);
+  slope(-8.15, 8.15, wall + 9.75, 4.70, wall + 4.5, 7.46);
+  // Карнизная подшивка главного дома, ветровые лобовые доски и резные кобылки под свесом
+  for (const [xa, xb] of [[-8.14, -1.98], [1.98, 8.14]]) {
+    const w = xb - xa, cx = (xa + xb) / 2;
+    eaveTrim.push(
+      plank(w, .026, .62, [cx, 4.65, wall - .29]),          // белая подшивка карнизного свеса
+      plank(w, .14, .028, [cx, 4.66, wall - .60]),          // лобовая доска свеса
+      plank(w + .04, .042, .085, [cx, 4.745, wall - .61]),  // верхний профиль карниза
+    );
+    for (let x = xa + .26; x <= xb - .22; x += .68) {
+      eaveTrim.push(plank(.052, .11, .56, [x, 4.59, wall - .30], [-.08, 0, 0], .006)); // кобылки-кронштейны
+    }
+  }
+  // Торцевые фронтонные карнизы (левый и правый торцы крыши не выглядят обрубленными!)
+  const mainPitch = Math.atan2(7.46 - 4.70, 5.20), mainLen = Math.hypot(7.46 - 4.70, 5.20), gableBoards = [];
+  for (const sx of [-1, 1]) {
+    const ex = sx * 8.14;
+    eaveTrim.push(
+      plank(.036, .16, mainLen, [ex, (4.70 + 7.46) / 2 - .05, wall + 2.00], [-mainPitch, 0, 0]),
+      plank(.036, .16, mainLen, [ex, (4.70 + 7.46) / 2 - .05, wall + 7.12], [mainPitch, 0, 0]),
+    );
+    // Фронтонные треугольные щипцы из тёса (закрывают чердак с торцов дома)
+    const gShape = new THREE.Shape();
+    gShape.moveTo(0, 0); gShape.lineTo(9.1, 0); gShape.lineTo(4.55, 2.74); gShape.closePath();
+    gableBoards.push(put(sawn(gShape, .04, 1), [sx < 0 ? -7.62 : 7.58, 4.70, wall + 9.1], [0, Math.PI / 2, 0]));
+    // Водосточные трубы по углам усадьбы: штампованная конусная воронка, колено, круглая труба и нижний отмёт
+    const dx = sx * 7.72, dzPipe = wall - .12;
+    roof.push(
+      // Конусная декоративная воронка с ободком
+      put(lathe([[.052, 0], [.060, .06], [.095, .20], [.118, .28], [.126, .30], [.112, .30]], 16), [dx, 4.38, wall - .54]),
+      put(new THREE.TorusGeometry(.118, .009, 6, 16), [dx, 4.68, wall - .54], [Math.PI / 2, 0, 0]),
+      // Колено от воронки к стене
+      tube([[dx, 4.40, wall - .54], [dx, 4.24, wall - .34], [dx, 4.02, dzPipe]], .046, 10, { steps: 10 }),
+      // Вертикальная водосточная труба и нижний отмёт над цоколем
+      tube([[dx, 4.04, dzPipe], [dx, .16, dzPipe], [dx, -.08, dzPipe - .14], [dx, -.18, dzPipe - .24]], .046, 12, { steps: 14 }),
+    );
+    for (const hy of [.85, 2.15, 3.45]) {
+      ironParts.push(put(new THREE.TorusGeometry(.054, .008, 6, 14), [dx, hy, dzPipe], [Math.PI / 2, 0, 0]));
+    }
+  }
+  add(gableBoards, M.wall, 'фронтоны');
+  // Конёк основной крыши (вальцованный колпак с двойным ребром) и полукруглые водосточные желоба вдоль свесов
   roof.push(
-    put(new THREE.BoxGeometry(16.26, .07, .16), [0, 7.535, wall + 4.55]),
-    put(new THREE.BoxGeometry(16.24, .05, .08), [0, 7.58, wall + 4.55]),
-    put(new THREE.CylinderGeometry(.052, .052, 6.15, 10, 1, true, 0, Math.PI), [-5.035, 4.68, wall - .58], [0, 0, Math.PI / 2]),
-    put(new THREE.CylinderGeometry(.052, .052, 6.15, 10, 1, true, 0, Math.PI), [5.035, 4.68, wall - .58], [0, 0, Math.PI / 2]),
+    put(new THREE.BoxGeometry(16.36, .065, .20), [0, 7.50, wall + 4.55]),
+    put(new THREE.BoxGeometry(16.34, .055, .07), [0, 7.55, wall + 4.55]),
+    put(new THREE.CylinderGeometry(.054, .054, 6.22, 10, 1, true, 0, Math.PI), [-5.06, 4.65, wall - .63], [0, 0, Math.PI / 2]),
+    put(new THREE.CylinderGeometry(.054, .054, 6.22, 10, 1, true, 0, Math.PI), [5.06, 4.65, wall - .63], [0, 0, Math.PI / 2]),
     put(new THREE.CylinderGeometry(.044, .044, x1 - x0 + .84, 10, 1, true, 0, Math.PI), [0, 3.10, front - .58], [0, 0, Math.PI / 2]),
   );
+  add(eaveTrim, M.trim, 'карниз кровли');
   const mz = wall - .02, mw = 1.95, mBoards = [], mTrim = [], mFine = []; for (let y = 3.7; y < 7.3; y += row) { const k = y < 6.05 ? mw : mw * (1 - (y - 6.05) / 1.32); if (k < .1) break; const cut = y > 4.35 && y < 5.75; for (const [a, b] of cut ? [[-k, -1.18], [1.18, k]] : [[-k, k]]) mBoards.push(plank(b - a, row + .012, .022, [(a + b) / 2, y + row / 2, mz - .06], [.075, 0, 0], .003)); } for (const s of [-1, 1]) { for (let y = 3.7; y < 6.05; y += row) mBoards.push(plank(.022, row + .012, 4.4, [s * mw, y + row / 2, mz + 2.1], [0, 0, 0])); mTrim.push(plank(.14, 2.4, .05, [s * (mw - .03), 4.9, mz - .09])); }
   add(mBoards, M.wall, 'тёс мезонина'); const mGlass = []; { const keepT = trim.length, keepG = glassy.length; for (const x of [-.78, 0, .78]) { sash(x, .66, 4.45, 5.68, mz - .04); } mTrim.push(...trim.splice(keepT)); mGlass.push(...glassy.splice(keepG)); mTrim.push(plank(2.6, .06, .14, [0, 4.39, mz - .10]), plank(2.6, .16, .05, [0, 5.80, mz - .09]), plank(2.8, .04, .14, [0, 5.90, mz - .10])); for (const x of [-1.17, -.39, .39, 1.17]) mTrim.push(plank(.10, 1.36, .05, [x, 5.05, mz - .08])); mFine.push(...lace(2.6, .15, .16, .02, 3, 0).map(g => put(g, [0, 4.36, mz - .09]))); }
   const gab = Math.atan2(1.42, mw + .35);
@@ -128,58 +172,98 @@ export function buildHouse() {
   { const s = new THREE.Shape(); s.absarc(0, 0, .30, 0, TAU); dot(s, 0, 0, .06); for (let i = 0; i < 8; i++) drop(s, Math.cos(i * TAU / 8) * .165, Math.sin(i * TAU / 8) * .165, .07, .15, i * TAU / 8 + Math.PI / 2); mFine.push(put(sawn(s, .03, 8), [0, 6.46, mz - .10])); mFine.push(put(lathe([[.05, 0], [.03, .08], [.055, .16], [.02, .26], [.035, .34], [.004, .56]], 10), [0, 7.42, mz - .42])); }
   add(mTrim, M.trim, 'обвязка мезонина'); add(mFine, M.trimFine, 'резьба мезонина'); add(mGlass, M.glass({ min: .5, max: .95, pow: 1.8, shade: true, env: 1.1, side: THREE.FrontSide, depth: false }), 'стёкла мезонина', { cast: false, receive: false });
   add([put(new THREE.PlaneGeometry(2.4, 1.3), [0, 5.05, mz + .2], [0, Math.PI, 0])], M.void, 'темнота мезонина', { cast: false }); add(roof, roofM, 'кровля');
-  // Старинные кирпичные печные трубы: известковая кладка, выдра, ступенчатая распушка и кованый дымник со шпилем
-  const brickM = std({ color: 0xffffff, roughness: .93 }, {
+  // Старинные русские печные трубы из красного лекального кирпича: известковые швы с дистанционным сглаживанием (кирпич остаётся красным и из сада!), ступенчатая выдра, оголовок-распушка и ажурный кованый русский дымник с вогнутым зонтом и шпилем
+  const brickM = std({ color: 0xffffff, roughness: .91 }, {
     fPars: 'float bh(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7)))*43758.5453); } float bn(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f); return mix(mix(bh(i),bh(i+vec2(1,0)),f.x),mix(bh(i+vec2(0,1)),bh(i+vec2(1,1)),f.x),f.y); }',
     fColor: /* glsl */`{
-      float rowH = .074, colW = .24;
+      float rowH = .072, colW = .25;
       float rIdx = floor(vWPos.y / rowH);
       float uAlong = (vWPos.x + vWPos.z) / colW + mod(rIdx, 2.) * .5;
       float cIdx = floor(uAlong);
       float fy = fract(vWPos.y / rowH), fx = fract(uAlong);
-      float fwy = max(.045, fwidth(vWPos.y / rowH) * 1.8), fwx = max(.028, fwidth(uAlong) * 1.8);
-      float mY = 1. - smoothstep(.055, .055 + fwy, fy) * (1. - smoothstep(.945 - fwy, .945, fy));
-      float mX = 1. - smoothstep(.028, .028 + fwx, fx) * (1. - smoothstep(.972 - fwx, .972, fx));
+      float fwy = fwidth(vWPos.y / rowH), fwx = fwidth(uAlong);
+      // Ключевой фикс: при удалении швы не заливают всю трубу белым, а честно усредняются с красным кирпичом!
+      float detailY = smoothstep(.42, .12, fwy), detailX = smoothstep(.42, .12, fwx);
+      float mY = (1. - smoothstep(.07, .07 + max(.03, fwy * 1.1), fy) * (1. - smoothstep(.93 - max(.03, fwy * 1.1), .93, fy))) * detailY;
+      float mX = (1. - smoothstep(.035, .035 + max(.02, fwx * 1.1), fx) * (1. - smoothstep(.965 - max(.02, fwx * 1.1), .965, fx))) * detailX;
       float mortar = clamp(max(mY, mX), 0., 1.);
       float tone = bh(vec2(cIdx, rIdx));
-      vec3 brick = mix(vec3(.21, .078, .048), vec3(.34, .138, .086), tone) * (.86 + .24 * bn(vWPos.xy * 7. + vWPos.z * 5.));
-      vec3 lime = vec3(.48, .44, .37) * (.90 + .16 * bn(vWPos.xz * 9.));
-      float soot = smoothstep(7.85, 8.42, vWPos.y) * .34;
-      diffuseColor.rgb = mix(brick, lime, mortar * .76) * (1. - soot);
+      // Насыщенный старинный русский красный печной кирпич (благородный обожжённый терракотово-вишнёвый тон, без бледного «лосося»)
+      vec3 brick = mix(vec3(.16, .042, .026), vec3(.30, .086, .048), tone) * (.88 + .22 * bn(vWPos.xy * 6. + vWPos.z * 4.));
+      vec3 lime = vec3(.54, .49, .41) * (.92 + .14 * bn(vWPos.xz * 8.));
+      float avgMortar = .085 * (1. - detailY); // естественная доля известкового раствора вдали (~8.5%)
+      float soot = smoothstep(7.72, 8.20, vWPos.y) * .26;
+      diffuseColor.rgb = mix(brick, lime, clamp(mortar * .58 + avgMortar, 0., .62)) * (1. - soot);
     }`,
   });
-  const ch = [];
-  for (const x of [-4.1, 4.4]) {
-    const cz = wall + 3.4;
-    // Основание-выдра на кровле, тело трубы и 3-ступенчатая кирпичная распушка
+  const ch = [], capGreen = [];
+  for (const x of [-4.25, 4.35]) {
+    const cz = wall + 3.55;
+    // Железный воротник-фартук по наклону ската кровли
+    capGreen.push(put(new THREE.BoxGeometry(.84, .06, .76), [x, 6.72, cz], [-mainPitch, 0, 0]));
+    // Ступенчатая кирпичная выдра (плотно сидит в скате кровли), основательный русский стояк и 3-ярусный ступенчатый карниз-оголовок
     ch.push(
-      put(new THREE.BoxGeometry(.64, .32, .56), [x, 6.72, cz]),
-      put(new THREE.BoxGeometry(.54, 1.38, .46), [x, 7.50, cz]),
-      put(new THREE.BoxGeometry(.62, .08, .54), [x, 8.21, cz]),
-      put(new THREE.BoxGeometry(.70, .09, .62), [x, 8.29, cz]),
-      put(new THREE.BoxGeometry(.64, .06, .56), [x, 8.36, cz]),
+      put(new THREE.BoxGeometry(.78, .36, .66), [x, 6.71, cz]),
+      put(new THREE.BoxGeometry(.72, .14, .60), [x, 6.95, cz]),
+      put(new THREE.BoxGeometry(.64, .96, .52), [x, 7.46, cz]),
+      // Ордерный поясок и 3-ступенчатая русская распушка оголовка
+      put(new THREE.BoxGeometry(.72, .072, .60), [x, 7.96, cz]),
+      put(new THREE.BoxGeometry(.82, .078, .70), [x, 8.035, cz]),
+      put(new THREE.BoxGeometry(.74, .065, .62), [x, 8.105, cz]),
     );
-    // Тёмный воротник примыкания у кровли, обвод оголовка и кованый двускатный дымник
-    ironParts.push(
-      put(new THREE.BoxGeometry(.68, .06, .60), [x, 6.84, cz]),
-      put(new THREE.BoxGeometry(.66, .03, .58), [x, 8.395, cz]),
-      put(new THREE.BoxGeometry(.36, .05, .28), [x, 8.405, cz]),
+    // Оклад оголовка с отливом и русский просечной дымник на кованых дуговых стойках (зонт с 4 точными вогнутыми трапециевидными скатами, вплотную смыкающимися с ажурным подзором!)
+    capGreen.push(
+      put(new THREE.BoxGeometry(.78, .030, .66), [x, 8.148, cz]),
+      put(new THREE.BoxGeometry(.44, .048, .34), [x, 8.165, cz]),
     );
-    for (const sx of [-.24, .24]) for (const sz of [-.20, .20]) {
-      ironParts.push(put(new THREE.BoxGeometry(.022, .25, .022), [x + sx, 8.52, cz + sz]));
+    // 4 изогнутые кованые стойки по углам оголовка
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+      ironParts.push(tube([
+        [x + sx * .27, 8.155, cz + sz * .22],
+        [x + sx * .31, 8.285, cz + sz * .25],
+        [x + sx * .29, 8.405, cz + sz * .23],
+      ], .011, 6, { steps: 6 }));
     }
-    const hoodW = .76, hoodD = .68, pitch = .46, sl = Math.hypot(hoodD * .5, .17);
-    for (const sz of [-1, 1]) {
-      ironParts.push(put(new THREE.BoxGeometry(hoodW, .020, sl), [x, 8.71, cz + sz * hoodD * .24], [sz * pitch, 0, 0]));
-    }
-    // Конёк дымника и маленький кованый шпиль
+    // 4 точных трапециевидных вогнутых ската зонта-дымника: свесы ровно совпадают с прямоугольником просечного подзора (0 зазоров по углам!)
+    const hoodW = .88, hoodD = .76, baseY = 8.40, topY = 8.67, ridgeW = .24;
+    const hw = hoodW * .5, hd = hoodD * .5, rw = ridgeW * .5, rd = .018;
+    const hoodFace = (b0, b1, t0, t1) => sheet(4, 6, (u, v) => {
+      const curve = Math.pow(v, 1.38);
+      const bx = lerp(b0[0], b1[0], u), bz = lerp(b0[1], b1[1], u);
+      const tx = lerp(t0[0], t1[0], u), tz = lerp(t0[1], t1[1], u);
+      return V(x + lerp(bx, tx, v), lerp(baseY, topY, curve), cz + lerp(bz, tz, v));
+    }, { up: true });
+    capGreen.push(
+      hoodFace([-hw, -hd], [hw, -hd], [-rw, -rd], [rw, -rd]),
+      hoodFace([hw, hd], [-hw, hd], [rw, rd], [-rw, rd]),
+      hoodFace([-hw, hd], [-hw, -hd], [-rw, rd], [-rw, -rd]),
+      hoodFace([hw, -hd], [hw, hd], [rw, -rd], [rw, rd]),
+    );
+    // Ажурный просечной подзор по свесу дымника (зубчатая кайма в духе пропильной резьбы веранды!)
+    const valance = (len, px, pz, ry) => {
+      const s = new THREE.Shape(), n = 8, seg = len / n;
+      s.moveTo(-len / 2, 0); s.lineTo(len / 2, 0); s.lineTo(len / 2, -.025);
+      for (let i = n - 1; i >= 0; i--) {
+        const x1_ = -len / 2 + (i + 1) * seg, xm = x1_ - seg * .5, x0_ = x1_ - seg;
+        s.lineTo(xm, -.068); s.lineTo(x0_, -.025);
+      }
+      s.closePath();
+      for (let i = 0; i < n; i++) dot(s, -len / 2 + (i + .5) * seg, -.028, .011);
+      return put(sawn(s, .010, 3), [px, baseY + .004, pz], [0, ry, 0]);
+    };
     ironParts.push(
-      put(new THREE.BoxGeometry(hoodW + .04, .032, .045), [x, 8.80, cz]),
-      put(lathe([[.026, 0], [.016, .05], [.024, .10], [.005, .24]], 8), [x, 8.81, cz]),
+      valance(hoodW, x, cz - hoodD * .5, 0),
+      valance(hoodW, x, cz + hoodD * .5, Math.PI),
+      valance(hoodD, x - hoodW * .5, cz, -Math.PI / 2),
+      valance(hoodD, x + hoodW * .5, cz, Math.PI / 2),
+      // Конёк зонта и изящный русский кованый шпиль с шариком
+      put(new THREE.BoxGeometry(ridgeW + .08, .024, .036), [x, topY + .005, cz]),
+      put(lathe([[.022, 0], [.012, .035], [.024, .072], [.010, .108], [.016, .140], [.004, .26]], 10), [x, topY + .012, cz]),
     );
   }
   add(ch, brickM, 'трубы');
-  add(ironParts, M.iron, 'дымники труб');
+  add(capGreen, roofM, 'зонты дымников');
+  add(ironParts, M.iron, 'ковка дымников');
   root.userData = { left, right }; return root;
 }
 

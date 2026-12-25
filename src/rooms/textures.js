@@ -68,8 +68,103 @@ export const sheet_ = () => once('sheet', () => {
     g = c.createLinearGradient(w * .22, 0, w * .44, 0); g.addColorStop(0, '#3a4a52'); g.addColorStop(.35, '#8fa3a6'); g.addColorStop(1, '#1f282c'); c.fillStyle = g; c.beginPath(); c.moveTo(w * .28, h * .22); c.quadraticCurveTo(w * .30, h * .36, w * .235, h * .52); c.quadraticCurveTo(w * .22, h * .80, w * .33, h * .82); c.quadraticCurveTo(w * .45, h * .80, w * .43, h * .52); c.quadraticCurveTo(w * .37, h * .36, w * .39, h * .22); c.fill(); g = c.createLinearGradient(w * .46, h * .6, w * .82, h * .8); g.addColorStop(0, '#e6dcc2'); g.addColorStop(1, '#8c8064'); c.fillStyle = g; c.beginPath(); c.moveTo(w * .46, h * .64); c.quadraticCurveTo(w * .50, h * .84, w * .64, h * .84); c.quadraticCurveTo(w * .80, h * .84, w * .84, h * .64); c.fill(); for (let i = 0; i < 46; i++) { const a = r() * Math.PI, q = Math.sqrt(r()), x = w * .65 + Math.cos(a) * 118 * q, y = h * .64 - Math.sin(a) * 60 * q, k = r.range(11, 15); g = c.createRadialGradient(x - k * .35, y - k * .4, 1, x, y, k); g.addColorStop(0, '#d8685a'); g.addColorStop(.35, '#8a1c1c'); g.addColorStop(1, '#2c0708'); c.fillStyle = g; c.beginPath(); c.arc(x, y, k, 0, TAU); c.fill(); } for (const [x, y] of [[.50, .88], [.545, .90], [.87, .82]]) { g = c.createRadialGradient(w * x - 4, h * y - 5, 1, w * x, h * y, 13); g.addColorStop(0, '#d8685a'); g.addColorStop(.4, '#80191a'); g.addColorStop(1, '#2c0708'); c.fillStyle = g; c.beginPath(); c.arc(w * x, h * y, 13, 0, TAU); c.fill(); } c.strokeStyle = '#5d6a34'; c.lineWidth = 3; for (let i = 0; i < 9; i++) { c.beginPath(); c.moveTo(w * .33, h * .24); c.quadraticCurveTo(w * (.24 + i * .024), h * .1, w * (.16 + i * .046), h * (.10 + .06 * Math.sin(i * 2))); c.stroke(); } for (let i = 0; i < 60; i++) { c.fillStyle = `rgba(${r.pick(['238,228,206', '220,204,176', '244,238,224'])},.85)`; c.beginPath(); c.ellipse(w * r.range(.12, .58), h * r.range(.03, .26), r.range(5, 10), r.range(4, 7), r() * 3, 0, TAU); c.fill(); } c.filter = 'none'; speck(c, [0, 0, w, h], 72, 600, '30,20,8', '214,176,110', .09); g = c.createRadialGradient(w * .5, h * .45, h * .3, w / 2, h / 2, w * .62); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(12,7,2,.6)'); c.fillStyle = g; c.fillRect(0, 0, w, h); });
   // циферблат
   inBox(c, AT.clock, (w, h) => { c.fillStyle = '#6b4a24'; c.fillRect(0, 0, w, h); c.translate(w / 2, h / 2); let g = c.createRadialGradient(0, 0, 20, 0, 0, 160); g.addColorStop(0, '#efe6cd'); g.addColorStop(.8, '#e2d5b2'); g.addColorStop(1, '#b89a62'); c.fillStyle = g; c.beginPath(); c.arc(0, 0, 160, 0, TAU); c.fill(); c.strokeStyle = '#2a1c10'; c.lineWidth = 2.5; for (const R of [152, 140]) { c.beginPath(); c.arc(0, 0, R, 0, TAU); c.stroke(); } c.fillStyle = '#20150c'; for (let i = 0; i < 60; i++) { c.save(); c.rotate(i * TAU / 60); c.fillRect(-1, -152, 2, 12); c.restore(); } c.textAlign = 'center'; c.font = `bold 34px ${SERIF}`; 'XII I II III IIII V VI VII VIII IX X XI'.split(' ').forEach((t, i) => { c.save(); c.rotate(i * TAU / 12); c.scale(.8, 1); c.fillText(t, 0, -104); c.restore(); }); c.font = `italic 15px ${SERIF}`; c.fillText('Павелъ Буре', 0, -44); speck(c, [-160, -160, 320, 320], 73, 160, '120,86,40', '255,250,230', .10); });
-  // акварель: дом за деревьями
-  inBox(c, AT.water, (w, h) => { c.fillStyle = '#e4dabd'; c.fillRect(0, 0, w, h); inBox(c, [30, 28, w - 60, h - 56], (W, H_) => { let g = c.createLinearGradient(0, 0, 0, H_); g.addColorStop(0, '#a9bcc4'); g.addColorStop(.5, '#dcd8c0'); g.addColorStop(.55, '#b4b888'); g.addColorStop(1, '#8a9658'); c.fillStyle = g; c.fillRect(0, 0, W, H_); for (let i = 0; i < 80; i++) { c.fillStyle = `hsla(${r.range(70, 110)},${r.range(14, 28)}%,${r.range(40, 62)}%,.22)`; c.beginPath(); c.ellipse(r() * W, H_ * r.range(.38, .58), r.range(12, 40), r.range(8, 24), 0, 0, TAU); c.fill(); } c.fillStyle = 'rgba(238,230,206,.95)'; c.fillRect(W * .40, H_ * .40, 130, 54); c.fillStyle = 'rgba(112,128,112,.9)'; c.beginPath(); c.moveTo(W * .38, H_ * .41); c.lineTo(W * .44, H_ * .30); c.lineTo(W * .66, H_ * .30); c.lineTo(W * .72, H_ * .41); c.fill(); c.fillStyle = 'rgba(90,100,104,.8)'; for (let i = 0; i < 5; i++) c.fillRect(W * .425 + i * 24, H_ * .45, 9, 17); for (let i = 0; i < 420; i++) { c.fillStyle = `rgba(${r.pick(['250,246,238', '240,230,226', '226,214,206'])},.5)`; const a = r.pick([.08, .20, .32, .80, .92]); c.beginPath(); c.arc(W * a + r.gauss() * 26, H_ * (.46 + r.gauss() * .10), r.range(3, 9), 0, TAU); c.fill(); } c.strokeStyle = 'rgba(70,54,44,.7)'; c.lineWidth = 3; for (const a of [.08, .20, .32, .80, .92]) { c.beginPath(); c.moveTo(W * a, H_ * .70); c.quadraticCurveTo(W * a + 5, H_ * .58, W * a - 3, H_ * .47); c.stroke(); } c.fillStyle = 'rgba(196,176,136,.6)'; c.beginPath(); c.moveTo(W * .52, H_ * .58); c.quadraticCurveTo(W * .44, H_ * .78, W * .30, H_); c.lineTo(W * .48, H_); c.quadraticCurveTo(W * .54, H_ * .74, W * .57, H_ * .58); c.fill(); }); speck(c, [0, 0, w, h], 74, 300, '150,110,60', '255,248,230', .06); c.fillStyle = 'rgba(60,44,30,.7)'; c.font = `italic 15px ${SERIF}`; c.textAlign = 'right'; c.fillText('Имѣніе. 1861', w - 34, h - 9); });
+  // акварель: наша подмосковная усадьба с верандой, мезонином, зелёной кровлей, кирпичными трубами и цветущими вишнями
+  inBox(c, AT.water, (w, h) => {
+    c.fillStyle = '#e8dfc6'; c.fillRect(0, 0, w, h);
+    inBox(c, [28, 26, w - 56, h - 54], (W, H_) => {
+      // Вечернее майское небо и далёкая роща
+      let g = c.createLinearGradient(0, 0, 0, H_ * .62);
+      g.addColorStop(0, '#8ea9bc'); g.addColorStop(.55, '#cad6d6'); g.addColorStop(1, '#e8e0c8');
+      c.fillStyle = g; c.fillRect(0, 0, W, H_);
+      // Мягкие живописные акварельные облака (полупрозрачные размытые мазки, не геометрические овалы)
+      for (const [cx, cy, sp] of [[.20, .17, 44], [.74, .15, 52], [.48, .21, 32]]) {
+        for (let i = 0; i < 16; i++) {
+          c.fillStyle = `rgba(252,248,238,${r.range(.12, .28).toFixed(2)})`;
+          c.beginPath(); c.ellipse(W * cx + r.gauss() * sp * .55, H_ * cy + r.gauss() * 7, r.range(14, 30), r.range(5, 11), r.range(-.15, .15), 0, TAU); c.fill();
+        }
+      }
+      // Задний план: силуэты плакучих берёз и ив позади дома
+      for (let i = 0; i < 65; i++) {
+        c.fillStyle = `hsla(${r.range(72, 102)},${r.range(16, 26)}%,${r.range(42, 60)}%,.26)`;
+        c.beginPath(); c.ellipse(W * r.range(.02, .98), H_ * r.range(.30, .54), r.range(16, 44), r.range(12, 28), 0, 0, TAU); c.fill();
+      }
+      // Луг перед усадьбой
+      g = c.createLinearGradient(0, H_ * .56, 0, H_);
+      g.addColorStop(0, '#9ea874'); g.addColorStop(.55, '#7e8e56'); g.addColorStop(1, '#617242');
+      c.fillStyle = g; c.fillRect(0, H_ * .56, W, H_ * .44);
+      // Изогнутая песчаная дорожка от ступеней веранды в сад
+      c.fillStyle = 'rgba(202,182,146,.76)';
+      c.beginPath(); c.moveTo(W * .41, H_ * .61); c.quadraticCurveTo(W * .38, H_ * .80, W * .25, H_);
+      c.lineTo(W * .46, H_); c.quadraticCurveTo(W * .48, H_ * .78, W * .48, H_ * .61); c.closePath(); c.fill();
+      // НАШ ДОМ: шалфейно-серый тёс, зелёная фальцевая крыша «ярь-медянка», центральный мезонин с фронтоном и две красные кирпичные трубы!
+      const hx0 = W * .25, hx1 = W * .75, hyBase = H_ * .59, hyEave = H_ * .42;
+      // Главный фасад (шалфейный тёс)
+      c.fillStyle = '#c4ccc0'; c.fillRect(hx0, hyEave, hx1 - hx0, hyBase - hyEave);
+      c.strokeStyle = 'rgba(92,102,90,.28)'; c.lineWidth = 1;
+      for (let y = hyEave + 4; y < hyBase; y += 4.5) { c.beginPath(); c.moveTo(hx0, y); c.lineTo(hx1, y); c.stroke(); }
+      // Основная зелёная крыша с фальцами
+      c.fillStyle = '#476354';
+      c.beginPath(); c.moveTo(hx0 - 12, hyEave + 2); c.lineTo(hx0 + 18, H_ * .27); c.lineTo(hx1 - 18, H_ * .27); c.lineTo(hx1 + 12, hyEave + 2); c.closePath(); c.fill();
+      c.strokeStyle = 'rgba(34,48,40,.35)'; c.lineWidth = 1;
+      for (let x = hx0 + 6; x < hx1 - 4; x += 12) { c.beginPath(); c.moveTo(x, hyEave); c.lineTo(x + (W * .5 - x) * .12, H_ * .27); c.stroke(); }
+      // Две красные кирпичные трубы с распушкой и тёмными дымниками
+      for (const cx of [W * .35, W * .65]) {
+        c.fillStyle = '#924432'; c.fillRect(cx - 5.5, H_ * .17, 11, H_ * .13);
+        c.fillStyle = '#7c3626'; c.fillRect(cx - 7, H_ * .17, 14, 3.5);
+        c.fillStyle = '#2d3a34'; c.beginPath(); c.moveTo(cx - 8, H_ * .165); c.lineTo(cx, H_ * .135); c.lineTo(cx + 8, H_ * .165); c.closePath(); c.fill();
+      }
+      // Центральный деревянный мезонин с треугольным фронтоном и тройным окном
+      const mx0 = W * .425, mw = W * .15, myTop = H_ * .30;
+      c.fillStyle = '#ccd4c8'; c.fillRect(mx0, myTop, mw, hyEave - myTop + 4);
+      c.fillStyle = '#435e4f';
+      c.beginPath(); c.moveTo(mx0 - 7, myTop + 2); c.lineTo(W * .5, H_ * .185); c.lineTo(mx0 + mw + 7, myTop + 2); c.closePath(); c.fill();
+      c.fillStyle = '#d4dcd0';
+      c.beginPath(); c.moveTo(mx0, myTop + 2); c.lineTo(W * .5, H_ * .205); c.lineTo(mx0 + mw, myTop + 2); c.closePath(); c.fill();
+      c.strokeStyle = '#f2ede2'; c.lineWidth = 2;
+      c.beginPath(); c.moveTo(mx0 - 6, myTop + 2); c.lineTo(W * .5, H_ * .19); c.lineTo(mx0 + mw + 6, myTop + 2); c.stroke();
+      // Тройное окно мезонина и окна нижнего этажа с белыми наличниками
+      c.fillStyle = '#536268';
+      for (let i = 0; i < 3; i++) c.fillRect(mx0 + 11 + i * 16, myTop + 8, 11, 20);
+      c.strokeStyle = '#f2ede0'; c.lineWidth = 1.6;
+      for (let i = 0; i < 3; i++) c.strokeRect(mx0 + 11 + i * 16, myTop + 8, 11, 20);
+      for (const wx of [W * .29, W * .355, W * .63, W * .695]) {
+        c.fillStyle = '#4e5d64'; c.fillRect(wx - 7, H_ * .47, 14, 24);
+        c.strokeStyle = '#f4efe2'; c.lineWidth = 1.8; c.strokeRect(wx - 7, H_ * .47, 14, 24);
+      }
+      // Белая деревянная веранда с колонками, балюстрадой, резным подзором и тёмными ступенями
+      const vx0 = W * .34, vx1 = W * .66, vyTop = H_ * .455;
+      c.fillStyle = '#4a6456'; c.fillRect(vx0 - 4, vyTop - 9, vx1 - vx0 + 8, 9);
+      c.fillStyle = '#f4efe4'; c.fillRect(vx0 - 3, vyTop, vx1 - vx0 + 6, 4.5);
+      // Колонны и белая балюстрада веранды
+      for (let i = 0; i <= 4; i++) c.fillRect(vx0 + i * (vx1 - vx0) / 4 - 1.8, vyTop + 3, 3.6, hyBase - vyTop - 1);
+      c.fillRect(vx0 + 28, hyBase - 14, vx1 - vx0 - 28, 3);
+      for (let bx = vx0 + 32; bx < vx1 - 3; bx += 5.5) c.fillRect(bx, hyBase - 13, 1.8, 12);
+      // Тёмные ступени крыльца веранды слева
+      c.fillStyle = '#524942'; c.fillRect(vx0 + 2, hyBase - 3, 28, 11);
+      // Пышные облака цветущих вишен слева и справа (живые многослойные бело-розовые кроны и ветвистые тёмные стволы)
+      for (const [tx, ty, rad, s] of [[.12, .50, 58, 1.0], [.22, .53, 44, .88], [.86, .49, 58, 1.0], [.74, .54, 42, .85], [.58, .57, 30, .72]]) {
+        c.strokeStyle = 'rgba(72,54,44,.78)'; c.lineWidth = 4.2 * s;
+        c.beginPath(); c.moveTo(W * tx, H_ * .72); c.quadraticCurveTo(W * tx + 4, H_ * .62, W * tx - 3, H_ * (ty + .03)); c.stroke();
+        c.lineWidth = 2.4 * s;
+        c.beginPath(); c.moveTo(W * tx, H_ * .61); c.lineTo(W * tx - 14 * s, H_ * (ty + .01)); c.moveTo(W * tx, H_ * .60); c.lineTo(W * tx + 15 * s, H_ * (ty + .02)); c.stroke();
+        // Мягкая тень в глубине кроны
+        for (let i = 0; i < 42; i++) {
+          c.fillStyle = 'rgba(202,196,184,.42)';
+          c.beginPath(); c.arc(W * tx + r.gauss() * rad * .50, H_ * ty + 5 + r.gauss() * rad * .32, r.range(4, 10), 0, TAU); c.fill();
+        }
+        // Светлые лепестки вишни
+        for (let i = 0; i < 95; i++) {
+          c.fillStyle = `rgba(${r.pick(['252,249,243', '246,240,234', '238,226,222'])},${r.range(.50, .86).toFixed(2)})`;
+          c.beginPath(); c.arc(W * tx + r.gauss() * rad * .56, H_ * ty + r.gauss() * rad * .36, r.range(3, 8.5), 0, TAU); c.fill();
+        }
+      }
+      // Тонкий абрис рамы акварели
+      c.strokeStyle = 'rgba(120,104,82,.35)'; c.lineWidth = 1.2; c.strokeRect(.5, .5, W - 1, H_ - 1);
+    });
+    speck(c, [0, 0, w, h], 74, 240, '150,110,60', '255,248,230', .05);
+    c.fillStyle = 'rgba(66,50,34,.72)'; c.font = `italic 14px ${SERIF}`; c.textAlign = 'right';
+    c.fillText('Вишнёвый садъ. Май', w - 32, h - 9);
+  });
   // кубики: буквы старой азбуки
   ['Ѣ', 'А', 'В', 'Ж', 'Ѳ', 'І'].forEach((t, i) => inBox(c, AT.block(i), (w, h) => { c.fillStyle = ['#d8c49a', '#d2c0a0', '#dac8a2'][i % 3]; c.fillRect(0, 0, w, h); const k = ['#8a2f26', '#2f4c66', '#4c5f34', '#8a5a22', '#2f4c66', '#8a2f26'][i]; c.strokeStyle = k; c.lineWidth = 6; c.strokeRect(9, 9, w - 18, h - 18); c.fillStyle = k; c.textAlign = 'center'; c.font = `bold 84px ${SERIF}`; c.fillText(t, w / 2, h / 2 + 29); speck(c, [0, 0, w, h], 80 + i, 60, '120,88,50', '236,222,186', .34); }));
   const paper = (box, seed, a = '#e6d9b8') => { const [x, y, w, h] = box; c.fillStyle = a; c.fillRect(x, y, w, h); speck(c, box, seed, 260, '140,104,56', '255,248,228', .07); };
@@ -121,7 +216,7 @@ export const sheet_ = () => once('sheet', () => {
 });
 
 // ── Ткани: ковры, половик, вышивка, лоскутное одеяло ─────────────────────────
-export const CLOTH_AT = { dining: [2, 2, 1016, 720], study: [1030, 2, 1016, 720], runner: [2, 734, 2044, 250], towel: [2, 996, 1300, 300], quilt: [2, 1308, 736, 736], spread: [752, 1308, 736, 736], mat: [1502, 1308, 544, 330], stitch: [1502, 1650, 544, 394], hand: [1316, 996, 730, 300] };
+export const CLOTH_AT = { dining: [2, 2, 1016, 720], study: [1030, 2, 1016, 720], hoop: [2, 734, 250, 250], runner: [260, 734, 1784, 250], towel: [2, 996, 1300, 300], quilt: [2, 1308, 736, 736], spread: [752, 1308, 736, 736], mat: [1502, 1308, 544, 330], stitch: [1502, 1650, 544, 394], hand: [1316, 996, 730, 300] };
 export const weave = () => once('weave', () => {
   const [cv, c] = canvas(SHEET, SHEET), r = rng(601); c.fillStyle = '#8a7a62'; c.fillRect(0, 0, SHEET, SHEET);
   const rug = (box, pal, seed) => inBox(c, box, (w, h) => { const [ground, border, a, b, cream] = pal, q = rng(seed); c.fillStyle = border; c.fillRect(0, 0, w, h); const frame = (m, col) => { c.fillStyle = col; c.fillRect(m, m, w - m * 2, h - m * 2); }; frame(18, cream); frame(24, border); frame(92, cream); frame(98, a); frame(112, cream); frame(118, ground);
@@ -131,7 +226,72 @@ export const weave = () => once('weave', () => {
     c.save(); c.translate(w / 2, h / 2); c.fillStyle = cream; c.beginPath(); for (let i = 0; i < 48; i++) { const t = i * TAU / 48, R = 1 + .085 * Math.cos(t * 8); c.lineTo(Math.cos(t) * 252 * R, Math.sin(t) * 166 * R); } c.fill(); c.fillStyle = border; c.beginPath(); for (let i = 0; i < 48; i++) { const t = i * TAU / 48, R = 1 + .085 * Math.cos(t * 8); c.lineTo(Math.cos(t) * 242 * R, Math.sin(t) * 157 * R); } c.fill(); for (let i = 0; i < 16; i++) { const t = i * TAU / 16; palm(Math.cos(t) * 176, Math.sin(t) * 112, .95, t + Math.PI / 2, i % 2 ? cream : b, a); } star(0, 0, 84, a, cream, 10); star(0, 0, 44, ground, cream, 8); c.restore();
     const im = c.getImageData(box[0], box[1], w, h), d = im.data, n1 = tileNoise(512, 512, 6, 6, 4, seed + 3), n2 = tileNoise(512, 512, 128, 200, 2, seed + 4); void q; for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const o = (y * w + x) * 4, wear = smooth(.50, .74, n1[(y & 511) * 512 + (x & 511)] + .16 * Math.exp(-(((x - w * .5) / 300) ** 2 + ((y - h * .5) / 210) ** 2))), s = (.82 + .34 * n2[(y & 511) * 512 + (x & 511)]) * (y % 4 < 1 ? .9 : 1); for (let k = 0; k < 3; k++) d[o + k] = clamp(lerp(d[o + k], [172, 152, 122][k], wear * .55) * s, 0, 255); } c.putImageData(im, box[0], box[1]); });
   rug(CLOTH_AT.dining, ['#7d4437', '#3f4650', '#a8794c', '#50606a', '#c6b592'], 611); rug(CLOTH_AT.study, ['#825b4b', '#4d5b5a', '#b39062', '#6e7b6a', '#cfc2a2'], 621);
-  // домотканый половичок сеней в триаде Матюшина (Таблица 30-1 · Архитектура): тёплая терракота пола M, празелень стен B и сиренево-сизый сцепляющий I
+  // Детская вышивка крестиком в пяльцах: тонкий белёный лён, круговой веночек из листочков и веточка вишни с двумя рубиновыми ягодами и цветками
+  inBox(c, CLOTH_AT.hoop, (w, h) => {
+    c.fillStyle = '#ede5d2'; c.fillRect(0, 0, w, h);
+    // Мелкая фактура льняной канвы
+    for (let i = 0; i < w; i += 4) { c.fillStyle = 'rgba(156,140,112,.14)'; c.fillRect(i, 0, 1, h); }
+    for (let j = 0; j < h; j += 4) { c.fillStyle = 'rgba(156,140,112,.14)'; c.fillRect(0, j, w, 1); }
+    const cx = w / 2, cy = h / 2, gs = 4;
+    // Настоящий крестик (×) на сетке канвы 4×4 px
+    const xst = (gx, gy, col) => {
+      const px = Math.round(cx + gx * gs), py = Math.round(cy + gy * gs);
+      c.strokeStyle = col; c.lineWidth = 1.55; c.lineCap = 'round';
+      c.beginPath();
+      c.moveTo(px + .6, py + .6); c.lineTo(px + gs - .6, py + gs - .6);
+      c.moveTo(px + gs - .6, py + .6); c.lineTo(px + .6, py + gs - .6);
+      c.stroke();
+    };
+    const drawPat = (rows, ox, oy, map) => rows.forEach((row, j) => [...row].forEach((ch, i) => { if (map[ch]) xst(ox + i, oy + j, map[ch]); }));
+    // Нежный круговой бордюр веночка из мелких зелёных листиков и сине-розовых бутончиков
+    const nW = 24;
+    for (let i = 0; i < nW; i++) {
+      const a = i / nW * TAU, R = 21.5;
+      const gx = Math.round(Math.cos(a) * R), gy = Math.round(Math.sin(a) * R);
+      xst(gx, gy, i % 3 === 0 ? '#a83c38' : i % 3 === 1 ? '#5d7b52' : '#587894');
+      const gx2 = Math.round(Math.cos(a + .12) * (R - 2.0)), gy2 = Math.round(Math.sin(a + .12) * (R - 2.0));
+      xst(gx2, gy2, '#6a865c');
+    }
+    // Центральный мотив: две рубиновые вишенки на изогнутых веточках с зелёными листьями и белым вишнёвым цветком сверху
+    const pal = {
+      B: '#6a4630', // веточка
+      G: '#4f7346', // тёмный лист
+      g: '#769864', // светлый лист
+      R: '#a82d30', // вишня
+      r: '#d25852', // блик вишни
+      W: '#fcf9f0', // лепесток вишни
+      P: '#d89fa4', // розовинка цветка
+      Y: '#d4a63a', // серединка цветка
+      S: '#537290', // синий стежок
+    };
+    const motif = [
+      '.......PPP.........',
+      '......PWWWP........',
+      '.....PWWYWWP.......',
+      '......PWWWP..gg....',
+      '.......PPP..gGGg...',
+      '........B..gGGg....',
+      '....gg..B.gGGg.....',
+      '...gGGg.BBGGg......',
+      '....gGGgB..........',
+      '.....gGB.B.........',
+      '.......B..B........',
+      '......B....B.......',
+      '.....B......B......',
+      '....RRR....RRR.....',
+      '...RRrRR..RRrRR....',
+      '...RRRRR..RRRRR....',
+      '....RRR....RRR.....',
+    ];
+    drawPat(motif, -9, -11, pal);
+    // Миниатюрный нижний узорный стежок-подпись
+    for (const dx of [-5, -3, -1, 1, 3, 5]) xst(dx, 11, dx % 2 ? '#537290' : '#a83c38');
+    // Лёгкая тень обода пялец по окружности
+    const vg = c.createRadialGradient(cx, cy, w * .34, cx, cy, w * .50);
+    vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(68,52,36,.22)');
+    c.fillStyle = vg; c.fillRect(0, 0, w, h);
+  });
+  // домотканый половичок (архив слота)
   inBox(c, CLOTH_AT.runner, (w, h) => {
     const pal = ['#d6ccb4', '#86a29a', '#9c92b2', '#9b644a', '#cfc3a6', '#7b94a8', '#7d968e', '#b59a74', '#8e7f9e', '#e0d6be', '#8b5740'];
     let x = 0;
@@ -168,46 +328,47 @@ export const weave = () => once('weave', () => {
   // лоскутное одеяло, кружевное покрывало
   inBox(c, CLOTH_AT.quilt, (w, h) => { const n = 8, s = w / n, pal = ['#c9b99a', '#a9b4b8', '#b98f80', '#d9cfb8', '#8f9c8a', '#c8a878', '#a88f98', '#e2dac6', '#8a97a6']; for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const x = i * s, y = j * s, a = r.pick(pal), b = r.pick(pal); c.fillStyle = a; c.fillRect(x, y, s, s); c.fillStyle = b; c.beginPath(); (i + j) % 2 ? (c.moveTo(x, y), c.lineTo(x + s, y), c.lineTo(x, y + s)) : (c.moveTo(x + s, y), c.lineTo(x + s, y + s), c.lineTo(x, y)); c.fill(); const dots = r.pick(['rgba(255,250,236,.5)', 'rgba(90,60,54,.34)']); c.fillStyle = dots; if (r() < .6) for (let k = 0; k < 40; k++) { c.beginPath(); c.arc(x + r() * s, y + r() * s, 2.4, 0, TAU); c.fill(); } c.strokeStyle = 'rgba(70,52,40,.4)'; c.lineWidth = 2; c.setLineDash([5, 4]); c.strokeRect(x + 5, y + 5, s - 10, s - 10); c.setLineDash([]); c.strokeStyle = 'rgba(40,28,20,.35)'; c.strokeRect(x, y, s, s); } });
   inBox(c, CLOTH_AT.spread, (w, h) => { c.fillStyle = '#ebe6d8'; c.fillRect(0, 0, w, h); c.strokeStyle = 'rgba(176,166,142,.55)'; c.fillStyle = 'rgba(255,253,246,.85)'; c.lineWidth = 2.2; for (let j = 0; j < 13; j++) for (let i = 0; i < 13; i++) { c.save(); c.translate(28 + i * 56.6, 28 + j * 56.6); c.scale(.539, .539); for (let k = 0; k < 8; k++) { c.rotate(TAU / 8); c.beginPath(); c.ellipse(0, -27, 9, 17, 0, 0, TAU); c.fill(); c.stroke(); } c.beginPath(); c.arc(0, 0, 9, 0, TAU); c.fill(); c.stroke(); c.strokeRect(-51, -51, 102, 102); c.restore(); } for (let i = 0; i < 2600; i++) { c.fillStyle = `rgba(170,158,130,${r() * .12})`; c.fillRect(r() * w, r() * h, 2, 2); } });
-  // Настоящая плетёная кокосово-пеньковая циновка «ёлочкой» с перевитыми волокнами и тёмным плетёным кантом
+  // Настоящая натуральная кокосово-пеньковая циновка: густая фактура грубого жёсткого волокна с тонким плетёным переплетением (без мультяшных прямоугольников)
   inBox(c, CLOTH_AT.mat, (w, h) => {
-    c.fillStyle = '#755a36'; c.fillRect(0, 0, w, h);
-    const pad = 26;
-    // Плетёное внутреннее поле: перекрёстные пучки пенькового волокна с тончайшей штриховкой
+    c.fillStyle = '#7e633f'; c.fillRect(0, 0, w, h);
+    const pad = 22;
+    // Мягкая неоднородность вытертой в центре кокосовой дерюги
+    const gr = c.createRadialGradient(w * .5, h * .5, 24, w * .5, h * .5, w * .62);
+    gr.addColorStop(0, 'rgba(182,148,100,.26)');
+    gr.addColorStop(.7, 'rgba(128,98,62,.08)');
+    gr.addColorStop(1, 'rgba(62,44,24,.34)');
+    c.fillStyle = gr; c.fillRect(0, 0, w, h);
+    // Мелкое переплетение пеньковой циновки (реальное тонкое плетение шагом 6×5 px)
     c.save(); c.beginPath(); c.rect(pad, pad, w - pad * 2, h - pad * 2); c.clip();
-    const cw = 18, ch = 12;
-    for (let j = -1; j < h / ch + 2; j++) {
-      for (let i = -1; i < w / cw + 2; i++) {
-        const cx = i * cw + (j & 1 ? cw * .5 : 0), cy = j * ch;
-        const dir = (i + j) & 1 ? .52 : -.52;
-        const lum = r.range(36, 52), sat = r.range(28, 40), hue = r.range(32, 40);
-        c.save(); c.translate(cx, cy); c.rotate(dir);
-        // Тень под прядью
-        c.fillStyle = 'rgba(38,26,14,.42)'; c.fillRect(-10, -4.5, 20, 10);
-        // Сама скрученная прядь кокосового волокна
-        const gr = c.createLinearGradient(0, -4, 0, 4);
-        gr.addColorStop(0, `hsl(${hue},${sat}%,${lum + 10}%)`);
-        gr.addColorStop(.55, `hsl(${hue},${sat}%,${lum}%)`);
-        gr.addColorStop(1, `hsl(${hue - 3},${sat + 4}%,${lum - 12}%)`);
-        c.fillStyle = gr; c.beginPath(); c.roundRect(-9.5, -4, 19, 8, 3); c.fill();
-        // Мелкие волокна внутри пряди
-        c.strokeStyle = 'rgba(60,42,20,.32)'; c.lineWidth = .8;
-        for (let k = -2; k <= 2; k += 2) { c.beginPath(); c.moveTo(-8, k); c.lineTo(8, k); c.stroke(); }
-        c.restore();
+    for (let y = pad; y < h - pad; y += 6) {
+      for (let x = pad; x < w - pad; x += 9) {
+        const shift = ((y / 6 | 0) & 1) * 4.5;
+        const hue = r.range(30, 39), sat = r.range(24, 38), lum = r.range(35, 51);
+        c.fillStyle = `hsl(${hue},${sat}%,${lum}%)`;
+        c.fillRect(x + shift, y, 7.5, 4.4);
+        c.fillStyle = 'rgba(42,28,14,.28)';
+        c.fillRect(x + shift, y + 4.4, 7.5, 1.4);
       }
     }
-    // Внутренняя тёмная плетёная рамка (как у настоящих усадебных циновок)
-    c.strokeStyle = 'rgba(64,46,26,.65)'; c.lineWidth = 8; c.strokeRect(pad + 18, pad + 18, w - (pad + 18) * 2, h - (pad + 18) * 2);
-    c.restore();
-    // Наружная плотная косичка-кант по периметру
-    c.strokeStyle = '#5c4426'; c.lineWidth = pad; c.strokeRect(pad / 2, pad / 2, w - pad, h - pad);
-    c.strokeStyle = 'rgba(176,146,100,.48)'; c.lineWidth = 2;
-    for (let x = 8; x < w - 8; x += 10) {
-      c.beginPath(); c.moveTo(x, 4); c.lineTo(x + 6, pad - 4); c.stroke();
-      c.beginPath(); c.moveTo(x, h - pad + 4); c.lineTo(x + 6, h - 4); c.stroke();
+    // Тысячи тонких натуральных жёстких волокон кокоса
+    for (let i = 0; i < 6800; i++) {
+      const fx = pad + r() * (w - pad * 2), fy = pad + r() * (h - pad * 2);
+      const ang = r.range(-.24, .24) + (r() < .35 ? Math.PI / 2 : 0), len = r.range(3, 10);
+      c.strokeStyle = r() < .52 ? `rgba(216,184,132,${r.range(.10, .28)})` : `rgba(54,36,18,${r.range(.12, .32)})`;
+      c.lineWidth = r.range(.6, 1.3);
+      c.beginPath(); c.moveTo(fx, fy); c.lineTo(fx + Math.cos(ang) * len, fy + Math.sin(ang) * len); c.stroke();
     }
-    for (let y = 8; y < h - 8; y += 10) {
-      c.beginPath(); c.moveTo(4, y); c.lineTo(pad - 4, y + 6); c.stroke();
-      c.beginPath(); c.moveTo(w - pad + 4, y); c.lineTo(w - 4, y + 6); c.stroke();
+    // Едва заметная вытертая тёмная нитяная кайма внутри поля
+    c.strokeStyle = 'rgba(58,40,22,.46)'; c.lineWidth = 4; c.strokeRect(pad + 14, pad + 14, w - (pad + 14) * 2, h - (pad + 14) * 2);
+    c.restore();
+    // Сдержанная плетёная натуральная кромка по краю
+    c.strokeStyle = '#624b2d'; c.lineWidth = pad; c.strokeRect(pad / 2, pad / 2, w - pad, h - pad);
+    for (let i = 0; i < 900; i++) {
+      const onH = r() < .5;
+      const fx = onH ? r() * w : (r() < .5 ? r() * pad : w - r() * pad);
+      const fy = onH ? (r() < .5 ? r() * pad : h - r() * pad) : r() * h;
+      c.strokeStyle = r() < .5 ? 'rgba(200,168,118,.28)' : 'rgba(40,26,12,.30)';
+      c.lineWidth = 1.1; c.beginPath(); c.moveTo(fx, fy); c.lineTo(fx + r.range(-5, 5), fy + r.range(-5, 5)); c.stroke();
     }
   });
   // Детский пастельный овально-плетёный коврик (в гармонии с ситцевыми обоями детской: крем, голубой, пыльная роза, шалфей)
@@ -231,6 +392,12 @@ export const weave = () => once('weave', () => {
       c.fillStyle = `rgba(${r() < .5 ? '90,78,64' : '255,250,240'},${r() * .11})`;
       c.fillRect(r() * w, r() * h, 2.5, 2.5);
     }
+    // Мягкая затемнённая кромка по внешнему овальному ободку (придаёт толщину и сцепляет коврик с полом)
+    const rim = c.createRadialGradient(cx, cy, cx * .76, cx, cy, cx * .99);
+    rim.addColorStop(0, 'rgba(42,32,22,0)');
+    rim.addColorStop(.82, 'rgba(42,32,22,.12)');
+    rim.addColorStop(1, 'rgba(34,26,18,.34)');
+    c.fillStyle = rim; c.fillRect(0, 0, w, h);
   }); return tex(cv, { wrap: false });
 });
 

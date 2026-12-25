@@ -175,16 +175,16 @@ export const birchBark = () => once('birch', () => {
   c.putImageData(im, 0, 0); return { map: tex(cv), normalMap: normalFrom(H, w, h, 1.1) };
 });
 
-// ── Латунь: патина, мягкие потёртости, следы полировки ──────────────────────
+// ── Латунь: благородная тульская полировка с мягкой патиной (без 1px-царапин, искрящих рябью на самоваре) ──
 export const brass = () => once('brass', () => {
-  const n = 512, a = tileNoise(n, n, 7, 7, 6, 51, .6), b = tileNoise(n, n, 3, 120, 2, 52), s = tileNoise(n, n, 26, 26, 3, 53), d = new Uint8Array(n * n * 4), c = new Uint8Array(n * n * 4), H = new Float32Array(n * n), r = rng(6);
+  const n = 512, a = tileNoise(n, n, 7, 7, 6, 51, .6), b = tileNoise(n, n, 3, 64, 2, 52), s = tileNoise(n, n, 18, 18, 3, 53), d = new Uint8Array(n * n * 4), c = new Uint8Array(n * n * 4), H = new Float32Array(n * n), r = rng(6);
   for (let i = 0; i < n * n; i++) {
-    const pat = smooth(.40, .80, a[i]), sp = smooth(.70, .82, s[i]) * pat, o = i * 4, q = clamp(.16 + .16 * a[i] + .06 * b[i] + pat * .16 + sp * .2) * 255;
-    d[o] = 255; d[o + 1] = q; d[o + 2] = 255; d[o + 3] = 255; H[i] = b[i] * .3 + a[i] * .8 - sp * .3;
-    const t = mix3([255, 255, 255], [222, 200, 178], pat * .7 + sp * .15); c[o] = t[0]; c[o + 1] = t[1]; c[o + 2] = t[2]; c[o + 3] = 255;
+    const pat = smooth(.40, .82, a[i]), sp = smooth(.72, .85, s[i]) * pat, o = i * 4, q = clamp(.24 + .16 * a[i] + .04 * b[i] + pat * .14 + sp * .16) * 255;
+    d[o] = 255; d[o + 1] = q; d[o + 2] = 255; d[o + 3] = 255; H[i] = b[i] * .16 + a[i] * .45 - sp * .14;
+    const t = mix3([255, 255, 255], [224, 204, 182], pat * .68 + sp * .14); c[o] = t[0]; c[o + 1] = t[1]; c[o + 2] = t[2]; c[o + 3] = 255;
   }
-  for (let k = 0; k < 90; k++) { let x = r() * n, y = r() * n; const an = r() * TAU, l = r.int(10, 60); for (let i = 0; i < l; i++) { const o = ((y | 0) & 511) * n + ((x | 0) & 511); H[o] -= .16; d[o * 4 + 1] = Math.min(255, d[o * 4 + 1] + 24); x += Math.cos(an + i * .01); y += Math.sin(an + i * .01); } }
-  return { map: dataTex(c, n, n, { srgb: true }), roughnessMap: dataTex(d, n, n), normalMap: normalFrom(H, n, n, .32) };
+  for (let k = 0; k < 42; k++) { let x = r() * n, y = r() * n; const an = r() * TAU, l = r.int(10, 46); for (let i = 0; i < l; i++) { const o = ((y | 0) & 511) * n + ((x | 0) & 511); H[o] -= .045; d[o * 4 + 1] = Math.min(255, d[o * 4 + 1] + 10); x += Math.cos(an + i * .01); y += Math.sin(an + i * .01); } }
+  return { map: dataTex(c, n, n, { srgb: true }), roughnessMap: dataTex(d, n, n), normalMap: normalFrom(H, n, n, .16) };
 });
 
 // ── Земля ───────────────────────────────────────────────────────────────────

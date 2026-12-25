@@ -305,34 +305,50 @@ export async function buildTable(breathe) {
   add(jam, jamM, null, 0, { cast: true, name: 'варенье' }); add(glassSmall, M.glass({ min: .04, max: .50, pow: 2.5, env: 1.0 }), null, 0, { cast: false, name: 'розетки' });
   // Ложечка к варенью: ручка лежит на свободной скатерти, черпачок опирается прямо на край вазочки (отвёрнута от молочника)
   const js = mesh(spoonG, M.silver, { cast: false }); js.position.set(.347, Y + .0365, .259); js.rotation.set(.565, .42, 0, 'YXZ'); detail.add(js);
-  // ── Стаканы в подстаканниках: ампирный чеканный серебряный подстаканник с чистым зазором от стекла (благородное серебро, ноль ряби) ──
-  const holderBandM = std({ color: new THREE.Color(.90, .88, .84), metalness: .86, roughness: .30, envMapIntensity: .92 }, {
+  // ── Стаканы в подстаканниках: ампирный чеканный серебряный подстаканник, живой янтарный чай с чётким мениском и чистое однослойное стекло ──
+  const holderBandM = std({ color: new THREE.Color(.89, .87, .83), metalness: .82, roughness: .38, envMapIntensity: .84 }, {
     shade: true,
     vPars: 'varying vec3 vLoc;',
     vMain: 'vLoc = position;',
     fPars: 'varying vec3 vLoc;',
     fColor: /* glsl */`{
-      // Старинная чеканка с чернением (арочный поясок и бусины) с fwidth-фильтрацией — никакой ряби при повороте!
+      // Старинная чеканка с мягким чернением и широкой fwidth-фильтрацией — благородное матовое серебро без ряби
       float ang = atan(vLoc.x, vLoc.z);
       float band = smoothstep(.018, .022, vLoc.y) * smoothstep(.054, .050, vLoc.y);
-      float u = ang * 1.90986; // 12 арок по кругу
+      float u = ang * 1.90986;
       float fy = clamp((vLoc.y - .020) / .032, 0., 1.);
       float arch = abs(fy - (.24 + .52 * sqrt(max(0., 1. - pow(fract(u) * 2. - 1., 2.)))));
       float diam = abs(abs(fract(u + .5) * 2. - 1.) + abs(fy * 2. - 1.) - .64);
-      float fw = max(.045, fwidth(u) * 1.4 + fwidth(fy) * 1.4);
-      float engrave = (1. - smoothstep(.045, .045 + fw, min(arch, diam))) * band;
-      float beads = (smoothstep(.054, .057, vLoc.y) * smoothstep(.061, .058, vLoc.y) + smoothstep(.013, .016, vLoc.y) * smoothstep(.019, .016, vLoc.y)) * (.5 + .5 * cos(ang * 36.));
-      float niello = clamp(engrave * .62 + beads * .16, 0., .72);
-      diffuseColor.rgb *= mix(1., .42, niello);
+      float fw = max(.075, fwidth(u) * 2.0 + fwidth(fy) * 2.0);
+      float engrave = (1. - smoothstep(.050, .050 + fw, min(arch, diam))) * band;
+      float niello = clamp(engrave * .52, 0., .58);
+      diffuseColor.rgb *= mix(1., .48, niello);
     }`,
-    fRough: 'roughnessFactor = clamp(roughnessFactor + .16 * smoothstep(.018, .022, vLoc.y) * smoothstep(.054, .050, vLoc.y), .26, .52);',
+    fRough: 'roughnessFactor = clamp(roughnessFactor + .14 * smoothstep(.018, .022, vLoc.y) * smoothstep(.054, .050, vLoc.y), .34, .56);',
   });
   const teaGlass = (x, z, ry, fill) => {
     const g = new THREE.Group(); g.position.set(x, Y, z); g.rotation.y = ry;
-    // Чистый 1.9 мм зазор между поверхностью чая (r=26 мм) и внутренней стенкой стакана (r=27.9 мм) + depthWrite:false на стекле — ноль ряби и z-fighting в чае!
-    const amber = phys({ color: new THREE.Color(.22, .048, .004), roughness: .16, clearcoat: .24, clearcoatRoughness: .20, side: THREE.FrontSide }, { shade: false, glow: { back: .36, fwd: .55, pow: 2.8 }, glowTint: [.50, .105, .005] });
-    g.add(mesh(lathe([[0, .0085], [.0235, .0085], [.0242, .012], [.0260, .008 + .086 * fill], [0, .0083 + .086 * fill]], 28), amber, { cast: false }));
-    const body = lathe([[0, .001], [.0352, .001], [.0370, .0035], [.0356, .0075], [.0324, .0115], [.0338, .0155], [.0334, .018], [.0342, .036], [.0348, .054], [.0368, .0575], [.0358, .0612], [.0330, .0592], [.0326, .014], [0, .006]], 48, { shape: (a, t, p) => 1 + .022 * Math.cos(a * 12) * smooth(.016, .022, p.y) * smooth(.055, .048, p.y) });
+    const hTea = .008 + .082 * fill;
+    // Глубокий глянцевый русский чёрный чай с тонким рубиново-коньячным просветом и полупрозрачностью (видно погружённую ложку — 0 «морковной свечки» и 0 ряби!)
+    const amber = phys({ color: 0xffffff, roughness: .035, clearcoat: .88, clearcoatRoughness: .025, envMapIntensity: 1.0, transparent: true, side: THREE.FrontSide }, {
+      shade: false, glow: { back: .14, fwd: .24, pow: 4.5 }, glowTint: [.18, .028, .002],
+      vPars: 'varying vec3 vTeaP; varying vec3 vTeaN;',
+      vMain: 'vTeaP = position; vTeaN = normal;',
+      fPars: 'varying vec3 vTeaP; varying vec3 vTeaN;',
+      fColor: /* glsl */`{
+        float rr = clamp(length(vTeaP.xz) / .0255, 0., 1.);
+        float isTop = smoothstep(.65, .92, vTeaN.y);
+        // Глубокий крепкий рубиново-каштановый чай в толще, тонкий коньячный просвет у кромки стекла
+        vec3 deep = vec3(.048, .008, .0010), edge = vec3(.165, .038, .0045);
+        vec3 sideCol = mix(deep * .85, edge * .78, smoothstep(.014, .078, vTeaP.y));
+        vec3 topCol = mix(deep * .92, edge * 1.05, smoothstep(.46, .98, rr));
+        float op = mix(.87, mix(.94, .78, smoothstep(.58, .98, rr)), isTop);
+        diffuseColor = vec4(mix(sideCol, topCol, isTop), op);
+      }`,
+    });
+    const teaM = mesh(latheHard([[0, .0085], [.0232, .0085], [.0242, .012], [.0254, hTea - .0010, 1], [.0254, hTea + .0010, 1], [.0238, hTea + .0002], [.016, hTea], [0, hTea]], 32), amber, { cast: false });
+    teaM.renderOrder = 3; g.add(teaM);
+    const body = lathe([[0, .001], [.0352, .001], [.0370, .0035], [.0356, .0075], [.0324, .0115], [.0338, .0155], [.0334, .018], [.0342, .036], [.0348, .054], [.0368, .0575], [.0358, .0612], [.0330, .0592], [.0326, .014], [0, .006]], 48, { shape: (a, t, p) => 1 + .018 * Math.cos(a * 12) * smooth(.016, .022, p.y) * smooth(.055, .048, p.y) });
     g.add(mesh(body, holderBandM));
     const trim = [
       put(new THREE.TorusGeometry(.0354, .0023, 8, 36), [0, .0590, 0], [Math.PI / 2, 0, 0]),
@@ -341,7 +357,8 @@ export async function buildTable(breathe) {
       put(new THREE.SphereGeometry(.0042, 8, 6), [0, .066, .048], [0, 0, 0], [1.2, .75, 1.1]),
     ];
     g.add(mesh(merge(trim), M.silver));
-    const gl = mesh(lathe([[0, .0052], [.0262, .0052], [.0272, .008], [.0302, .108], [.0290, .1082], [.0260, .010], [0, .0075]], 30), M.glass({ min: .035, max: .48, pow: 2.7, env: .95, depth: false, side: THREE.FrontSide }), { cast: false });
+    // Однослойное чистое стекло (зазор > 2 мм до чая, без внутренней дублирующей стенки — 0 сортировочной ряби!) + деликатная округлая кромка ободка
+    const gl = mesh(lathe([[.0274, .008], [.0282, .036], [.0292, .072], [.0300, .1068], [.0294, .1080], [.0286, .1068]], 36), M.glass({ min: .04, max: .42, pow: 2.7, env: .88, depth: false, side: THREE.FrontSide }), { cast: false });
     gl.renderOrder = 4; g.add(gl);
     const sp = mesh(spoonG, M.silver, { cast: false }); sp.position.set(.010, .078, -.004); sp.rotation.set(-1.30, .8, 0, 'YXZ'); g.add(sp); root.add(g); return g;
   };

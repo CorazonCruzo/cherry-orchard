@@ -8,7 +8,7 @@ import { U as ROOM, BEAM_GLSL } from '../rooms/light.js';
 import { smooth } from '../core/util.js';
 
 const VERT = /* glsl */`varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }`;
-const GRAIN = .006, v2 = () => ({ value: new THREE.Vector2(1, 1) }), K = { uK: v2(), uLim: v2(), uK2: v2(), uLim2: v2() };
+const GRAIN = .0025, v2 = () => ({ value: new THREE.Vector2(1, 1) }), K = { uK: v2(), uLim: v2(), uK2: v2(), uLim2: v2() };
 const pass = (fragmentShader, uniforms, extra = {}) => new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: SHARE + fragmentShader, uniforms: { ...uniforms, ...K }, depthTest: false, depthWrite: false, toneMapped: false, ...extra });
 // uLens — тангенсы половинных углов: точка восстанавливается умножением, без обратной матрицы.
 const DEPTH = /* glsl */`
@@ -72,55 +72,49 @@ export class Pipeline {
         if (uAO > 0. && z < 60.) {
           vec2 px = 1./uRes;
           vec3 l = p - viewPos(vUv - vec2(px.x,0.)), r = viewPos(vUv + vec2(px.x,0.)) - p, d = p - viewPos(vUv - vec2(0.,px.y)), u = viewPos(vUv + vec2(0.,px.y)) - p;
-          // На тонкой листве и траве глубина скачет на каждом пикселе: гасим экранный SSAO там, где нет гладкой поверхности (убирает рябь при повороте камеры)
-          float jump = max(max(abs(l.z), abs(r.z)), max(abs(d.z), abs(u.z))) / max(z, .5);
-          float smoothSurf = 1. - smoothstep(.022, .075, jump);
+          // Вторая производная глубины: на гладкой плоскости (потолок, двери, печь, самовар) даже под острым углом = 0, а на траве и листве скачет резко!
+          float curv = max(abs(l.z - r.z), abs(d.z - u.z)) / max(z, .45);
+          float smoothSurf = 1. - smoothstep(.014, .052, curv);
           if (smoothSurf > .01) {
             vec3 dx = abs(l.z) < abs(r.z) ? l : r, dy = abs(d.z) < abs(u.z) ? d : u;
             vec3 N = normalize(cross(dx, dy));
-            float occ = 0., R = mix(.16, .9, smoothstep(1., 14., z)), a = n*6.2831853, ca = cos(a), sa = sin(a);
-            float rad = clamp(R / (z * uLens.y) * .5, .004, .12); mat2 rot = mat2(ca, sa, -sa, ca); vec2 asp = vec2(uRes.y/uRes.x, 1.)*rad*(.72 + .28*n);
+            float occ = 0., R = mix(.18, .92, smoothstep(1., 14., z)), a = n*6.2831853, ca = cos(a), sa = sin(a);
+            float rad = clamp(R / (z * uLens.y) * .5, .004, .11); mat2 rot = mat2(ca, sa, -sa, ca); vec2 asp = vec2(uRes.y/uRes.x, 1.)*rad*(.76 + .24*n);
             for (int i = 0; i < 6; i++) {
               vec2 o = rot*AOD[i]*length(AOD[i])*asp;   // гуще у самой точки: контактная тень
               vec3 q = viewPos(vUv + o) - p; float len = length(q);
-              occ += max(0., dot(q/len, N) - .12) * (1. - smoothstep(R*.2, R, len));
+              occ += max(0., dot(q/len, N) - .14) * (1. - smoothstep(R*.22, R, len));
             }
-            ao = clamp(1. - occ / 6. * 2.3, 0., 1.);
-            ao = mix(1., ao, smoothSurf * (1. - smoothstep(26., 54., z)));
+            ao = clamp(1. - occ / 6. * 1.95, 0., 1.);
+            ao = mix(1., ao, smoothSurf * (1. - smoothstep(24., 50., z)));
           }
         }
         vec3 eye = uCamM[3].xyz, dir = (uCamM * vec4(p, 0.)).xyz; float far = length(dir); dir /= far;
         float ray = 0.;
         if (uRays > 0.) {
           float len = min(far, uFar), acc = 0., dusty = 0., room = 0.;
-          // 12 сглаженных шагов по глубине; лучи мягко начинаются в садовом воздухе (t > 1.6 м), не шумя и не давая прямоугольников на деревянном потолке и резьбе веранды!
+          // 12 сглаженных шагов по глубине; лучи живут строго в садовом воздухе за пределами веранды и дома — ноль прямоугольников света на потолке и резьбе!
           for (int i = 0; i < 12; i++) {
             float k = (float(i) + n) / 12., t = k*k*len;
-            float nearFade = smoothstep(1.6, 4.4, t);
+            float nearFade = smoothstep(2.2, 5.2, t);
             float seg = k * len * (2./12.) * exp(-t*.045) * nearFade;
             if (seg < 1e-4) continue;
             vec3 q = eye + dir*t;
             bool home = uHouse > .5 && q.z > 2.62 && q.z < 11.06 && abs(q.x) < 7.36 && q.y < 3.3;
-            if (home && q.x < -1.5 && q.z > 6.68) continue;
+            bool porch = q.z > -2.55 && q.z <= 2.62 && abs(q.x) < 5.05 && q.y < 3.25;
+            if (home || porch) continue;
             float lit;
-            if (home && uLowOn > .5 && q.x > -1.34 && q.x < 4.9 && q.z < 7.9) {
-              vec4 l = uLowM * vec4(q, 1.); vec2 le = abs(l.xy - .5);
-              lit = max(le.x, le.y) < .49 ? smoothstep(-.0035, .0015, texture2D(tLow, l.xy).r - l.z) : 0.;
-            }
-            else {
-              // 2×2 мягкая выборка по карте теней: дрожащие на ветру веточки вишен не вызывают мерцания солнечного воздуха
-              vec4 s = uShadowM * vec4(q, 1.); vec2 e = abs(s.xy - .5);
-              if (max(e.x, e.y) < .497) {
-                float d = 2.5 / 2048.;
-                float v0 = smoothstep(-.006, .003, texture2D(tShadow, s.xy + vec2(-d, -d)).r - s.z);
-                float v1 = smoothstep(-.006, .003, texture2D(tShadow, s.xy + vec2( d, -d)).r - s.z);
-                float v2 = smoothstep(-.006, .003, texture2D(tShadow, s.xy + vec2(-d,  d)).r - s.z);
-                float v3 = smoothstep(-.006, .003, texture2D(tShadow, s.xy + vec2( d,  d)).r - s.z);
-                lit = (v0 + v1 + v2 + v3) * .25;
-              } else lit = home ? 0. : 1.;
-            }
-            // Внутри комнат (столовая, сени, детская) отключаем грубый объёмный дым — он давал застывшие светлые полосы при повороте; аналитический луч кабинета работает отдельно
-            if (!home) acc += lit * seg;
+            // 2×2 мягкая выборка по карте теней: дрожащие на ветру веточки вишен не вызывают мерцания солнечного воздуха
+            vec4 s = uShadowM * vec4(q, 1.); vec2 e = abs(s.xy - .5);
+            if (max(e.x, e.y) < .497) {
+              float d = 2.8 / 2048.;
+              float v0 = smoothstep(-.007, .004, texture2D(tShadow, s.xy + vec2(-d, -d)).r - s.z);
+              float v1 = smoothstep(-.007, .004, texture2D(tShadow, s.xy + vec2( d, -d)).r - s.z);
+              float v2 = smoothstep(-.007, .004, texture2D(tShadow, s.xy + vec2(-d,  d)).r - s.z);
+              float v3 = smoothstep(-.007, .004, texture2D(tShadow, s.xy + vec2( d,  d)).r - s.z);
+              lit = (v0 + v1 + v2 + v3) * .25;
+            } else lit = 1.;
+            acc += lit * seg;
           }
           if (uBeam > .01) { vec2 b = beamSpan(eye, dir, len, uAltDir); if (b.y > b.x) { float st = (b.y - b.x)/6.; for (int i = 0; i < 6; i++) { vec3 q = eye + dir*(b.x + (float(i) + n)*st); float mote = mn(q*vec3(2.3, 2.8, 2.3) + vec3(uTime*.03, -uTime*.02, uTime*.017)) * .7 + mn(q*vec3(5.1, 4.4, 5.1) - vec3(uTime*.02, uTime*.015, 0.)) * .3; room += st*studyBeam(q, uAltDir)*(.38 + 1.15*mote); } } }
           float k = hg(dot(dir, uSunDir))*.08 + .018; ray = (acc + dusty*uDust)*k + room*uDust*uBeam*(hg(dot(dir, uAltDir))*.05 + .035);
@@ -138,18 +132,21 @@ export class Pipeline {
       varying vec2 vUv; uniform sampler2D tA; uniform vec2 uStep; uniform float uRayOnly;
       void main(){
         vec4 c = T(tA, vUv);
-        // Сплошной шаг без перескоков по NearestFilter (7 соседних точек в проходе 1, затем плавный шаг 2px в проходе 2):
-        // ни одного прямоугольного блока света на резной деревянной резьбе и потолке веранды!
-        float sa = c.x, wa = 1., kAo = 1./(c.z*.03 + .01);
-        vec2 sr = c.yw; float wr = 1., kRay = 1./(c.z*.35 + 1.2);
+        // Двухпроходный мягкий cross-bilateral: оцениваем наклон плоскости (dz по обе стороны),
+        // чтобы на пологих потолках, дверях, печи и самоваре сглаживание не отключалось и полностью гасило шум ign()!
+        vec4 p1 = T(tA, vUv + uStep), m1 = T(tA, vUv - uStep);
+        float slopeZ = min(abs(p1.z - c.z), abs(c.z - m1.z));
+        float sa = c.x, wa = 1., kAo = 1./(c.z*.055 + slopeZ*1.6 + .022);
+        vec2 sr = c.yw; float wr = 1., kRay = 1./(c.z*.38 + 1.4);
         for (int i = -3; i <= 3; i++) { if (i == 0) continue;
           if (uRayOnly > .5 && abs(i) > 2) continue;
           vec4 q = T(tA, vUv + uStep*float(i));
           float dz = abs(q.z - c.z);
-          if (uRayOnly < .5) { float ga = exp(-float(i*i)*.22), ka = ga * exp(-dz*kAo); sa += q.x*ka; wa += ka; }
-          float gr = exp(-float(i*i)*.18), kr = gr * exp(-dz*kRay);
+          float ga = exp(-float(i*i)*.20), ka = ga * exp(-dz*kAo);
+          sa += q.x*ka; wa += ka;
+          float gr = exp(-float(i*i)*.16), kr = gr * exp(-dz*kRay);
           sr += q.yw*kr; wr += kr; }
-        gl_FragColor = vec4(uRayOnly < .5 ? sa/wa : c.x, sr.x/wr, c.z, sr.y/wr);
+        gl_FragColor = vec4(sa/wa, sr.x/wr, c.z, sr.y/wr);
       }`, { tA: { value: null }, uStep: { value: new THREE.Vector2() }, uRayOnly: { value: 0 } });
 
     // Половинный кадр: цвет с воздухом и расстояние в альфе. Из него растут боке и ореол.
@@ -232,15 +229,19 @@ export class Pipeline {
       ${DEPTH} ${AIR}
       void main(){
         vec3 c = wide(F(tCol, vUv).rgb);
-        if (uHasAir > .5) { // четыре соседа половинного кадра: жёсткий порог глубины не даёт свету неба и сада протекать прямоугольниками на тёмную резьбу веранды
-          float z = viewZ(vUv); float aoAcc = 0., aoW = 0., airW = 0.; vec2 airAcc = vec2(0.);
+        if (uHasAir > .5) { // Честный билинейный joint-bilateral upsample: плавный субпиксельный сдвиг без перескоков блоками 2×2 при повороте!
+          float z = viewZ(vUv);
+          vec2 tc = vUv / uAirPx - .5, f = clamp(fract(tc), 0., 1.), base = (floor(tc) + .5) * uAirPx;
+          float aoAcc = 0., aoW = 0., airW = 0.; vec2 airAcc = vec2(0.);
           for (int i = 0; i < 4; i++) {
-            vec4 a = T(tAir, vUv + (vec2(i&1, i>>1) - .5)*uAirPx);
-            float dz = abs(a.z - z)/max(z, .2);
-            float ka = 1. / (.004 + dz), kr = 1. / (.025 + dz * 2.2);
+            float fx = float(i & 1), fy = float(i >> 1);
+            float bw = (fx > .5 ? f.x : 1. - f.x) * (fy > .5 ? f.y : 1. - f.y);
+            vec4 a = T(tAir, base + vec2(fx, fy) * uAirPx);
+            float dz = abs(a.z - z) / max(z, .25);
+            float ka = bw / (.008 + dz * 1.4), kr = bw / (.035 + dz * 2.4);
             aoAcc += a.x*ka; aoW += ka; airAcc += a.yw*kr; airW += kr;
           }
-          c = withAir(c, vec3(aoAcc/aoW, airAcc/airW), vUv);
+          c = withAir(c, vec3(aoAcc/max(aoW, 1e-5), airAcc/max(airW, 1e-5)), vUv);
         }
         if (uDof > .5) { vec4 d = T(tDof, vUv); c = mix(c, d.rgb, smoothstep(.55, 1.7, d.a)); }
         c += T(tBloom, vUv, uAirPx * 2.).rgb * uBloom;
@@ -334,12 +335,10 @@ export class Pipeline {
       b.uRayOnly.value = 0;
       b.tA.value = this.air[0].texture; b.uStep.value.set(1.0 / hw, 0); this._draw(this.mBlur, this.air[1]);
       b.tA.value = this.air[1].texture; b.uStep.value.set(0, 1.0 / hh); this._draw(this.mBlur, this.air[0]);
-      // Второй мягкий проход с шагом 2px строго по каналам лучей/тумана (уже после сплошного 7-пиксельного сглаживания — 0 прямоугольников!)
-      if (rays || mist) {
-        b.uRayOnly.value = 1;
-        b.tA.value = this.air[0].texture; b.uStep.value.set(2.0 / hw, 0); this._draw(this.mBlur, this.air[1]);
-        b.tA.value = this.air[1].texture; b.uStep.value.set(0, 2.0 / hh); this._draw(this.mBlur, this.air[0]);
-      }
+      // Второй мягкий проход с шагом 2px для обоих каналов (и SSAO, и лучи/туман) — полностью убирает шахматку ign() на потолке, дверях и печи!
+      b.uRayOnly.value = 1;
+      b.tA.value = this.air[0].texture; b.uStep.value.set(2.0 / hw, 0); this._draw(this.mBlur, this.air[1]);
+      b.tA.value = this.air[1].texture; b.uStep.value.set(0, 2.0 / hh); this._draw(this.mBlur, this.air[0]);
     }
     S.tAir.value = this.air[0].texture; const c = this.mHalf.uniforms; c.tCol.value = this.main.texture; c.uHasAir.value = air ? 1 : 0;
     // боке — только на настоящих крупных планах (стол, самовар, порог), общие виды и комнаты остаются бритвенно живыми

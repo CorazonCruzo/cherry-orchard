@@ -11,7 +11,7 @@ const LATE = .085, CALM = .04;            // доля опоздавших ка�
 
 export class Quality {
   constructor({ pipeline, fixed = null }) {
-    this.p = pipeline; this.fixed = fixed; this.T = 1000 / 60; this.n = 1; this.k = this.goal = 1; this.at = -1e9; this.age = 0; this.wait = 2.6; this.calm = 0; this.bad = 0; this.raised = null; this.cut = 0; this.deaf = false; this.settle = 1400; this.last = { median: 0, p95: 0, late: 0 }; this.ring = new Float32Array(256); this.clear();
+    this.p = pipeline; this.fixed = fixed; this.T = 1000 / 60; this.n = 1; this.k = this.goal = 1; this.at = -1e9; this.age = 0; this.wait = 2.6; this.calm = 0; this.bad = 0; this.raised = null; this.cut = 0; this.deaf = false; this.settle = 2800; this.last = { median: 0, p95: 0, late: 0 }; this.ring = new Float32Array(256); this.clear();
     pipeline.opts.samples = fixed === 'low' ? 2 : 4; pipeline.share = 1;
   }
   clear() { this.count = this.late = this.sum = 0; }

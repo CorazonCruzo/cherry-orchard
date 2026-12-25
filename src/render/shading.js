@@ -100,13 +100,14 @@ const SHADOW_FN = /* glsl */`
   uniform vec2 uShadowMeters, uSunNear; uniform highp sampler2D tSunWide, tSunNear; uniform sampler2D tCrowns; uniform mat4 uSunNearM;
   uniform mat4 uCrownM; uniform vec3 uSwing;   // зайчики текут каждый кадр, хотя сама маска неподвижна
   float crownAt(){ vec2 p = (uCrownM*vec4(vWPos, 1.)).xy; return texture2D(tCrowns, p + uSwing.xy*(1. + .30*sin(uSwing.z + p.x*31. + p.y*17.) + .16*sin(uSwing.z*2.3 - p.x*57. + p.y*43.))).r; }
-  // Глубина сравнивается с плоскостью предмета ровно в середине того же текселя: даже крупный тексель не рябит на полу под низким солнцем
-  float sunTap(highp sampler2D map, vec3 q, vec2 o, vec2 slope, float px, float slack){ vec2 t = (floor((q.xy + o)/px) + .5)*px; return smoothstep(-slack, slack*.2, texture(map, t).r - q.z - dot(t - q.xy, slope) + slack*.4); }
-  // Плавная билинейная проба по четырём соседним текселям карты теней: ровные края без «квадратных» ступенек повсюду
+  // Глубина сравнивается с плоскостью предмета в середине текселя с мягким ограничением наклона: ни кривой самовар, ни фаски изразцов и дверей не рябят
+  float sunTap(highp sampler2D map, vec3 q, vec2 o, vec2 slope, float px, float slack){ vec2 t = (floor((q.xy + o)/px) + .5)*px; float dSlope = clamp(dot(t - q.xy, slope), -slack*1.8, slack*1.8); return smoothstep(-slack, slack*.25, texture(map, t).r - q.z - dSlope + slack*.45); }
+  // Плавная билинейная проба по четырём соседним текселям карты теней: ровные края без «квадратных» ступенек и самозатенения на фасках и латуни
   float sunBlend(highp sampler2D map, vec3 q, vec2 o, vec2 slope, float px, float slack){
-    vec2 g = (q.xy + o)/px - .5, f = fract(g), t = (floor(g) + .5)*px, e = vec2(px, 0.); float base = q.z - slack*.4 - dot(q.xy, slope);
-    vec4 v = vec4(texture(map, t).r, texture(map, t + e.xy).r, texture(map, t + e.yx).r, texture(map, t + e.xx).r) - base - vec4(dot(t, slope), dot(t + e.xy, slope), dot(t + e.yx, slope), dot(t + e.xx, slope));
-    v = smoothstep(vec4(-slack), vec4(slack*.2), v); return mix(mix(v.x, v.y, f.x), mix(v.z, v.w, f.x), f.y);
+    vec2 g = (q.xy + o)/px - .5, f = fract(g), t = (floor(g) + .5)*px, e = vec2(px, 0.); float base = q.z - slack*.45;
+    vec4 ds = clamp(vec4(dot(t - q.xy, slope), dot(t + e.xy - q.xy, slope), dot(t + e.yx - q.xy, slope), dot(t + e.xx - q.xy, slope)), vec4(-slack*1.8), vec4(slack*1.8));
+    vec4 v = vec4(texture(map, t).r, texture(map, t + e.xy).r, texture(map, t + e.yx).r, texture(map, t + e.xx).r) - base - ds;
+    v = smoothstep(vec4(-slack), vec4(slack*.25), v); return mix(mix(v.x, v.y, f.x), mix(v.z, v.w, f.x), f.y);
   }
   // Единый плавный 2-кольцевой гауссовский фильтр (1 + 6 + 12 = 19 плотно перекрывающихся билинейных проб, шаг <= 1.19 px):
   // ноль квадратных текселей, ноль «цветочной» сетки на просветах листвы, ноль резких веток hits/n==0 и ноль шума!
@@ -159,9 +160,9 @@ const SHADOW_FN = /* glsl */`
   }
   vec2 sunSlope(vec3 n, vec3 L, vec2 meters){
     vec3 ax = normalize(vec3(L.z, 0., -L.x)), ay = cross(L, ax);
-    float nz = dot(n, L), den = abs(nz) < .26 ? (nz < 0. ? -.26 : .26) : nz;
+    float nz = dot(n, L), den = abs(nz) < .34 ? (nz < 0. ? -.34 : .34) : nz;
     vec2 sl = vec2(dot(n, ax), dot(n, ay)) / den * (meters.y / meters.x);
-    float lim = 2.2 * (meters.y / meters.x), len = length(sl);
+    float lim = 1.25 * (meters.y / meters.x), len = length(sl);
     return len > lim ? sl * (lim / len) : sl;
   }
   #ifdef ROOM
@@ -192,7 +193,7 @@ const SHADOW_FN = /* glsl */`
       if (rim > .499 || q.z > 1.) return 1.;
     #endif
     vec3 k = (uSunNearM*vec4(vWPos, 1.)).xyz; k.z += bias;
-    float w = uSunNear.x > 0. ? (1. - smoothstep(.47, .495, max(abs(k.x - .5), abs(k.y - .5))))*smoothstep(-2.72, -2.42, vWPos.z) : 0., perM = 1./uShadowMeters.y, s;
+    float w = uSunNear.x > 0. ? (1. - smoothstep(.47, .495, max(abs(k.x - .5), abs(k.y - .5))))*smoothstep(-2.72, -2.42, vWPos.z)*(1. - smoothstep(3.95, 4.55, vWPos.y)) : 0., perM = 1./uShadowMeters.y, s;
     #ifdef ROOM
       if (gRoom == 0 && uLowOn > .5) return lowSun(vWPos, wn)*(1. - .8*w*crownAt());
       if (lost) w = step(.5, w);
@@ -247,14 +248,14 @@ const SHADE_FN = /* glsl */`
   }`;
 
 const C = THREE.ShaderChunk;
-// Край карточки переходит в пустоту мягко (4× MSAA alphaToCoverage не «кипит» на ветру), но нижний порог >= 0.12 гарантирует discard пустых пикселей без лишнего overdraw
-C.alphatest_fragment = C.alphatest_fragment.replace('smoothstep( alphaTest, alphaTest + fwidth( diffuseColor.a ), diffuseColor.a )', 'smoothstep( max(alphaTest - .50*max(fwidth( diffuseColor.a ), .05), .12), alphaTest + 1.55*max(fwidth( diffuseColor.a ), .05), diffuseColor.a )');
+// Край карточки переходит в пустоту плавно с фильтром производной: 4× MSAA alphaToCoverage не «кипит» на траве и листве
+C.alphatest_fragment = C.alphatest_fragment.replace('smoothstep( alphaTest, alphaTest + fwidth( diffuseColor.a ), diffuseColor.a )', 'smoothstep( max(alphaTest - .65*max(fwidth( diffuseColor.a ), .08), .10), min(alphaTest + 1.85*max(fwidth( diffuseColor.a ), .08), .96), diffuseColor.a )');
 C.fog_pars_vertex = FOG_PARS_V; C.fog_vertex = FOG_V; C.fog_pars_fragment = FOG_PARS_F; C.fog_fragment = FOG_F;
 {
   const src = C.shadowmap_pars_fragment, a = src.indexOf('float getShadow('), b = src.indexOf('vec2 cubeToUV(');
   C.shadowmap_pars_fragment = src.slice(0, a) + SHADOW_FN + '\n' + src.slice(b);
-  // Вариационный specular AA (Toksvig/Kaplanyan): гасит субпиксельные вспышки на фасках вагонки, балясинах и резьбе, не замутняя гладкий паркет, фарфор и латунь.
-  C.lights_physical_fragment = C.lights_physical_fragment.replace('material.roughness = min( material.roughness, 1.0 );', `{ vec3 nx = dFdx(normal), ny = dFdy(normal); float k = min(.38*(dot(nx, nx) + dot(ny, ny)), .16); material.roughness = min(sqrt(material.roughness*material.roughness + k), 1.); }`);
+  // Вариационный specular AA (Toksvig/Kaplanyan) для основного блеска И лакового clearcoat: гасит субпиксельные вспышки на самоваре, фасках изразцов, дверей и балясин, не замутняя гладкий паркет и фарфор.
+  C.lights_physical_fragment = C.lights_physical_fragment.replace('material.roughness = min( material.roughness, 1.0 );', `{ vec3 nx = dFdx(normal), ny = dFdy(normal); float k = min(.72*(dot(nx, nx) + dot(ny, ny)), .34); material.roughness = min(sqrt(material.roughness*material.roughness + k), 1.);\n#ifdef USE_CLEARCOAT\n material.clearcoatRoughness = min(sqrt(material.clearcoatRoughness*material.clearcoatRoughness + k*.85), 1.);\n#endif\n }`);
   // Погашенная лампа не считает ни длину вектора, ни затухание, ни тень, ни блик: днём экономит работу по всем 3 точечным лампам.
   C.lights_pars_begin = C.lights_pars_begin.replace(
     'vec3 lVector = pointLight.position - geometryPosition;',
@@ -366,7 +367,7 @@ export function enliven(material, o = {}) {
     if (shade && !room) f = f.replace('#include <aomap_fragment>', /* glsl */`#include <aomap_fragment>
       { vec3 wn = inverseTransformDirection(normal, viewMatrix);
         float vis = skyShare(vWPos, wn);
-        reflectedLight.indirectDiffuse *= vis; float inner = (vWPos.x > 7.4 ? .4 : .9)*step(abs(vWPos.x) > 4.9 ? 2.17 : 2.285, vWPos.z)*step(vWPos.z, 6.)*step(abs(vWPos.x), 7.56)*step(abs(wn.x)*step(7.35, abs(vWPos.x)), .5)*max(step(2.6, vWPos.z), max(step(.2, wn.z), step(.9, wn.y)*step(vWPos.y, .05))); reflectedLight.indirectDiffuse = mix(reflectedLight.indirectDiffuse, dot(reflectedLight.indirectDiffuse, vec3(.3, .5, .2))*vec3(1.62, 1.05, .40)*(vWPos.z > 2.6 ? 2.1 : 1.8), inner);   // рамы и створки со стороны комнат: свет дома, а не неба
+        reflectedLight.indirectDiffuse *= vis; float inner = (vWPos.x > 7.4 ? .4 : .9)*step(vWPos.y, 3.15)*step(abs(vWPos.x) > 4.9 ? 2.17 : 2.285, vWPos.z)*step(vWPos.z, 6.)*step(abs(vWPos.x), 7.56)*step(abs(wn.x)*step(7.35, abs(vWPos.x)), .5)*max(step(2.6, vWPos.z), max(step(.2, wn.z), step(.9, wn.y)*step(vWPos.y, .05))); reflectedLight.indirectDiffuse = mix(reflectedLight.indirectDiffuse, dot(reflectedLight.indirectDiffuse, vec3(.3, .5, .2))*vec3(1.62, 1.05, .40)*(vWPos.z > 2.6 ? 2.1 : 1.8), inner);   // рамы и створки со стороны комнат: свет дома, а не неба (строго ниже кровли y <= 3.15!)
         reflectedLight.indirectSpecular *= mix(vis, 1., .12); reflectedLight.indirectSpecular *= mix(vec3(1.), vec3(.55, .42, .28), inner);
         reflectedLight.indirectDiffuse += uBounce * bounceShare(vWPos, wn) * diffuseColor.rgb; }`);
     if (glass) f = f.replace('#include <transmission_fragment>', /* glsl */`

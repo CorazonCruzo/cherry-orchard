@@ -2,7 +2,7 @@
 // все процедурные швы и шумы фильтруются через fwidth() и затухают с расстоянием — без ряби в сенях и комнатах.
 import * as THREE from 'three';
 import { std, phys, G, SQUEEZE_GLSL } from '../render/shading.js';
-import { wood, linen, brass, applyRep, curtainLace, straw, tex } from '../world/textures.js';
+import { wood, linen, brass, applyRep, curtainLace, laceEdge, straw, tex } from '../world/textures.js';
 import { ASSETS } from '../world/assets.js';
 import { parquet, damask, nurseryPaper, stripes, sheet_, weave, foxing, porcelainPlateTex } from './textures.js';
 import { paintPortrait } from './portrait.js';
@@ -53,8 +53,8 @@ export const R = {
   get stripes() { return once('stripes', () => paper(stripes(), .44, { top: 3.2, age: [.84, .78, .66], ghost: [-3.10, 2.20, .31, .25] })); },
   // Побелка и штукатурка: высокочастотный шум и трещины затухают по fwidth и дистанции — без зернистой ряби в сенях
   get plaster() { return once('plaster', () => std({ color: 0xffffff, roughness: .95, vertexColors: true }, { room: true, fColor: '{ float dist = length(vWPos - cameraPosition), near = 1. - smoothstep(2.2, 7.5, dist); float a = rn(vWPos.xz*1.1 + vWPos.y*1.7)*.55 + rn(vWPos.xy*4.3 + vWPos.z*3.1)*.45; float brush = rn(vec2(vWPos.x*12. + vWPos.z*12., vWPos.y*5.5)), b = rn(vWPos.xy*24. + vWPos.zz*22.); diffuseColor.rgb *= (.90 + .14*a) * mix(1., (.97 + .055*brush)*(.985 + .03*b), near); float cr = abs(rn(vWPos.xz*.9 + vWPos.y*.8 + 7.) - .5 + (rn(vWPos.xz*6. + vWPos.y*5.) - .5)*.08); float cfw = max(.012, fwidth(cr)*2.2); diffuseColor.rgb *= 1. - .15*(1. - smoothstep(.0, cfw, cr))*smoothstep(.50, .74, a)*near; }' })); },
-  // Масляная краска на панелях, наличниках и рамах: спокойный матово-атласный финиш без блеска-ряби на косяках и оконных переплётах
-  get paint() { return once('paint', () => { const w = W(); return std({ map: w.map, normalMap: w.normalMap, roughnessMap: w.roughnessMap, normalScale: v2(.09, .09), vertexColors: true }, { room: true, fPars: 'float gPaint;', fColor: `{ vec4 k = texture2D(map, vMapUv); float big = rn(vWPos.xz*1.7 + vWPos.y*2.3)*.6 + rn(vWPos.xy*4.8 + vWPos.z*3.8)*.4, th = .065 + (big - .5)*.16 + .040*(1. - smoothstep(.02, .35, vWPos.y)); float pfw = max(.13, fwidth(k.a)*2.0); gPaint = smoothstep(th - pfw, th + pfw, k.a); vec3 g = k.rgb/${GRAIN}; diffuseColor.rgb = mix(g*mix(vec3(.24,.165,.10)/max(vColor, vec3(.03)), vec3(.64), .55), (.90 + .08*k.a + .06*big)*mix(vec3(1.), g, .05), gPaint); }`, fRough: 'roughnessFactor = mix(.88, .70 + .12*rn(vWPos.xy*2. + vWPos.z), gPaint);' }); }); },
+  // Масляная краска на панелях, дверях и рамах: спокойный матово-атласный финиш без микро-нормалей и блеска-ряби на косяках и полотнах дверей
+  get paint() { return once('paint', () => { const w = W(); return std({ map: w.map, normalMap: w.normalMap, roughnessMap: w.roughnessMap, normalScale: v2(.04, .04), vertexColors: true }, { room: true, fPars: 'float gPaint;', fColor: `{ vec4 k = texture2D(map, vMapUv); float big = rn(vWPos.xz*1.7 + vWPos.y*2.3)*.6 + rn(vWPos.xy*4.8 + vWPos.z*3.8)*.4, th = .055 + (big - .5)*.14 + .035*(1. - smoothstep(.02, .35, vWPos.y)); float pfw = max(.16, fwidth(k.a)*2.2); gPaint = smoothstep(th - pfw, th + pfw, k.a); vec3 g = k.rgb/${GRAIN}; diffuseColor.rgb = mix(g*mix(vec3(.24,.165,.10)/max(vColor, vec3(.03)), vec3(.66), .58), (.91 + .07*k.a + .05*big)*mix(vec3(1.), g, .04), gPaint); }`, fRough: 'roughnessFactor = mix(.90, .76 + .10*rn(vWPos.xy*2. + vWPos.z), gPaint);' }); }); },
   // благородная мебель: антикварный орех (стулья, бюро, часы, шкафы) и четвертной старый дуб (буфет, обеденный стол)
   get wood() { return once('wood', () => antiqueWood(ASSETS.walnut, { nScale: .36, roughBase: .38, midTone: [.1257, .0435, .0162] })); },
   get oak() { return once('oak', () => antiqueWood(ASSETS.oak, { nScale: .42, roughBase: .46, midTone: [.2888, .1125, .0330] })); },
@@ -76,19 +76,60 @@ export const R = {
   get iron() { return once('iron', () => std({ color: 0x2a2623, metalness: .55, roughness: .62 }, { room: true })); },
   get china() { return once('china', () => std({ color: 0xffffff, roughness: .24, vertexColors: true, side: THREE.DoubleSide }, { room: true, gloss: true })); },
   get chinaDecor() { return once('chinaDecor', () => std({ map: porcelainPlateTex(), color: 0xeae5da, roughness: .28, side: THREE.DoubleSide }, { room: true, gloss: true })); },
-  // Антикварная глазурь голландской изразцовой печи: спокойный тёплый полуматовый глянец без ряби при повороте камеры
-  get stoveTile() { return once('stoveTile', () => std({ color: 0xffffff, roughness: .44, vertexColors: true }, { room: true, fColor: '{ float n = rn(vWPos.xy*4.5 + vWPos.z*4.5); diffuseColor.rgb *= .95 + .09*n; }' })); },
+  // Антикварная глазурь голландской изразцовой печи: спокойный тёплый шёлковистый фаянс без ряби при повороте камеры
+  get stoveTile() { return once('stoveTile', () => std({ color: 0xffffff, roughness: .52, vertexColors: true }, { room: true, fColor: '{ float n = rn(vWPos.xy*3.6 + vWPos.z*3.6); diffuseColor.rgb *= .96 + .07*n; }' })); },
   get enamel() { return once('enamel', () => std({ color: 0xffffff, roughness: .42, vertexColors: true }, { room: true, gloss: true, fColor: '{ float near = 1. - smoothstep(2.5, 8., length(vWPos - cameraPosition)); float a = rn(vWPos.xy*8. + vWPos.z*6.), b = rn(vWPos.xz*24. + vWPos.y*22.); diffuseColor.rgb *= .91 + .12*a; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.10,.055,.030), smoothstep(.80,.87,b*.6 + a*.4)*.75*near); }' })); },
-  // Старинная игрушечная лошадка «в яблоках»: ясные, нежные жемчужно-серые яблоки с fwidth-фильтрацией и спокойным атласным лаком (без ряби)
-  get dapple() { return once('dapple', () => std({ color: 0xffffff, roughness: .68, vertexColors: true }, { room: true, glow: { back: .24, fwd: .16, pow: 2.6 }, vPars: 'varying vec3 vObj;', vMain: 'vObj = position;', fPars: 'varying vec3 vObj;',
-    fColor: `{ vec2 q = vec2(vObj.x * 1.1 + vObj.z * 1.25, vObj.y * 1.1) * 13.5; float fw = max(length(fwidth(q)), .045); vec2 i = floor(q), f = fract(q) - .5; float d = length(f - (vec2(rh(i), rh(i + 5.)) - .5) * .36); float ring = smoothstep(.18 - fw, .34 + fw, d) * (1. - smoothstep(.36 - fw, .54 + fw, d)); float spot = 1. - smoothstep(.14 - fw, .34 + fw, d); float chance = smoothstep(.18, .54, rh(i + 9.)); float zone = smoothstep(.28, .52, vObj.y) * (1. - smoothstep(.78, .92, vObj.y)); float dap = chance * zone; float n = rn(q * .5) * .65 + rn(q * 1.4) * .35; vec3 base = diffuseColor.rgb * (.88 + .14 * n); base = mix(base, base * vec3(.66, .65, .64), ring * dap * .72); base = mix(base, base * vec3(1.14, 1.13, 1.11), spot * dap * .65); float legTint = (1. - smoothstep(.10, .38, vObj.y)) * .28; diffuseColor.rgb = mix(base, base * vec3(.72, .70, .68), legTint); }` })); },
-  get rubber() { return once('rubber', () => std({ color: 0x1c1b1e, roughness: .54, side: THREE.DoubleSide }, { room: true })); },
+  // Старинная игрушечная лошадка «в яблоках»: аккуратные, изящные круглые жемчужно-серые «яблоки» в честных 3D-координатах тела (без диагональных клякс и грязи!)
+  get dapple() {
+    return once('dapple', () => std({ color: 0xffffff, roughness: .64, vertexColors: true }, {
+      room: true, glow: { back: .24, fwd: .16, pow: 2.6 },
+      vPars: 'varying vec3 vObj;', vMain: 'vObj = position;', fPars: 'varying vec3 vObj;',
+      fColor: /* glsl */`{
+        // Истинная 3D-сетка по корпусу и крупу: ровные круглые жемчужные «яблоки» без растяжки и пятен на морде
+        vec3 q = vObj * vec3(16.0, 17.0, 16.0);
+        float fw = max(length(fwidth(q)), .045);
+        vec3 ci = floor(q), cf = fract(q);
+        float dMin = 9., hBest = 0.;
+        for (int dz = -1; dz <= 1; dz++) for (int dy = -1; dy <= 1; dy++) for (int dx = -1; dx <= 1; dx++) {
+          vec3 n = ci + vec3(float(dx), float(dy), float(dz));
+          vec3 jitter = vec3(rh(n.xy + n.z * 7.1), rh(n.yz + n.x * 11.3), rh(n.zx + n.y * 17.7));
+          vec3 pt = vec3(float(dx), float(dy), float(dz)) + .22 + .56 * jitter;
+          float d = length(cf - pt);
+          if (d < dMin) { dMin = d; hBest = rh(n.xz * 3.1 + n.y * 5.7); }
+        }
+        // Нежное круглое светлое «яблочко» в центре + деликатное серебристо-серое колечко вокруг него
+        float appleCenter = 1. - smoothstep(.18 - fw, .34 + fw, dMin);
+        float appleRing = smoothstep(.24 - fw, .37 + fw, dMin) * (1. - smoothstep(.40 - fw, .55 + fw, dMin));
+        float present = smoothstep(.16, .52, hBest);
+        // Яблоки живут по крупу, бокам, спине и плечам, мягко сходя на нет к мордочке и нижней части ног
+        float bodyZone = smoothstep(.38, .54, vObj.y) * (1. - smoothstep(.75, .89, vObj.y))
+                       * smoothstep(-.30, -.16, vObj.z) * (1. - smoothstep(.22, .32, vObj.z));
+        float dap = present * bodyZone;
+        float silk = rn(vObj.zy * 6. + vObj.x * 4.) * .6 + rn(vObj.xz * 14.) * .4;
+        vec3 base = diffuseColor.rgb * (.91 + .10 * silk);
+        // Благородный серебристо-жемчужный контраст: яблоки читаются аккуратно и изящно при свете детской
+        base = mix(base, base * vec3(.60, .60, .62), appleRing * dap * .86);
+        base = mix(base, base * vec3(1.15, 1.14, 1.11), appleCenter * dap * .85);
+        // Мягкое естественное затемнение к щиколоткам ног и кончику морды
+        float legTint = (1. - smoothstep(.14, .44, vObj.y)) * .24;
+        float muzzle = smoothstep(.36, .48, vObj.z) * .12;
+        diffuseColor.rgb = mix(base, base * vec3(.74, .73, .72), clamp(legTint + muzzle, 0., .32));
+      }`,
+    }));
+  },
+  get rubber() { return once('rubber', () => std({ color: 0x161618, roughness: .36, side: THREE.DoubleSide }, { room: true, gloss: true })); },
   get straw() { return once('straw', () => std({ map: straw(), roughness: .82, side: THREE.DoubleSide, vertexColors: true }, { room: true, glow: { back: .3, fwd: .2 } })); },
   get hide() { return once('hide', () => std({ color: 0xffffff, roughness: .48, vertexColors: true }, { room: true, gloss: true, fColor: '{ float a = rn(vWPos.xy*5. + vWPos.z*4.)*.5 + rn(vWPos.xz*12. + vWPos.y*9.)*.5; diffuseColor.rgb *= .64 + .68*a; }', fRough: 'roughnessFactor = .38 + .28*rn(vWPos.xy*7. + vWPos.z*6.);', fNormal: '{ float near = 1. - smoothstep(2.0, 6.5, length(vWPos - cameraPosition)); vec2 q = vWPos.xz*38. + vWPos.y*32.; float e = .4; normal = normalize(normal + .08*near*vec3(rn(q + vec2(e, 0.)) - rn(q - vec2(e, 0.)), rn(q + vec2(0., e)) - rn(q - vec2(0., e)), 0.)); }' })); },
   get cloth() { return once('cloth', () => { const l = linen(); return std({ map: l.map, normalMap: l.normalMap, normalScale: v2(.44, .44), roughness: .95, side: THREE.DoubleSide, vertexColors: true }, { room: true, glow: { back: .16, fwd: .14, pow: 3 }, fColor: 'diffuseColor.rgb *= 1.18;' }); }); },
   get portrait() { return once('portrait', () => std({ map: tex(paintPortrait(), { wrap: false }), color: new THREE.Color(1.42, 1.50, 1.62), roughness: .52, vertexColors: true }, { room: true, gloss: true })); },
   get print() { return once('print', () => std({ map: sheet_(), roughness: .66, side: THREE.DoubleSide, vertexColors: true }, { room: true, gloss: true })); },
-  get weave() { return once('weave', () => { const l = linen(); return std({ map: weave(), roughness: .97, side: THREE.DoubleSide, vertexColors: true }, { room: true, uniforms: { tLinen: { value: l.map } }, fPars: 'uniform sampler2D tLinen; float gAO;', fColor: 'diffuseColor.rgb *= .74 + .32*texture2D(tLinen, vWPos.xz*vec2(4.5) + vWPos.y*2.8).r; if (vWPos.y < .03) diffuseColor.rgb *= mix(.55, 1., floorAO(vWPos.xz));' }); }); },
+  get weave() { return once('weave', () => { const l = linen(); return std({ map: weave(), roughness: .97, side: THREE.DoubleSide, vertexColors: true }, { room: true, uniforms: { tLinen: { value: l.map } }, fPars: 'uniform sampler2D tLinen; float gAO;', fColor: 'diffuseColor.rgb *= .74 + .32*texture2D(tLinen, vWPos.xz*vec2(4.5) + vWPos.y*2.8).r; if (vWPos.y < .03) diffuseColor.rgb *= mix(.36, 1., floorAO(vWPos.xz));' }); }); },
+  // Нежное ажурное кружево наволочек подушек (настоящие фестоны и прошва с прозрачностью, не плотный кусок ткани!)
+  get pillowLace() { return once('pillowLace', () => std({ map: laceEdge(), transparent: true, alphaTest: .04, depthWrite: false, side: THREE.DoubleSide, roughness: .94, color: 0xfbf8f0 }, { room: true, glow: { back: .55, fwd: .45, pow: 2.2 } })); },
+  // Полупрозрачная марля-кисея для детского сачка для бабочек
+  get gauze() { return once('gauze', () => { const l = linen(); return std({ map: l.map, transparent: true, opacity: .54, depthWrite: false, side: THREE.DoubleSide, roughness: .96, color: 0xf6f2e8 }, { room: true, glow: { back: .95, fwd: .75, pow: 2.4 }, fEnd: 'diffuseColor.a = clamp(diffuseColor.a * (.78 + .42 * pow(1. - abs(dot(normalize(vViewPosition), normal)), 1.8)), .28, .82);' }); }); },
+  // Мягкая контактная тень вокруг края овального коврика (приземляет ковёр на деревянные половицы)
+  get rugShadow() { return once('rugShadow', () => new THREE.ShaderMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1, vertexShader: 'varying vec2 vU; void main(){ vU = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }', fragmentShader: 'varying vec2 vU; void main(){ float r = vU.y; float a = smoothstep(1.0, .25, r) * .36 * smoothstep(0., .18, r); gl_FragColor = vec4(.11, .08, .05, a); }' })); },
   // стекло и свет
   get glass() { return once('glass', () => std({ color: 0xffffff, roughness: .05, transparent: true, side: THREE.DoubleSide, depthWrite: false }, { room: true, gloss: true, glass: { min: .05, max: .62, pow: 2.4, spec: .8 } })); },
   get crystal() { return once('crystal', () => std({ color: 0xffffff, roughness: .07, transparent: true, side: THREE.DoubleSide, vertexColors: true }, { room: true, gloss: true, fNormal: 'normal = normalize(mix(normal, normalize(floor(normal*vec3(4.2, 3.4, 4.2)) + .5), .72));', glass: { min: .10, max: .80, pow: 1.5, spec: 1.4 } })); },

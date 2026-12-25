@@ -42,15 +42,15 @@ export const M = {
   get trim() { return once('trim', () => ivory([.775, .705, .570], { rough: .62, dew: 'smoothstep(.55, .92, wn.y)*(1. - smoothstep(-1.95, -1.55, vWPos.z))*step(.3, vWPos.y)*step(vWPos.y, 1.2)' })); },            // слоновая кость: чуть теплее вишнёвого цвета
   get trimFine() { return once('trimFine', () => ivory([.795, .728, .592], { rough: .58 })); },
   get wall() { return once('wall', () => painted([.335, .375, .305], { wear: .225, rough: .74, taps: [9, 18] })); }, // шалфейно-серый тёс
-  get ceiling() { return once('ceil', () => painted([.70, .70, .64], { wear: .13, rough: .74, nScale: .28 })); },
+  get ceiling() { return once('ceil', () => ivory([.74, .725, .665], { rough: .82 })); },
   get floor() { return once('floor', () => painted([.30, .175, .095], { wear: .42, rough: .5, bare: [1.02, .97, .93], traffic: true })); },
   get bare() { return once('bare', () => { const w = applyRep(wood()); return std({ map: w.map, normalMap: w.normalMap, roughnessMap: w.roughnessMap, color: 0xcfc8bc }); }); },
   get grey() { return once('grey', () => { const w = applyRep(wood()); return std({ map: w.map, normalMap: w.normalMap, normalScale: new THREE.Vector2(.28, .28), roughness: .88, envMapIntensity: .48, color: 0xa5a096 }, { dew: '.32*smoothstep(.55, .92, wn.y)*step(vWPos.z, -2.05)*(1. - smoothstep(1.4, 4.2, length(vWPos - cameraPosition)))' }); }); },
   get dark() { return once('dark', () => { const w = applyRep(wood()); return std({ map: w.map, normalMap: w.normalMap, normalScale: new THREE.Vector2(.25, .25), roughness: .42, color: 0x4a2616 }); }); },
   get bent() { return once('bent', () => { const w = applyRep(wood()); return phys({ map: w.map, roughness: .36, color: 0x5e2f1a, clearcoat: .45, clearcoatRoughness: .28 }); }); }, // гнутый бук под политурой
   get handle() { return once('handle', () => phys({ color: 0x24110a, roughness: .38, clearcoat: .7, clearcoatRoughness: .2 }, { shade: false })); },
-  get brass() { return once('brass', () => { const b = brass(); return std({ map: b.map, roughnessMap: b.roughnessMap, normalMap: b.normalMap, normalScale: new THREE.Vector2(.5, .5), color: new THREE.Color(.83, .58, .235), metalness: 1, roughness: 1.02 }, { shade: false }); }); },
-  get brassDull() { return once('brassDull', () => { const b = brass(); return std({ map: b.map, roughnessMap: b.roughnessMap, normalMap: b.normalMap, normalScale: new THREE.Vector2(.25, .25), color: new THREE.Color(.62, .42, .18), metalness: 1, roughness: 1.5 }, { shade: false }); }); },
+  get brass() { return once('brass', () => { const b = brass(); return std({ map: b.map, roughnessMap: b.roughnessMap, normalMap: b.normalMap, normalScale: new THREE.Vector2(.18, .18), color: new THREE.Color(.83, .58, .235), metalness: 1, roughness: 1.04 }, { shade: false }); }); },
+  get brassDull() { return once('brassDull', () => { const b = brass(); return std({ map: b.map, roughnessMap: b.roughnessMap, normalMap: b.normalMap, normalScale: new THREE.Vector2(.14, .14), color: new THREE.Color(.62, .42, .18), metalness: 1, roughness: 1.45 }, { shade: false }); }); },
   get silver() { return once('silver', () => std({ color: new THREE.Color(.90, .88, .84), metalness: .86, roughness: .30, envMapIntensity: .92 }, { shade: true })); },
   get iron() { return once('iron', () => std({ color: 0x1c1a19, metalness: .6, roughness: .62 }, { shade: false })); },
   china(kind) { return once('china' + kind, () => phys({ map: porcelain(kind), roughness: .24, clearcoat: .34, clearcoatRoughness: .24, side: THREE.DoubleSide }, { shade: false, taps: [9, 18], glow: { back: .14, fwd: .10, pow: 3 }, glowTint: [.95, .74, .55] })); },

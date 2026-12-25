@@ -37,7 +37,7 @@ const flipIf = g => { const a = g.index.array; for (let i = 0; i < a.length; i +
 /** Панели по низу стен: гладкий щит, филёнки, плинтус, поручень. */
 function dado(kit, r, H, bin, tone, { cell = .62, rows = 1, skirt = SKIRT } = {}) {
   for (const w of walls(r)) kit.at(w.o, w.ry, () => { for (const [a0, b0, hh] of piers(w, H)) { const e = .108, a = w.cut.some(c => Math.abs(c.x + c.w / 2 - a0) < .01) && !(hh < H) ? a0 + e : a0, b = w.cut.some(c => Math.abs(c.x - c.w / 2 - b0) < .01) && !(hh < H) ? b0 - e : b0, L = b - a; if (L < .05) continue;
-    kit.add(bin, plane(L, hh, (a + b) / 2, hh / 2, .012), tone); kit.add(bin, run(skirt.map(([d, y]) => [d + .012, y]), a, b), tone); kit.add(bin, run(RAIL, a, b, { y: hh }), tone); const n = Math.max(1, Math.round(L / cell)), pw = L / n, lo = .19, hi = hh - .075, span = hi - lo; if (span > .16 && L > .16) for (let i = 0; i < n; i++) for (let k = 0; k < rows; k++) { const y0 = lo + (k ? span * .66 + .03 : 0), y1 = rows > 1 && !k ? lo + span * .66 - .03 : hi; if (hh < H && rows > 1 && k) continue; kit.add(bin, fielded(Math.max(.10, pw - .09), (hh < H ? hi : y1) - y0, a + (i + .5) * pw, ((hh < H ? hi : y1) + y0) / 2, .013), tone); } } });
+    kit.add(bin, plane(L, hh, (a + b) / 2, hh / 2, .012), tone); kit.add(bin, run(skirt.map(([d, y]) => [d + .012, y]), a, b), tone); kit.add(bin, run(RAIL, a, b, { y: hh }), tone); const n = Math.max(1, Math.round(L / cell)), pw = L / n, lo = .19, hi = hh - .075, span = hi - lo; if (span > .16 && L > .16) for (let i = 0; i < n; i++) for (let k = 0; k < rows; k++) { const y0 = lo + (k ? span * .66 + .03 : 0), y1 = rows > 1 && !k ? lo + span * .66 - .03 : hi; if (hh < H && rows > 1 && k) continue; kit.add(bin, fielded(Math.max(.10, pw - .09), (hh < H ? hi : y1) - y0, a + (i + .5) * pw, ((hh < H ? hi : y1) + y0) / 2, .016), tone); } } });
 }
 const skirting = (kit, r, bin, tone, profile = SKIRT) => { for (const w of walls(r)) kit.at(w.o, w.ry, () => { for (const [a, b, h] of piers(w, r.h)) { void h; const l = w.cut.some(c => !c.win && Math.abs(c.x + c.w / 2 - a) < .01) ? .108 : 0, q = w.cut.some(c => !c.win && Math.abs(c.x - c.w / 2 - b) < .01) ? .108 : 0; if (b - q - a - l > .04) kit.add(bin, run(profile, a + l, b - q), tone); } }); };
 const cornice = (kit, r, tone = WHITE, profile = CORNICE) => { for (const w of walls(r)) kit.at(w.o, w.ry, () => kit.add('plaster', run(profile, w.x0, w.x1, { y: r.h }), tone)); };
@@ -78,37 +78,19 @@ export function buildShell(kits) {
       S.add('paint', run(SKIRT.map(([d, y]) => [d + .022, y]), a, b), SENI_TRIM);
     }
   });
-  // Дощатый потолок (плоскость фона на +16 мм выше досок, чтобы текстуры потолка никогда не проступали друг сквозь друга)
-  S.add('paint', put(plane(rs.x1 - rs.x0 + .12, rs.z1 - rs.z0 + .12), [(rs.x0 + rs.x1) / 2, rs.h + .018, (rs.z0 + rs.z1) / 2], [PI / 2, 0, 0]), C('#979d95'));
-  for (let i = 0; i < 12; i++) {
-    const cw = (rs.x1 - rs.x0) / 12;
-    S.add('paint', bar(cw - .005, .022, rs.z1 - rs.z0, [rs.x0 + (i + .5) * cw, rs.h - .004, (rs.z0 + rs.z1) / 2], [0, 0, 0], .0025), C('#c5cac2'));
+  // Светлый русский усадебный потолок сеней: чистая белёная вагонка, аккуратный классический карниз и пара тонких крашеных балочек (без средневековых трактирных кронштейнов и железных обручей!)
+  for (let i = 0; i < 14; i++) {
+    const cw = (rs.x1 - rs.x0) / 14;
+    S.add('paint', bar(cw - .003, .022, rs.z1 - rs.z0 + .08, [rs.x0 + (i + .5) * cw, rs.h + .004, (rs.z0 + rs.z1) / 2], [0, 0, 0], .0025), C('#e4dfd2'));
   }
-  // Пристенные подбалочные прогоны вдоль левой и правой стен
-  for (const sx of [rs.x0 + .045, rs.x1 - .045]) {
-    S.add('raw', bar(.09, .085, rs.z1 - rs.z0, [sx, rs.h - .042, (rs.z0 + rs.z1) / 2], [0, 0, 0], .008), SENI_BEAM);
-  }
-  const corbel = new THREE.Shape();
-  corbel.moveTo(0, 0); corbel.lineTo(.26, 0); corbel.lineTo(.26, -.045);
-  corbel.bezierCurveTo(.19, -.052, .14, -.095, .10, -.155);
-  corbel.quadraticCurveTo(.065, -.215, 0, -.245); corbel.closePath();
-  const corbGeo = sawn(corbel, .126, 10, .005), bw = rs.x1 - rs.x0, bcx = (rs.x0 + rs.x1) / 2;
-  for (const z of [3.36, 4.54, 5.72, 6.66]) {
-    // Тёсаная дубово-умбристая балка: верхняя широкая подкладка + массивный фаскованный брус + нижняя калёвка
-    S.add('raw', [
-      bar(bw, .030, .205, [bcx, rs.h - .022, z], [0, 0, 0], .006),
-      bar(bw, .145, .152, [bcx, rs.h - .102, z], [0, 0, 0], .014),
-      bar(bw - .04, .024, .112, [bcx, rs.h - .178, z], [0, 0, 0], .007),
-      put(corbGeo.clone(), [rs.x0 + .004, rs.h - .152, z], [0, 0, 0]),
-      put(corbGeo.clone(), [rs.x1 - .004, rs.h - .152, z], [0, PI, 0]),
-    ], SENI_BEAM);
-    // Кованые железные обручи-хомуты с заклёпками
-    for (const bx of [rs.x0 + .34, bcx, rs.x1 - .34]) {
-      S.add('iron', [
-        bar(.038, .165, .164, [bx, rs.h - .106, z], [0, 0, 0], .002),
-        bar(.042, .016, .172, [bx, rs.h - .185, z], [0, 0, 0], .002),
-      ]);
-    }
+  cornice(S, rs, C('#e6e2d6'), CORNICE.map(([d, y]) => [d * .58, y * .56]));
+  const bw = rs.x1 - rs.x0, bcx = (rs.x0 + rs.x1) / 2;
+  for (const z of [4.04, 5.56]) {
+    // Тонкая усадебная балка-матица в цвет потолка с мягкой калёвкой
+    S.add('paint', [
+      bar(bw - .02, .072, .092, [bcx, rs.h - .036, z], [0, 0, 0], .008),
+      bar(bw - .02, .016, .112, [bcx, rs.h - .008, z], [0, 0, 0], .004),
+    ], C('#dbd5c6'));
   }
   // Детская: обои до самого низа, белый плинтус, тонкий карниз
   floor(N, rn, 'boards', (x, z) => [z, x]); paper(N, rn, 'floral'); skirting(N, rn, 'paint', WHITE, SKIRT.map(([d, y]) => [d * 1.1, y * 1.15])); openings(N, rn, WHITE); cornice(N, rn, WHITE, CORNICE.map(([d, y]) => [d * .72, y * .72])); ceiling(N, rn);
@@ -194,8 +176,37 @@ export function buildAnnex() {
       trim.push(put(balGeo.clone(), [x0 + .20 + i * .152, .132, rz]));
     }
   }
-  trim.push(bar(.095, .11, 1.32, [x0 + 1.58, 2.42, z], [0, 0, 0], .008));
-  const roof = put(new THREE.BoxGeometry(1.95, .035, 1.62), [x0 + .88, 2.62, z], [0, 0, -.16]);
-  add(trim, M.trim, 'обвязка крыльца'); add(wall, M.wall, 'тёс задней стены'); add(grey, M.grey, 'доски крыльца'); add([roof], std({ color: 0x5f7065, roughness: .6, metalness: .2 }), 'навес крыльца'); add(glass, M.glass({ min: .12, max: .56, pow: 2.4, shade: true, env: .85, side: THREE.FrontSide, depth: false }), 'стёкла новых окон', { cast: false, receive: false }); return g;
+  // Основательный усадебный двускатный навес крыльца: лежит плотно НА прогонах y = 2.475 (ноль висящих зазоров!), с подшивкой, фронтоном и стоячими фальцами
+  trim.push(
+    bar(.095, .11, 1.32, [x0 + 1.58, 2.42, z], [0, 0, 0], .008),
+    bar(.095, .11, 1.32, [x0 + .055, 2.42, z], [0, 0, 0], .008),
+    // Сплошная деревянная подшивка потолка крыльца ровно поверх балок (y = 2.475)
+    bar(1.74, .028, 1.40, [x0 + .86, 2.488, z], [0, 0, 0], .004),
+    // Карнизная лобовая доска по периметру навеса
+    bar(1.78, .085, .028, [x0 + .87, 2.505, z - .71], [0, 0, 0], .003),
+    bar(1.78, .085, .028, [x0 + .87, 2.505, z + .71], [0, 0, 0], .003),
+  );
+  // Треугольный зашитый фронтон над передней балкой крыльца + примыкание к стене дома
+  const gabH = .48, gabHalf = .76, gabPitch = Math.atan2(gabH, gabHalf), slopeLen = Math.hypot(gabHalf + .14, gabH + .08);
+  const pedS = new THREE.Shape();
+  pedS.moveTo(-gabHalf, 0); pedS.lineTo(gabHalf, 0); pedS.lineTo(0, gabH); pedS.closePath();
+  trim.push(
+    put(sawn(pedS, .048, 2, .003), [x0 + 1.60, 2.495, z], [0, PI / 2, 0]),
+    put(sawn(pedS, .048, 2, .003), [x0 + .02, 2.495, z], [0, PI / 2, 0]),
+  );
+  // Карнизные ветровые доски-причелины на фронтоне крыльца
+  const porchRoof = [];
+  for (const s of [-1, 1]) {
+    trim.push(bar(.032, .090, slopeLen, [x0 + 1.76, 2.495 + gabH * .5 - .02, z + s * (gabHalf + .05) * .5], [s * gabPitch, 0, 0], .003));
+    // Скаты фальцевой кровли в цвет основной усадебной крыши, плотно примыкающие к стене дома
+    porchRoof.push(put(new THREE.BoxGeometry(1.92, .028, slopeLen + .04), [x0 + .92, 2.522 + gabH * .5 + .01, z + s * (gabHalf + .05) * .5], [s * gabPitch, 0, 0]));
+    for (let rx = x0 + .12; rx <= x0 + 1.82; rx += .42) {
+      porchRoof.push(put(new THREE.BoxGeometry(.016, .020, slopeLen + .02), [rx, 2.542 + gabH * .5 + .01, z + s * (gabHalf + .05) * .5], [s * gabPitch, 0, 0]));
+    }
+  }
+  // Конёк навеса и декоративный точёный шпиль-шишка
+  porchRoof.push(put(new THREE.BoxGeometry(1.94, .048, .095), [x0 + .92, 2.522 + gabH + .035, z]));
+  trim.push(put(lathe([[.026, 0], [.018, .04], [.030, .08], [.014, .14], [.004, .26]], 10), [x0 + 1.76, 2.52 + gabH + .02, z]));
+  add(trim, M.trim, 'обвязка крыльца'); add(wall, M.wall, 'тёс задней стены'); add(grey, M.grey, 'доски крыльца'); add(porchRoof, std({ color: 0x3b5245, roughness: .72, metalness: .16 }), 'навес крыльца'); add(glass, M.glass({ min: .12, max: .56, pow: 2.4, shade: true, env: .85, side: THREE.FrontSide, depth: false }), 'стёкла новых окон', { cast: false, receive: false }); return g;
 }
 void onSheet; void tube; void lerp; void ROOMS;
