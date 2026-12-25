@@ -6,7 +6,7 @@ import { supportY } from '../world/house.js';
 import { CHAIRS } from '../world/furniture.js';
 import { PORCH } from './zones.js';
 import { HEROES } from '../world/orchard.js';
-import { canStandInside, roomOf, route } from '../rooms/plan.js';
+import { canStandInside, doorwayGuide, roomOf, route } from '../rooms/plan.js';
 
 const angles = d => ({ yaw: Math.atan2(d.x, -d.z), pitch: Math.asin(clamp(d.y, -1, 1)) });
 const dirOf = (yaw, pitch, to = V()) => to.set(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch)), _d = V(), _p = V(), _q = V();
@@ -20,9 +20,10 @@ let TREE_OBS = [];
 export function setTreeObstacles(list) { TREE_OBS = list ?? []; }
 /** Где можно стоять: настил без стола и стульев, ступени, дорожка и луг у неё, комнаты без мебели. */
 export function canStand(x, z) {
-  if (x > H.x0 + .32 && x < H.x1 - .32 && z > H.front + .32 && z < H.wall - .3) { if (Math.abs(x - T.x) < T.w / 2 + .3 && Math.abs(z - T.z) < T.d / 2 + .3) return false; return !CHAIRS.some(c => Math.hypot(c.x - x, c.z - z) < .36); }
+  if (Math.abs(x - H.door.x) < .62 && z >= H.wall - .45 && z <= 3.10) return true;
+  if (x > H.x0 + .30 && x < H.x1 - .30 && z > H.front + .30 && z < H.wall - .26) { if (Math.abs(x - T.x) < T.w / 2 + .26 && Math.abs(z - T.z) < T.d / 2 + .26) return false; return !CHAIRS.some(c => Math.hypot(c.x - x, c.z - z) < .32); }
   const s = H.steps; if (x > s.x0 + .2 && x < s.x1 - .2 && z <= H.front + .32 && z > -4) return true;
-  if (z >= H.wall - .3) return canStandInside(x, z);
+  if (z >= H.wall - .32) return canStandInside(x, z);
   if (z <= -3.35 && z > -36 && Math.abs(x - pathX(z)) < pathHalf(z) + 3.8) {
     if (HEROES.some(h => Math.hypot(h.x - x, h.z - z) < .55)) return false;
     return !TREE_OBS.some(o => Math.hypot(o.x - x, o.z - z) < o.r);
@@ -85,9 +86,20 @@ export class CameraRig {
     return new Promise(done => { this.flight = { curve, from, to, z, t: 0, T: seconds ?? clamp(Math.max(1.55 + len * (home ? .28 : .22), turnSec), 1.60, home ? 5.2 : 4.6), done, along, yawTable }; this.zone = z; });
   }
   walk(dt, yaw) {
-    const k = this.keys, f = (k.has('f') ? 1 : 0) - (k.has('b') ? 1 : 0), s = (k.has('r') ? 1 : 0) - (k.has('l') ? 1 : 0); const want = V(Math.sin(yaw) * f + Math.cos(yaw) * s, 0, -Math.cos(yaw) * f + Math.sin(yaw) * s); if (want.lengthSq() > 1) want.normalize(); want.multiplyScalar(1.65 * this.speedScale); this.vel.x = damp(this.vel.x, want.x, 7.2, dt); this.vel.z = damp(this.vel.z, want.z, 7.2, dt); if (this.vel.lengthSq() < 1e-5) return false;
+    const k = this.keys, f = (k.has('f') ? 1 : 0) - (k.has('b') ? 1 : 0), s = (k.has('r') ? 1 : 0) - (k.has('l') ? 1 : 0); const want = V(Math.sin(yaw) * f + Math.cos(yaw) * s, 0, -Math.cos(yaw) * f + Math.sin(yaw) * s); if (want.lengthSq() > 1) want.normalize(); want.multiplyScalar(1.88 * this.speedScale); this.vel.x = damp(this.vel.x, want.x, 8.2, dt); this.vel.z = damp(this.vel.z, want.z, 8.2, dt); if (this.vel.lengthSq() < 1e-5) return false;
     if (this.zone) { this.base = { ...this.base, eye: this.eye.clone(), yaw: this.base.yaw + this.off.yaw, pitch: this.base.pitch + this.off.pitch }; this.goal.yaw = this.goal.pitch = this.off.yaw = this.off.pitch = 0; this.zone = null; this.strolling = true; this.onChange?.(null); }
-    const e = this.base.eye, nx = e.x + this.vel.x * dt, nz = e.z + this.vel.z * dt, here = canStand(e.x, e.z); if (canStand(nx, nz) || (!here && Math.hypot(nx - T.x, nz - T.z) > .2)) { e.x = nx; e.z = nz; } else if (canStand(nx, e.z)) e.x = nx; else if (canStand(e.x, nz)) e.z = nz; else this.vel.multiplyScalar(.5);
+    const e = this.base.eye, nx = e.x + this.vel.x * dt, nz = e.z + this.vel.z * dt, here = canStand(e.x, e.z);
+    if (canStand(nx, nz) || (!here && Math.hypot(nx - T.x, nz - T.z) > .2)) { e.x = nx; e.z = nz; }
+    else {
+      // Если зритель идёт стрелками в дверной проём чуть сбоку от оси, мягко подправляем его к центру двери
+      const g = doorwayGuide(e.x, e.z, this.vel.x, this.vel.z);
+      const gx = g ? e.x + (this.vel.x + g[0]) * dt : nx, gz = g ? e.z + (this.vel.z + g[1]) * dt : nz;
+      if (g && canStand(gx, gz)) { e.x = gx; e.z = gz; }
+      else if (g && canStand(e.x + g[0] * dt, e.z + g[1] * dt)) { e.x += g[0] * dt; e.z += g[1] * dt; }
+      else if (canStand(nx, e.z)) e.x = nx;
+      else if (canStand(e.x, nz)) e.z = nz;
+      else this.vel.multiplyScalar(.5);
+    }
     const y = (supportY(e.x, e.z) ?? 0) + 1.58; e.y = damp(e.y, y, 6.0, dt); this.stride = (this.stride ?? 0) + this.vel.length() * dt; return true;
   }
   place(dt) {
@@ -104,7 +116,10 @@ export class CameraRig {
   }
   update(dt) {
     const sdt = dt > 0 ? (this.dtSmooth = lerp(this.dtSmooth, clamp(dt, .001, .05), .35)) : 0;
-    this.t += sdt; const f = this.flight;
+    this.t += sdt;
+    // Нажатие стрелок или WASD сразу перехватывает управление из перелёта — без паузы и задержки
+    if (this.flight && this.enabled && this.keys.size) { const prev = this.flight; this.flight = null; this.zone = null; this.strolling = true; this.onChange?.(null); prev.done(false); }
+    const f = this.flight;
     if (f) { f.t = Math.min(1, f.t + sdt / f.T); const e = easeInOut(f.t), s = Math.min(1, e * 1.04); f.curve.getPointAt(clamp(e), this.base.eye); this.base.yaw = lerp(f.from.yaw, f.to.yaw, s); this.base.pitch = lerp(f.from.pitch, f.to.pitch, s); if (f.along) this.alongPath(f, e); for (const k of ['fov', 'focus', 'aperture']) this.lens[k] = lerp(f.from[k], f.to[k], e); this.off = { yaw: 0, pitch: 0, zoom: this.off.zoom * (1 - e) }; this.goal = { yaw: 0, pitch: 0, zoom: this.goal.zoom * (1 - e) }; const piv = this.zone; this.zone = null; this.place(sdt); this.zone = piv; if (f.t >= 1) { this.base = { ...f.to, eye: f.to.eye.clone() }; this.flight = null; this.place(sdt); f.done(true); } return; }
     // на прогулке глаз отпускает крупный план: боке мягко уходит за секунду, и сад вокруг снова весь в фокусе
     if (this.zone) this.strolling = false; else if (this.strolling) { this.lens.aperture = damp(this.lens.aperture, .12, 3.6, sdt); this.lens.focus = damp(this.lens.focus, 4, 3.6, sdt); }

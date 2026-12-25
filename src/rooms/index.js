@@ -23,7 +23,7 @@ const FLAME = [1, .56, .225], QUIET = ['glass', 'crystal', 'sheer', 'parquet', '
 /** Верх и высота абажура: стекло у огня светится сильнее, к верху гаснет. */
 const span = list => { let a = 1e9, b = -1e9; for (const g of list) { g.computeBoundingBox(); a = Math.min(a, g.boundingBox.min.y); b = Math.max(b, g.boundingBox.max.y); } return [b, b - a]; };
 /** Во сколько раз поднят рассеянный свет каждой комнаты: глаз привыкает к полумраку кабинета сильнее, чем к светлой детской. */
-const EYE = { dining: 1.08, kitchen: 1.6, seni: .68, nursery: 1.02, study: 1.85 };
+const EYE = { dining: 1.08, kitchen: 1.6, seni: .66, nursery: 1.04, study: 1.85 };
 
 /** Сруб внутри наружных стен. Его не видно, он нужен теням: между досками тёса солнце не просочится. */
 function logWalls() {
@@ -185,7 +185,7 @@ export class Rooms {
       return q;
     };
     const walk = (id, rect, came, depth) => { seen[id] = true; if (depth > 4) return; for (const o of OPENINGS) if (o.room === id && o !== came && through(o, rect)) out = true; for (const d of DOORS) if ((d.a === id || d.b === id) && d !== came) { const q = through(d, rect); if (q) walk(d.a === id ? d.b : d.a, q, d, depth + 1); } };
-    if (this.inside) walk(this.area, [-1, -1, 1, 1], null, 0); else if (eye.z > -16) for (const o of OPENINGS) { const front = o.axis === 'z' ? (eye.z - o.at) * o.dir < 0 : (eye.x - o.at) * o.dir < 0; if (front) { const q = through(o, [-1, -1, 1, 1]); if (q) walk(o.room, q, o, eye.z < -5 ? 4 : 1); } }
+    if (this.inside) walk(this.area, [-1, -1, 1, 1], null, 0); else if (eye.z > -16) for (const o of OPENINGS) { const front = o.axis === 'z' ? (eye.z - inner(o)) * o.dir < .08 : (eye.x - inner(o)) * o.dir < .08; if (front) { const q = through(o, [-1, -1, 1, 1]); if (q) walk(o.room, q, o, eye.z < -5 ? 4 : 1); } }
     // Снаружи на веранде и в саду (если не у самого порога столовой) достаточно крупного убранства комнат — мелочи книг и посуды в буфете издали не видны
     const far = !this.inside && (eye.z < -1.2 || Math.hypot(eye.x - 1.1, eye.z - 2.4) > 2.5); for (const r of ROOMS) this.show(r.id, !!seen[r.id], far); this.shown = seen; this.setOutdoors(out);
   }

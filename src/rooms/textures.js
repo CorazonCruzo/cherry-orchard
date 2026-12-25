@@ -85,10 +85,38 @@ export const sheet_ = () => once('sheet', () => {
   inBox(c, AT.hide, (w, h) => { c.fillStyle = '#6a4024'; c.fillRect(0, 0, w, h); speck(c, [0, 0, w, h], 96, 900, '34,16,6', '176,120,74', .16); });
   // глобус: материки по старой карте, пергамент потемнел
   inBox(c, AT.globe, (w, h) => { const g = c.createLinearGradient(0, 0, 0, h); g.addColorStop(0, '#8d8662'); g.addColorStop(.5, '#a3996e'); g.addColorStop(1, '#847a54'); c.fillStyle = g; c.fillRect(0, 0, w, h); const P = (lon, lat) => [(lon + 180) / 360 * w, (90 - lat) / 180 * h], land = [[[-168, 66], [-140, 70], [-95, 72], [-80, 64], [-62, 58], [-56, 50], [-70, 42], [-81, 30], [-82, 26], [-90, 30], [-97, 26], [-97, 19], [-88, 16], [-83, 9], [-79, 8], [-95, 15], [-106, 22], [-118, 33], [-125, 44], [-134, 57], [-155, 59]], [[-80, 8], [-62, 10], [-50, 1], [-35, -7], [-40, -22], [-56, -36], [-66, -46], [-70, -54], [-74, -46], [-71, -20], [-81, -5]], [[-9, 43], [-9, 37], [4, 43], [16, 39], [23, 37], [29, 41], [36, 36], [35, 30], [43, 13], [58, 23], [68, 24], [77, 8], [81, 16], [92, 22], [98, 9], [104, 2], [106, 11], [110, 21], [121, 31], [122, 40], [130, 42], [141, 53], [156, 60], [163, 69], [140, 73], [104, 77], [70, 72], [44, 67], [30, 71], [12, 64], [8, 58], [12, 55], [4, 52], [-4, 48]], [[-17, 21], [-6, 35], [10, 37], [32, 31], [43, 12], [51, 11], [40, -4], [35, -24], [20, -35], [13, -18], [9, 2], [-8, 5], [-17, 14]], [[114, -22], [130, -12], [142, -11], [153, -27], [147, -38], [136, -34], [116, -34]]]; land.forEach((q, i) => { c.beginPath(); q.forEach(([a, b], k) => c[k ? 'lineTo' : 'moveTo'](...P(a, b))); c.closePath(); c.fillStyle = ['#8a6a40', '#7c7444', '#9a7a4c', '#8f6f3c', '#7f6a48'][i]; c.fill(); c.strokeStyle = 'rgba(48,30,14,.8)'; c.lineWidth = 3; c.stroke(); }); c.strokeStyle = 'rgba(60,40,20,.35)'; c.lineWidth = 1.4; for (let i = 0; i <= 24; i++) { c.beginPath(); c.moveTo(i * w / 24, 0); c.lineTo(i * w / 24, h); c.stroke(); } for (let i = 1; i < 12; i++) { c.beginPath(); c.moveTo(0, i * h / 12); c.lineTo(w, i * h / 12); c.stroke(); } c.fillStyle = 'rgba(40,24,12,.8)'; c.font = `italic 40px ${SERIF}`; c.fillText('Россія', ...P(62, 58)); c.fillText('Африка', ...P(2, 8)); c.fillText('Атлантическій ок.', ...P(-56, 28)); speck(c, [0, 0, w, h], 97, 1100, '40,24,8', '220,196,140', .12); });
-  // картонка со швом, срез страниц, гравюра
-  inBox(c, AT.box, (w, h) => { c.fillStyle = '#a98f6a'; c.fillRect(0, 0, w, h); c.strokeStyle = 'rgba(120,58,44,.55)'; c.lineWidth = 7; for (let i = 0; i < 9; i++) { c.beginPath(); c.moveTo(i * 44, 0); c.lineTo(i * 44, h); c.stroke(); } speck(c, [0, 0, w, h], 98, 500, '96,68,40', '226,206,170', .16); }); inBox(c, AT.pages, (w, h) => { c.fillStyle = '#d6c69e'; c.fillRect(0, 0, w, h); for (let i = 0; i < h; i += 3) { c.fillStyle = `rgba(120,92,54,${r.range(.05, .34)})`; c.fillRect(0, i, w, 1.4); } });
+  // полосатая бумага старинных шляпных картонок (крем, тонкая пыльно-сиреневая и охристая полоса, старинная бумага)
+  inBox(c, AT.box, (w, h) => { c.fillStyle = '#ddd2bc'; c.fillRect(0, 0, w, h); for (let i = 0; i < 12; i++) { const x = i * 32; c.fillStyle = i % 2 ? 'rgba(138,124,154,.44)' : 'rgba(154,116,86,.30)'; c.fillRect(x, 0, 12, h); c.fillStyle = 'rgba(120,104,132,.36)'; c.fillRect(x + 15, 0, 2.2, h); } speck(c, [0, 0, w, h], 98, 420, '96,74,52', '242,232,210', .14); }); inBox(c, AT.pages, (w, h) => { c.fillStyle = '#d6c69e'; c.fillRect(0, 0, w, h); for (let i = 0; i < h; i += 3) { c.fillStyle = `rgba(120,92,54,${r.range(.05, .34)})`; c.fillRect(0, i, w, 1.4); } });
   paper(AT.engraving, 99, '#d9ccab'); inBox(c, AT.engraving, (w, h) => { c.strokeStyle = 'rgba(48,38,30,.75)'; c.lineWidth = 1; c.strokeRect(34, 30, w - 68, h - 86); for (let i = 0; i < 900; i++) { const x = r.range(38, w - 38), y = r.range(40, h - 62), k = y > h * .5 ? .8 : .28; if (r() < k) { c.beginPath(); c.moveTo(x, y); c.lineTo(x + r.range(5, 18), y + r.range(-2, 2)); c.stroke(); } } c.font = `italic 19px ${SERIF}`; c.fillStyle = 'rgba(48,38,30,.8)'; c.textAlign = 'center'; c.fillText('Видъ Москвы-рѣки', w / 2, h - 26); });
-  inBox(c, AT.shade, (w, h) => { c.fillStyle = '#efe9da'; c.fillRect(0, 0, w, h); });
+  // детский акварельный этюд вишнёвого сада и домика (для столика и рамы в детской)
+  paper(AT.shade, 104, '#ede4ce'); inBox(c, AT.shade, (w, h) => {
+    const pad = 22, W = w - pad * 2, H_ = h - pad * 2;
+    inBox(c, [pad, pad, W, H_], (bw, bh) => {
+      const sky = c.createLinearGradient(0, 0, 0, bh * .68); sky.addColorStop(0, '#9eb9cc'); sky.addColorStop(.65, '#d6e0e0'); sky.addColorStop(1, '#ece6d4');
+      c.fillStyle = sky; c.fillRect(0, 0, bw, bh);
+      // мягкие акварельные облачка
+      for (const [cx, cy, rx, ry] of [[.24, .18, 42, 16], [.72, .15, 52, 18], [.50, .26, 36, 12]]) { c.fillStyle = 'rgba(252,248,238,.62)'; c.beginPath(); c.ellipse(bw * cx, bh * cy, rx, ry, 0, 0, TAU); c.fill(); }
+      // зелёный луг и дорожка
+      const gr = c.createLinearGradient(0, bh * .56, 0, bh); gr.addColorStop(0, '#a6b682'); gr.addColorStop(1, '#7e945a'); c.fillStyle = gr; c.fillRect(0, bh * .56, bw, bh * .44);
+      c.fillStyle = 'rgba(218,200,162,.75)'; c.beginPath(); c.moveTo(bw * .52, bh * .62); c.quadraticCurveTo(bw * .46, bh * .80, bw * .34, bh); c.lineTo(bw * .58, bh); c.quadraticCurveTo(bw * .58, bh * .80, bw * .57, bh * .62); c.fill();
+      // усадебный домик с мезонином и зелёной крышей
+      c.fillStyle = '#c8d4c8'; c.fillRect(bw * .40, bh * .43, bw * .30, bh * .20);
+      c.fillStyle = '#5c7566'; c.beginPath(); c.moveTo(bw * .37, bh * .44); c.lineTo(bw * .55, bh * .29); c.lineTo(bw * .73, bh * .44); c.closePath(); c.fill();
+      c.fillStyle = '#9c5c40'; c.fillRect(bw * .61, bh * .24, 12, 26);
+      c.fillStyle = '#f2ece0'; for (let i = 0; i < 3; i++) c.fillRect(bw * .44 + i * 28, bh * .48, 13, 18);
+      // пышные детские цветущие вишни с розово-белыми мазками по бокам
+      for (const [tx, ty, rad] of [[.19, .48, 48], [.84, .47, 44], [.31, .51, 30]]) {
+        c.strokeStyle = '#634636'; c.lineWidth = 6; c.beginPath(); c.moveTo(bw * tx, bh * .76); c.quadraticCurveTo(bw * tx - 4, bh * .62, bw * tx, bh * ty); c.stroke();
+        for (let i = 0; i < 65; i++) {
+          c.fillStyle = i % 3 ? 'rgba(252,248,242,.74)' : 'rgba(238,214,216,.66)';
+          c.beginPath(); c.arc(bw * tx + r.gauss() * rad * .52, bh * ty + r.gauss() * rad * .38, r.range(4, 11), 0, TAU); c.fill();
+        }
+      }
+      // маленькие красные и голубые цветочки на лугу
+      for (let i = 0; i < 18; i++) { c.fillStyle = i % 2 ? 'rgba(196,94,88,.72)' : 'rgba(98,136,184,.72)'; c.beginPath(); c.arc(bw * r.range(.08, .92), bh * r.range(.68, .95), 3.2, 0, TAU); c.fill(); }
+    });
+    c.strokeStyle = 'rgba(116,96,72,.35)'; c.lineWidth = 1.5; c.strokeRect(pad, pad, W, H_);
+  });
   const t = tex(cv, { wrap: false }); return t;
 });
 
@@ -103,8 +131,36 @@ export const weave = () => once('weave', () => {
     c.save(); c.translate(w / 2, h / 2); c.fillStyle = cream; c.beginPath(); for (let i = 0; i < 48; i++) { const t = i * TAU / 48, R = 1 + .085 * Math.cos(t * 8); c.lineTo(Math.cos(t) * 252 * R, Math.sin(t) * 166 * R); } c.fill(); c.fillStyle = border; c.beginPath(); for (let i = 0; i < 48; i++) { const t = i * TAU / 48, R = 1 + .085 * Math.cos(t * 8); c.lineTo(Math.cos(t) * 242 * R, Math.sin(t) * 157 * R); } c.fill(); for (let i = 0; i < 16; i++) { const t = i * TAU / 16; palm(Math.cos(t) * 176, Math.sin(t) * 112, .95, t + Math.PI / 2, i % 2 ? cream : b, a); } star(0, 0, 84, a, cream, 10); star(0, 0, 44, ground, cream, 8); c.restore();
     const im = c.getImageData(box[0], box[1], w, h), d = im.data, n1 = tileNoise(512, 512, 6, 6, 4, seed + 3), n2 = tileNoise(512, 512, 128, 200, 2, seed + 4); void q; for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const o = (y * w + x) * 4, wear = smooth(.50, .74, n1[(y & 511) * 512 + (x & 511)] + .16 * Math.exp(-(((x - w * .5) / 300) ** 2 + ((y - h * .5) / 210) ** 2))), s = (.82 + .34 * n2[(y & 511) * 512 + (x & 511)]) * (y % 4 < 1 ? .9 : 1); for (let k = 0; k < 3; k++) d[o + k] = clamp(lerp(d[o + k], [172, 152, 122][k], wear * .55) * s, 0, 255); } c.putImageData(im, box[0], box[1]); });
   rug(CLOTH_AT.dining, ['#7d4437', '#3f4650', '#a8794c', '#50606a', '#c6b592'], 611); rug(CLOTH_AT.study, ['#825b4b', '#4d5b5a', '#b39062', '#6e7b6a', '#cfc2a2'], 621);
-  // тканый половичок: поперечные полосы из лоскута
-  inBox(c, CLOTH_AT.runner, (w, h) => { let x = 0; const pal = ['#b8a98a', '#8c98a0', '#a8705c', '#d2c6a8', '#7f8c78', '#c2a06c', '#6f7c8c', '#cbbd9c', '#9a5e50']; while (x < w) { const k = r.range(8, 34); c.fillStyle = r.pick(pal); c.fillRect(x, 0, k, h); x += k; } for (let i = 0; i < 5200; i++) { c.fillStyle = `rgba(${r() < .5 ? '40,30,24' : '240,232,212'},${r() * .22})`; c.fillRect(r() * w, r() * h, r.range(2, 5), r.range(4, 14)); } for (const y of [0, h - 9]) { c.fillStyle = '#6a5a48'; c.fillRect(0, y, w, 9); } });
+  // домотканый половичок сеней в триаде Матюшина (Таблица 30-1 · Архитектура): тёплая терракота пола M, празелень стен B и сиренево-сизый сцепляющий I
+  inBox(c, CLOTH_AT.runner, (w, h) => {
+    const pal = ['#d6ccb4', '#86a29a', '#9c92b2', '#9b644a', '#cfc3a6', '#7b94a8', '#7d968e', '#b59a74', '#8e7f9e', '#e0d6be', '#8b5740'];
+    let x = 0;
+    while (x < w) {
+      const k = r.range(10, 36), col = r.pick(pal);
+      c.fillStyle = col; c.fillRect(x, 0, k, h);
+      // Поперечный рельеф плотного тканого утка (мелкие рубчики и нити)
+      for (let u = x; u < x + k; u += 4) {
+        c.fillStyle = u % 8 < 4 ? 'rgba(34,26,20,.14)' : 'rgba(255,248,236,.12)';
+        c.fillRect(u, 0, 1.8, h);
+      }
+      x += k;
+    }
+    // Продольные нити основы (льняной переплёт, удерживающий полосы лоскута)
+    for (let y = 12; y < h - 10; y += 11) {
+      c.strokeStyle = 'rgba(72,62,48,.22)'; c.lineWidth = 1.4;
+      c.beginPath(); c.moveTo(0, y); c.lineTo(w, y); c.stroke();
+    }
+    for (let i = 0; i < 6400; i++) {
+      c.fillStyle = `rgba(${r() < .5 ? '42,32,26' : '244,236,220'},${r() * .18})`;
+      c.fillRect(r() * w, r() * h, r.range(1.5, 4), r.range(3, 12));
+    }
+    // Плотная прошитая кромка по краям половичка
+    for (const y of [0, h - 12]) {
+      c.fillStyle = '#5e5650'; c.fillRect(0, y, w, 12);
+      c.fillStyle = 'rgba(220,210,190,.35)';
+      for (let i = 0; i < w; i += 14) c.fillRect(i, y + 4, 6, 3);
+    }
+  });
   // вышитая дорожка и полотенце: красным по белёному льну
   const linen = (box, f) => inBox(c, box, (w, h) => { c.fillStyle = '#e4dcc8'; c.fillRect(0, 0, w, h); for (let i = 0; i < w; i += 3) { c.fillStyle = `rgba(150,136,106,${r.range(.03, .15)})`; c.fillRect(i, 0, 1.2, h); } for (let i = 0; i < h; i += 3) { c.fillStyle = `rgba(150,136,106,${r.range(.03, .15)})`; c.fillRect(0, i, w, 1.2); } f(w, h); }); const cross = (rows, x, y, s, col, wrap = 0) => { c.fillStyle = col; rows.forEach((q, j) => [...q].forEach((t, i) => { if (t !== '.') c.fillRect(x + i * s + .5, y + j * s + .5, s - 1, s - 1); })); void wrap; };
   const bird = ['....##......', '...####.....', '..##.###....', '.#######...#', '....######.#', '...#########', '..####.####.', '..###.####..', '...######...', '....#..#....', '....#..#....', '...##.##....'], rose = ['...#.#...', '..#####..', '.##.#.##.', '###.#.###', '.#######.', '###.#.###', '.##.#.##.', '..#####..', '...#.#...'], zig = ['#...#...', '.#.#.#.#', '..#...#.'];
@@ -112,8 +168,70 @@ export const weave = () => once('weave', () => {
   // лоскутное одеяло, кружевное покрывало
   inBox(c, CLOTH_AT.quilt, (w, h) => { const n = 8, s = w / n, pal = ['#c9b99a', '#a9b4b8', '#b98f80', '#d9cfb8', '#8f9c8a', '#c8a878', '#a88f98', '#e2dac6', '#8a97a6']; for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const x = i * s, y = j * s, a = r.pick(pal), b = r.pick(pal); c.fillStyle = a; c.fillRect(x, y, s, s); c.fillStyle = b; c.beginPath(); (i + j) % 2 ? (c.moveTo(x, y), c.lineTo(x + s, y), c.lineTo(x, y + s)) : (c.moveTo(x + s, y), c.lineTo(x + s, y + s), c.lineTo(x, y)); c.fill(); const dots = r.pick(['rgba(255,250,236,.5)', 'rgba(90,60,54,.34)']); c.fillStyle = dots; if (r() < .6) for (let k = 0; k < 40; k++) { c.beginPath(); c.arc(x + r() * s, y + r() * s, 2.4, 0, TAU); c.fill(); } c.strokeStyle = 'rgba(70,52,40,.4)'; c.lineWidth = 2; c.setLineDash([5, 4]); c.strokeRect(x + 5, y + 5, s - 10, s - 10); c.setLineDash([]); c.strokeStyle = 'rgba(40,28,20,.35)'; c.strokeRect(x, y, s, s); } });
   inBox(c, CLOTH_AT.spread, (w, h) => { c.fillStyle = '#ebe6d8'; c.fillRect(0, 0, w, h); c.strokeStyle = 'rgba(176,166,142,.55)'; c.fillStyle = 'rgba(255,253,246,.85)'; c.lineWidth = 2.2; for (let j = 0; j < 13; j++) for (let i = 0; i < 13; i++) { c.save(); c.translate(28 + i * 56.6, 28 + j * 56.6); c.scale(.539, .539); for (let k = 0; k < 8; k++) { c.rotate(TAU / 8); c.beginPath(); c.ellipse(0, -27, 9, 17, 0, 0, TAU); c.fill(); c.stroke(); } c.beginPath(); c.arc(0, 0, 9, 0, TAU); c.fill(); c.stroke(); c.strokeRect(-51, -51, 102, 102); c.restore(); } for (let i = 0; i < 2600; i++) { c.fillStyle = `rgba(170,158,130,${r() * .12})`; c.fillRect(r() * w, r() * h, 2, 2); } });
-  inBox(c, CLOTH_AT.mat, (w, h) => { c.fillStyle = '#8a7046'; c.fillRect(0, 0, w, h); for (let j = 0; j < 22; j++) for (let i = 0; i < 40; i++) { c.fillStyle = `hsl(${r.range(30, 40)},${r.range(26, 42)}%,${r.range(24, 48)}%)`; c.save(); c.translate(i * 14 + (j % 2) * 7, j * 15 + 7); c.rotate(j % 2 ? .6 : -.6); c.fillRect(-7, -3.4, 14, 6.8); c.restore(); } });
-  linen(CLOTH_AT.stitch, () => {}); return tex(cv, { wrap: false });
+  // Настоящая плетёная кокосово-пеньковая циновка «ёлочкой» с перевитыми волокнами и тёмным плетёным кантом
+  inBox(c, CLOTH_AT.mat, (w, h) => {
+    c.fillStyle = '#755a36'; c.fillRect(0, 0, w, h);
+    const pad = 26;
+    // Плетёное внутреннее поле: перекрёстные пучки пенькового волокна с тончайшей штриховкой
+    c.save(); c.beginPath(); c.rect(pad, pad, w - pad * 2, h - pad * 2); c.clip();
+    const cw = 18, ch = 12;
+    for (let j = -1; j < h / ch + 2; j++) {
+      for (let i = -1; i < w / cw + 2; i++) {
+        const cx = i * cw + (j & 1 ? cw * .5 : 0), cy = j * ch;
+        const dir = (i + j) & 1 ? .52 : -.52;
+        const lum = r.range(36, 52), sat = r.range(28, 40), hue = r.range(32, 40);
+        c.save(); c.translate(cx, cy); c.rotate(dir);
+        // Тень под прядью
+        c.fillStyle = 'rgba(38,26,14,.42)'; c.fillRect(-10, -4.5, 20, 10);
+        // Сама скрученная прядь кокосового волокна
+        const gr = c.createLinearGradient(0, -4, 0, 4);
+        gr.addColorStop(0, `hsl(${hue},${sat}%,${lum + 10}%)`);
+        gr.addColorStop(.55, `hsl(${hue},${sat}%,${lum}%)`);
+        gr.addColorStop(1, `hsl(${hue - 3},${sat + 4}%,${lum - 12}%)`);
+        c.fillStyle = gr; c.beginPath(); c.roundRect(-9.5, -4, 19, 8, 3); c.fill();
+        // Мелкие волокна внутри пряди
+        c.strokeStyle = 'rgba(60,42,20,.32)'; c.lineWidth = .8;
+        for (let k = -2; k <= 2; k += 2) { c.beginPath(); c.moveTo(-8, k); c.lineTo(8, k); c.stroke(); }
+        c.restore();
+      }
+    }
+    // Внутренняя тёмная плетёная рамка (как у настоящих усадебных циновок)
+    c.strokeStyle = 'rgba(64,46,26,.65)'; c.lineWidth = 8; c.strokeRect(pad + 18, pad + 18, w - (pad + 18) * 2, h - (pad + 18) * 2);
+    c.restore();
+    // Наружная плотная косичка-кант по периметру
+    c.strokeStyle = '#5c4426'; c.lineWidth = pad; c.strokeRect(pad / 2, pad / 2, w - pad, h - pad);
+    c.strokeStyle = 'rgba(176,146,100,.48)'; c.lineWidth = 2;
+    for (let x = 8; x < w - 8; x += 10) {
+      c.beginPath(); c.moveTo(x, 4); c.lineTo(x + 6, pad - 4); c.stroke();
+      c.beginPath(); c.moveTo(x, h - pad + 4); c.lineTo(x + 6, h - 4); c.stroke();
+    }
+    for (let y = 8; y < h - 8; y += 10) {
+      c.beginPath(); c.moveTo(4, y); c.lineTo(pad - 4, y + 6); c.stroke();
+      c.beginPath(); c.moveTo(w - pad + 4, y); c.lineTo(w - 4, y + 6); c.stroke();
+    }
+  });
+  // Детский пастельный овально-плетёный коврик (в гармонии с ситцевыми обоями детской: крем, голубой, пыльная роза, шалфей)
+  inBox(c, CLOTH_AT.stitch, (w, h) => {
+    c.fillStyle = '#ddd4be'; c.fillRect(0, 0, w, h);
+    const cx = w / 2, cy = h / 2, rings = ['#d9cfb8', '#9eb0b8', '#e5dcc8', '#c8a69e', '#9da996', '#dfd5be', '#a6b4bc', '#d4c3aa', '#b49ca0', '#e6dec9', '#94a69c', '#d5c8ae'];
+    for (let k = rings.length - 1; k >= 0; k--) {
+      const f = (k + 1) / rings.length, rx = cx * .97 * f, ry = cy * .97 * f;
+      c.fillStyle = rings[k]; c.beginPath(); c.ellipse(cx, cy, rx, ry, 0, 0, TAU); c.fill();
+      c.strokeStyle = 'rgba(84,70,56,.26)'; c.lineWidth = 2.2; c.stroke();
+      // Штрихи плетёной косички по каждому кольцу
+      const nSt = Math.max(16, Math.round(rx * .42));
+      c.strokeStyle = 'rgba(255,250,238,.28)'; c.lineWidth = 1.6;
+      for (let i = 0; i < nSt; i++) {
+        const a = i / nSt * TAU;
+        c.beginPath(); c.moveTo(cx + Math.cos(a) * (rx - 8), cy + Math.sin(a) * (ry - 6));
+        c.lineTo(cx + Math.cos(a + .08) * (rx - 1), cy + Math.sin(a + .08) * (ry - 1)); c.stroke();
+      }
+    }
+    for (let i = 0; i < 2400; i++) {
+      c.fillStyle = `rgba(${r() < .5 ? '90,78,64' : '255,250,240'},${r() * .11})`;
+      c.fillRect(r() * w, r() * h, 2.5, 2.5);
+    }
+  }); return tex(cv, { wrap: false });
 });
 
 /** Старинное зеркало с чистой амальгамой в центре и деликатной патиной только по самому краю фацета (без мутного налёта). */

@@ -2,7 +2,7 @@
 // окно кабинета и задняя стена с окошком кухни.
 import * as THREE from 'three';
 import { ROOMS, OPENINGS, DOORS, T, room, inner, occupy, opening } from './plan.js';
-import { Kit, C, bar, run, frame, fielded, plane, panelDoor, knob, onSheet, lathe, put, tube, sheet, merge, mesh, V, TAU, lerp } from './kit.js';
+import { Kit, C, bar, run, frame, fielded, plane, panelDoor, knob, onSheet, lathe, put, tube, sheet, sawn, merge, mesh, V, TAU, lerp } from './kit.js';
 import { PARQUET } from './textures.js';
 import { M } from '../world/materials.js';
 import { std } from '../render/shading.js';
@@ -59,42 +59,126 @@ export function buildShell(kits) {
   floor(D, rd, 'parquet', herring); paper(D, rd, 'damask'); dado(D, rd, .92, 'paint', IVORY); openings(D, rd, IVORY); cornice(D, rd); ceiling(D, rd); rosette(D, 2.35, rd.h, 5.05); for (const w of walls(rd)) D.at(w.o, w.ry, () => D.add('paint', run([[0, -.022], [.014, -.016], [.018, 0], [.006, .012], [0, .014]], w.x0, w.x1, { y: 2.86 }), IVORY));
   // Кухня: белёные стены, скоблёный пол, тяжёлая балка
   floor(K, rk, 'bricks', (x, z) => [z, x]); paper(K, rk, 'plaster', LIME); skirting(K, rk, 'paint', C('#a9a088')); openings(K, rk, C('#cfc6ae')); ceiling(K, rk, C('#d8d2c0')); K.add('raw', bar(rk.x1 - rk.x0, .20, .20, [(rk.x0 + rk.x1) / 2, rk.h - .10, 9.5], [0, 0, 0], .012), C('#8a7256'));
-  // Сени: плотный широкий тёс на сплошной подложке до пояса (ноль субпиксельных щелей и пунктира), выше побелка, ровный дощатый потолок на балках
-  floor(S, rs, 'boardsSeni', (x, z) => [x, z]); paper(S, rs, 'plaster', C('#d9d5c4')); openings(S, rs, C('#8f937f')); const GREY = C('#838e7c'), SEAM = C('#768170'); for (const w of walls(rs)) S.at(w.o, w.ry, () => { for (const [a0, b0, h] of piers(w, 1.36)) { const l = w.cut.some(c => Math.abs(c.x + c.w / 2 - a0) < .01) && h > 1.3 ? .108 : 0, q = w.cut.some(c => Math.abs(c.x - c.w / 2 - b0) < .01) && h > 1.3 ? .108 : 0, a = a0 + l, b = b0 - q, n = Math.max(1, Math.round((b - a) / .165)), k = (b - a) / n; if (b - a < .04) continue; S.add('paint', plane(b - a, h - .02, (a + b) / 2, h / 2, .006), SEAM); for (let i = 0; i < n; i++) S.add('paint', bar(k - .0004, h - .02, .016, [a + (i + .5) * k, h / 2, .011], [0, 0, 0], .0018), GREY); S.add('paint', bar(b - a, .05, .040, [(a + b) / 2, h, .020], [0, 0, 0], .005), GREY); S.add('paint', bar(b - a, .13, .026, [(a + b) / 2, .065, .022], [0, 0, 0], .004), GREY); } }); for (let i = 0; i < 12; i++) { const cw = (rs.x1 - rs.x0) / 12; S.add('paint', bar(cw - .0004, .02, rs.z1 - rs.z0, [rs.x0 + (i + .5) * cw, rs.h, (rs.z0 + rs.z1) / 2], [0, 0, 0], .0018), C('#b9b49e')); } for (const z of [3.7, 5.3, 6.6]) S.add('raw', bar(rs.x1 - rs.x0, .15, .14, [(rs.x0 + rs.x1) / 2, rs.h - .075, z], [0, 0, 0], .009), C('#8c7a62'));
+  // Сени в палитре ZORVED (Тетрадь IV · Архитектура, Таблица 30-1: тёплый терракотовый пол M #87563F, празелено-голубоватый тёс B #84A29B, жемчужно-известковая побелка с лёгким сиреневым отголоском I #DFDCDD)
+  floor(S, rs, 'boardsSeni', (x, z) => [x, z]);
+  paper(S, rs, 'plaster', C('#dfdcdc'));
+  const SENI_PANEL = C('#84a29b'), SENI_SEAM = C('#5d7973'), SENI_TRIM = C('#749089'), SENI_BEAM = C('#5b412e');
+  openings(S, rs, SENI_TRIM);
+  for (const w of walls(rs)) S.at(w.o, w.ry, () => {
+    for (const [a0, b0, h] of piers(w, 1.36)) {
+      const l = w.cut.some(c => Math.abs(c.x + c.w / 2 - a0) < .01) && h > 1.3 ? .108 : 0;
+      const q = w.cut.some(c => Math.abs(c.x - c.w / 2 - b0) < .01) && h > 1.3 ? .108 : 0;
+      const a = a0 + l, b = b0 - q, L = b - a;
+      if (L < .04) continue;
+      const n = Math.max(1, Math.round(L / .162)), k = L / n;
+      // Глубокая теневая подложка между вертикальными досками тёса — чёткий объём без ряби
+      S.add('paint', plane(L, h - .02, (a + b) / 2, h / 2, .005), SENI_SEAM);
+      for (let i = 0; i < n; i++) S.add('paint', bar(k - .0032, h - .02, .018, [a + (i + .5) * k, h / 2, .012], [0, 0, 0], .0025), SENI_PANEL);
+      // Резной профилированный поручень и плинтус с выраженным теневым свесом
+      S.add('paint', run(RAIL.map(([d, y]) => [d + .014, y]), a, b, { y: h }), SENI_TRIM);
+      S.add('paint', run(SKIRT.map(([d, y]) => [d + .014, y]), a, b), SENI_TRIM);
+    }
+  });
+  // Дощатый потолок с видимыми теневыми стыками и мощные тёсаные усадебные балки с резными кронштейнами и коваными хомутами
+  S.add('paint', put(plane(rs.x1 - rs.x0 + .12, rs.z1 - rs.z0 + .12), [(rs.x0 + rs.x1) / 2, rs.h + .004, (rs.z0 + rs.z1) / 2], [PI / 2, 0, 0]), C('#9fa69e'));
+  for (let i = 0; i < 12; i++) {
+    const cw = (rs.x1 - rs.x0) / 12;
+    S.add('paint', bar(cw - .004, .022, rs.z1 - rs.z0, [rs.x0 + (i + .5) * cw, rs.h - .004, (rs.z0 + rs.z1) / 2], [0, 0, 0], .0025), C('#c9cec6'));
+  }
+  // Пристенные подбалочные прогоны вдоль левой и правой стен
+  for (const sx of [rs.x0 + .045, rs.x1 - .045]) {
+    S.add('raw', bar(.09, .085, rs.z1 - rs.z0, [sx, rs.h - .042, (rs.z0 + rs.z1) / 2], [0, 0, 0], .008), SENI_BEAM);
+  }
+  const corbel = new THREE.Shape();
+  corbel.moveTo(0, 0); corbel.lineTo(.26, 0); corbel.lineTo(.26, -.045);
+  corbel.bezierCurveTo(.19, -.052, .14, -.095, .10, -.155);
+  corbel.quadraticCurveTo(.065, -.215, 0, -.245); corbel.closePath();
+  const corbGeo = sawn(corbel, .126, 10, .005), bw = rs.x1 - rs.x0, bcx = (rs.x0 + rs.x1) / 2;
+  for (const z of [3.36, 4.54, 5.72, 6.66]) {
+    // Тёсаная дубово-умбристая балка: верхняя широкая подкладка + массивный фаскованный брус + нижняя калёвка
+    S.add('raw', [
+      bar(bw, .030, .205, [bcx, rs.h - .022, z], [0, 0, 0], .006),
+      bar(bw, .145, .152, [bcx, rs.h - .102, z], [0, 0, 0], .014),
+      bar(bw - .04, .024, .112, [bcx, rs.h - .178, z], [0, 0, 0], .007),
+      put(corbGeo.clone(), [rs.x0 + .004, rs.h - .152, z], [0, 0, 0]),
+      put(corbGeo.clone(), [rs.x1 - .004, rs.h - .152, z], [0, PI, 0]),
+    ], SENI_BEAM);
+    // Кованые железные обручи-хомуты с заклёпками
+    for (const bx of [rs.x0 + .34, bcx, rs.x1 - .34]) {
+      S.add('iron', [
+        bar(.038, .165, .164, [bx, rs.h - .106, z], [0, 0, 0], .002),
+        bar(.042, .016, .172, [bx, rs.h - .185, z], [0, 0, 0], .002),
+      ]);
+    }
+  }
   // Детская: обои до самого низа, белый плинтус, тонкий карниз
   floor(N, rn, 'boards', (x, z) => [z, x]); paper(N, rn, 'floral'); skirting(N, rn, 'paint', WHITE, SKIRT.map(([d, y]) => [d * 1.1, y * 1.15])); openings(N, rn, WHITE); cornice(N, rn, WHITE, CORNICE.map(([d, y]) => [d * .72, y * .72])); ceiling(N, rn);
   // Кабинет: в едином светлом дачном духе дома — светлые панели до пояса, выцветшая шалфейная полоса, тёплый паркет
   floor(B, rb, 'parquetDark', herring); paper(B, rb, 'stripes'); dado(B, rb, .96, 'paint', IVORY, { cell: .60, rows: 1 }); openings(B, rb, IVORY); cornice(B, rb, WHITE); ceiling(B, rb, WHITE);
   // Двери
-  const d = (a, b) => DOORS.find(q => q.a === a && q.b === b), g = w => w * PI / 180; { const q = d('dining', 'nursery'); leafAt(D, -1.305, q.c + q.w / 2, g(-84), q.w, IVORY); threshold(D, q, C('#6b4526')); } { const q = d('dining', 'study'); leafAt(B, -1.535, q.c + q.w / 2, g(-96), q.w, IVORY); threshold(D, q, C('#6b4526')); } { const q = d('dining', 'seni'); leafAt(D, 4.865, q.c - q.w / 2, g(97), q.w, IVORY); threshold(D, q, C('#6b4526')); } { const q = d('dining', 'kitchen'); leafAt(D, q.c - q.w / 2, 7.865, g(113), q.w, IVORY); threshold(D, q, C('#6b4526')); occupy(1.40, 7.42, .10, .86, { ry: g(23), y1: 2, ao: false }); } { const q = d('nursery', 'study'); leafAt(B, q.c - q.w / 2, 6.755, g(186), q.w, IVORY); threshold(N, q, C('#6b4526')); }
+  const d = (a, b) => DOORS.find(q => q.a === a && q.b === b), g = w => w * PI / 180; { const q = d('dining', 'nursery'); leafAt(D, -1.305, q.c + q.w / 2, g(-84), q.w, IVORY); threshold(D, q, C('#6b4526')); } { const q = d('dining', 'study'); leafAt(B, -1.535, q.c + q.w / 2, g(-96), q.w, IVORY); threshold(D, q, C('#6b4526')); } { const q = d('dining', 'seni'); leafAt(D, 4.865, q.c - q.w / 2, g(97), q.w, IVORY); threshold(D, q, C('#6b4526')); } { const q = d('dining', 'kitchen'); leafAt(D, q.c - q.w / 2, 7.865, g(113), q.w, IVORY); threshold(D, q, C('#6b4526')); occupy(1.40, 7.42, .10, .86, { ry: g(23), y1: 2, walk: false, ao: false }); } { const q = d('nursery', 'study'); leafAt(B, q.c - q.w / 2, 6.755, g(186), q.w, IVORY); threshold(N, q, C('#6b4526')); }
   // Дверь на боковое крыльцо: низ глухой, верх остеклён; приоткрыта
-  { const q = opening('porch'), w = q.w - .03, h = 2.09, t = .044, tone = C('#8f937f'); S.at([7.40, .008, q.c + q.w / 2 - .012], g(-145), () => { const X = [bar(.10, h, t, [.05, h / 2, 0]), bar(.10, h, t, [w - .05, h / 2, 0]), bar(w, .20, t, [w / 2, .10, 0]), bar(w, .11, t, [w / 2, h - .055, 0]), bar(w, .12, t, [w / 2, .90, 0]), bar(.024, 1.02, .034, [w / 2, 1.47, 0]), bar(w - .18, .024, .034, [w / 2, 1.30, 0]), bar(w - .18, .024, .034, [w / 2, 1.66, 0])]; for (const f of [1, -1]) for (const p of fielded(w - .18, .66, 0, 0, 0)) X.push(put(p, [w / 2, .52, f * .010], [0, f > 0 ? 0 : PI, 0])); S.add('paint', X, tone); S.add('glass', plane(w - .20, 1.02, w / 2, 1.47, 0)); S.add('iron', [...knob(w - .05, 1.02, .022, 1), ...knob(w - .05, 1.02, -.022, -1), bar(.34, .035, .006, [.17, .38, -.026]), bar(.34, .035, .006, [.17, 1.86, -.026])]); }); S.add('paint', bar(.10, .05, q.w + .06, [7.44, .010, q.c], [0, 0, 0], .01), C('#6f6a58')); }
-  // Рамы новых окон и приоткрытые летние створки (ветерок входит в комнаты и колышет кисею)
+  { const q = opening('porch'), w = q.w - .03, h = 2.09, t = .044, tone = SENI_TRIM; S.at([7.40, .008, q.c + q.w / 2 - .012], g(-145), () => { const X = [bar(.10, h, t, [.05, h / 2, 0]), bar(.10, h, t, [w - .05, h / 2, 0]), bar(w, .20, t, [w / 2, .10, 0]), bar(w, .11, t, [w / 2, h - .055, 0]), bar(w, .12, t, [w / 2, .90, 0]), bar(.024, 1.02, .034, [w / 2, 1.47, 0]), bar(w - .18, .024, .034, [w / 2, 1.30, 0]), bar(w - .18, .024, .034, [w / 2, 1.66, 0])]; for (const f of [1, -1]) for (const p of fielded(w - .18, .66, 0, 0, 0)) X.push(put(p, [w / 2, .52, f * .010], [0, f > 0 ? 0 : PI, 0])); S.add('paint', X, tone); S.add('glass', plane(w - .20, 1.02, w / 2, 1.47, 0)); S.add('iron', [...knob(w - .05, 1.02, .022, 1), ...knob(w - .05, 1.02, -.022, -1), bar(.34, .035, .006, [.17, .38, -.026]), bar(.34, .035, .006, [.17, 1.86, -.026])]); }); S.add('paint', bar(.10, .05, q.w + .06, [7.44, .010, q.c], [0, 0, 0], .01), C('#636860')); }
+  // Рамы новых окон и латунные оконные шпингалеты внутри откосов (без двойного стекла и неестественно торчащих «ставней»)
   const sash = (kit, o, ry, at, tone) => kit.at(at, ry, () => { const w = o.w, h = o.y1 - o.y0, cy = (o.y0 + o.y1) / 2, X = []; for (const s of [-1, 1]) X.push(bar(.055, h, .045, [s * (w / 2 - .027), cy, 0])); X.push(bar(.06, h, .045, [0, cy, 0]), bar(w, .055, .045, [0, o.y0 + .027, 0]), bar(w, .055, .045, [0, o.y1 - .027, 0]), bar(w, .035, .04, [0, o.y0 + h * .70, 0])); for (const s of [-1, 1]) X.push(bar(w / 2, .022, .03, [s * w / 4, o.y0 + h * .36, 0])); kit.add('paint', X, tone); });
-  const ajarSash = (kit, p, ry, w, h, angle, tone, side = 1) => kit.at(p, ry, () => {
-    // Створка на петлях у края откоса, приоткрыта внутрь комнаты (+z) под углом angle
-    kit.at([side * w, 0, 0], side * angle, () => {
-      const cx = -side * w / 2, t = .034, fw = .042;
-      kit.add('paint', [bar(fw, h, t, [cx - w / 2 + fw / 2, h / 2, 0]), bar(fw, h, t, [cx + w / 2 - fw / 2, h / 2, 0]), bar(w, fw, t, [cx, fw / 2, 0]), bar(w, fw, t, [cx, h - fw / 2, 0]), bar(w - fw * 2, .020, .024, [cx, h * .52, 0])], tone);
-      kit.add('glass', plane(w - fw * 1.8, h - fw * 1.8, cx, h / 2, 0));
-      kit.add('metal', [bar(.016, .062, .016, [cx - side * (w / 2 - .024), h * .46, .018]), put(lathe([[0, 0], [.007, .003], [.005, .018], [.009, .026], [0, .028]], 10), [cx - side * (w / 2 - .024), h * .46, .026], [PI / 2, 0, 0])], C('#b5904c'));
-    });
+  const cremone = (kit, p, ry, h) => kit.at(p, ry, () => {
+    // Старинный русский латунный шпингалет-оливка на среднем импосте рамы
+    kit.add('metal', [
+      bar(.016, .064, .014, [0, h * .44, .012], [0, 0, 0], .002),
+      put(lathe([[0, 0], [.007, .004], [.005, .016], [.010, .026], [.007, .034], [0, .036]], 12), [0, h * .44, .020], [PI / 2, 0, 0]),
+      tube([[0, .06, .009], [0, h * .68, .009]], .0032, 6),
+    ], C('#b48f4c'));
   });
-  { const o = opening('study'); sash(B, o, PI / 2, [-7.565, 0, o.c], IVORY); ajarSash(B, [-7.51, o.y0 + .04, o.c], PI / 2, o.w * .45, (o.y1 - o.y0) * .64, .44, IVORY, -1); }
-  { const o = opening('nursery-1'); ajarSash(N, [o.c, o.y0 + .04, 2.40], 0, o.w * .45, (o.y1 - o.y0) * .64, .46, WHITE, -1); }
-  { const o = opening('dining'); ajarSash(D, [o.c, o.y0 + .04, 2.40], 0, o.w * .45, (o.y1 - o.y0) * .64, .40, IVORY, 1); }
+  { const o = opening('study'); sash(B, o, PI / 2, [-7.565, 0, o.c], IVORY); cremone(B, [-7.54, o.y0, o.c], PI / 2, o.y1 - o.y0); }
+  { const o = opening('nursery-1'); cremone(N, [o.c, o.y0, 2.33], 0, o.y1 - o.y0); }
+  { const o = opening('nursery-2'); cremone(N, [o.c, o.y0, 2.33], 0, o.y1 - o.y0); }
+  { const o = opening('dining'); cremone(D, [o.c, o.y0, 2.33], 0, o.y1 - o.y0); }
+  { const o = opening('seni'); cremone(S, [o.c, o.y0, 2.33], 0, o.y1 - o.y0); }
   { const o = opening('kitchen'); sash(K, o, PI, [o.c, 0, 11.27], C('#d6cfbd')); }
 }
 
-/** Снаружи: наличники новых окон, задняя стена, боковое крыльцо со ступенями. */
+/** Снаружи: наличники новых окон, задняя стена, боковое крыльцо со ступенями и основательными точёными перилами. */
 export function buildAnnex() {
-  const g = new THREE.Group(), trim = [], wall = [], fine = [], grey = [], glass = []; g.name = 'боковое крыльцо и новые окна'; const add = (l, m, n, o) => { if (l.length) g.add(mesh(merge(l), m, { name: n, ...o })); };
+  const g = new THREE.Group(), trim = [], wall = [], grey = [], glass = []; g.name = 'боковое крыльцо и новые окна'; const add = (l, m, n, o) => { if (l.length) g.add(mesh(merge(l), m, { name: n, ...o })); };
   const row = .152, k = opening('kitchen'); for (let y = -.1; y < 4.72; y += row) { const hit = y + row > k.y0 - .08 && y < k.y1 + .08; for (const [a, b] of hit ? [[-7.6, k.c - k.w / 2 - .06], [k.c + k.w / 2 + .06, 7.6]] : [[-7.6, 7.6]]) wall.push(bar(b - a, row + .012, .022, [(a + b) / 2, y + row / 2, 11.29], [-.075, 0, 0], .003)); }
   const casing = (o, ry, p, y0) => { const X = [], w = o.w, h = o.y1 - y0, cy = (o.y1 + y0) / 2; for (const s of [-1, 1]) X.push(bar(.115, h + .16, .036, [s * (w / 2 + .05), cy, 0]), bar(.03, h + .1, .05, [s * (w / 2 + .10), cy, 0])); if (o.y0 > 0) X.push(bar(w + .36, .05, .13, [0, y0 - .055, .03])); X.push(bar(w + .30, .12, .04, [0, o.y1 + .07, 0]), bar(w + .44, .035, .11, [0, o.y1 + .145, .025])); for (const q of X) trim.push(put(q, p, [0, ry, 0])); if (o.y0 > 0) glass.push(put(new THREE.PlaneGeometry(w - .06, h - .06), [p[0] - (o.axis === 'x' ? o.dir * -.03 : 0), cy, p[2] + (o.axis === 'z' ? -.03 : 0)], [0, ry, 0])); };
   { const o = opening('study'); casing(o, -PI / 2, [-7.63, 0, o.c], o.y0); } casing(k, 0, [k.c, 0, 11.32], k.y0); const p = opening('porch'); casing(p, PI / 2, [7.63, 0, p.c], .02); for (const s of [-1, 1]) trim.push(bar(.17, p.y1 + .02, .034, [7.555, p.y1 / 2, p.c + s * (p.w / 2 + .013)])); trim.push(bar(.17, .034, p.w + .06, [7.555, p.y1 + .012, p.c]));
-  // крыльцо: площадка, две ступени, два столбика, навес
-  const z = p.c, x0 = 7.62; for (let i = 0; i < 7; i++) grey.push(bar(1.7, .036, .166, [x0 + .85, -.018 - .001 * (i % 2), z - .54 + i * .172], [0, 0, 0], .006)); for (let s = 0; s < 3; s++) for (let i = 0; i < 2; i++) grey.push(bar(.150, .036, 1.16, [x0 + 1.80 + s * .30 + i * .155 - .02, -.19 - s * .17, z], [0, 0, 0], .007)); grey.push(bar(.04, .54, 1.2, [x0 + 1.69, -.31, z]), bar(1.66, .54, .03, [x0 + .84, -.31, z - .61]), bar(1.66, .54, .03, [x0 + .84, -.31, z + .61])); for (const s of [-1, 1]) { trim.push(bar(.10, 2.42, .10, [x0 + 1.58, 1.20, z + s * .56], [0, 0, 0], .010), bar(1.5, .06, .07, [x0 + .80, .88, z + s * .56], [0, 0, 0], .010), bar(1.62, .11, .08, [x0 + .80, 2.42, z + s * .56], [0, 0, 0], .008)); for (let i = 0; i < 9; i++) trim.push(bar(.032, .80, .032, [x0 + .16 + i * .155, .45, z + s * .56], [0, 0, 0], .006)); } trim.push(bar(.09, .11, 1.3, [x0 + 1.58, 2.42, z], [0, 0, 0], .008));
+  // крыльцо: настил, ступени, опорные пристенные и угловые столбы, нижний брус на настиле, точёные балясины и навес
+  const z = p.c, x0 = 7.62;
+  for (let i = 0; i < 7; i++) grey.push(bar(1.7, .036, .166, [x0 + .85, -.018 - .001 * (i % 2), z - .54 + i * .172], [0, 0, 0], .006));
+  for (let s = 0; s < 3; s++) for (let i = 0; i < 2; i++) grey.push(bar(.150, .036, 1.16, [x0 + 1.80 + s * .30 + i * .155 - .02, -.19 - s * .17, z], [0, 0, 0], .007));
+  grey.push(bar(.04, .54, 1.2, [x0 + 1.69, -.31, z]), bar(1.66, .54, .03, [x0 + .84, -.31, z - .61]), bar(1.66, .54, .03, [x0 + .84, -.31, z + .61]));
+  // Точёная балясина бокового крыльца (высота 0.72 м: сидит плотно от нижнего бруса y=.13 до подпоручневой рейки y=.85)
+  const balProf = [[.021, 0], [.021, .055], [.013, .08], [.021, .11], [.013, .145], [.023, .26], [.024, .34], [.018, .44], [.012, .53], [.020, .575], [.013, .615], [.021, .66], [.021, .72]];
+  const balGeo = lathe(balProf, 10);
+  const brk = new THREE.Shape(); brk.moveTo(0, 0); brk.lineTo(.42, 0); brk.lineTo(.42, -.04); brk.quadraticCurveTo(.24, -.06, .15, -.18); brk.quadraticCurveTo(.08, -.28, .04, -.40); brk.lineTo(0, -.40); brk.closePath();
+  const brkGeo = sawn(brk, .032, 8, .003);
+  for (const s of [-1, 1]) {
+    const rz = z + s * .56;
+    // Угловой столб с цоколем на настиле + пристенный полустолб у стены дома
+    trim.push(
+      bar(.135, .14, .135, [x0 + 1.58, .07, rz], [0, 0, 0], .008),
+      bar(.102, 2.38, .102, [x0 + 1.58, 1.22, rz], [0, 0, 0], .010),
+      bar(.130, .032, .130, [x0 + 1.58, .92, rz], [0, 0, 0], .006),
+      bar(.085, 2.42, .095, [x0 + .055, 1.21, rz], [0, 0, 0], .008),
+      // Нижний опорный брус с ножками-подкладками прямо на настиле y = 0 (ничего не висит в воздухе!)
+      bar(1.50, .058, .068, [x0 + .82, .105, rz], [0, 0, 0], .008),
+      bar(.065, .085, .065, [x0 + .46, .042, rz], [0, 0, 0], .004),
+      bar(.065, .085, .065, [x0 + 1.18, .042, rz], [0, 0, 0], .004),
+      // Профилированный верхний поручень и подпоручневая рейка
+      bar(1.52, .046, .084, [x0 + .82, .885, rz], [0, 0, 0], .012),
+      bar(1.50, .028, .054, [x0 + .82, .852, rz], [0, 0, 0], .004),
+      // Верхний прогон навеса и резные кронштейны
+      bar(1.64, .11, .085, [x0 + .82, 2.42, rz], [0, 0, 0], .008),
+      put(brkGeo.clone(), [x0 + 1.53, 2.365, rz], [0, PI, 0]),
+      put(brkGeo.clone(), [x0 + .095, 2.365, rz], [0, 0, 0]),
+    );
+    for (let i = 0; i < 9; i++) {
+      trim.push(put(balGeo.clone(), [x0 + .20 + i * .152, .132, rz]));
+    }
+  }
+  trim.push(bar(.095, .11, 1.32, [x0 + 1.58, 2.42, z], [0, 0, 0], .008));
   const roof = put(new THREE.BoxGeometry(1.95, .035, 1.62), [x0 + .88, 2.62, z], [0, 0, -.16]);
-  add(trim, M.trim, 'обвязка крыльца'); add(wall, M.wall, 'тёс задней стены'); add(grey, M.grey, 'доски крыльца'); add([roof], std({ color: 0x5f7065, roughness: .6, metalness: .2 }), 'навес крыльца'); add(glass, M.glass({ min: .22, max: .92, pow: 2.0, shade: true, env: 1.25, side: THREE.FrontSide, depth: false }), 'стёкла новых окон', { cast: false, receive: false }); return g;
+  add(trim, M.trim, 'обвязка крыльца'); add(wall, M.wall, 'тёс задней стены'); add(grey, M.grey, 'доски крыльца'); add([roof], std({ color: 0x5f7065, roughness: .6, metalness: .2 }), 'навес крыльца'); add(glass, M.glass({ min: .12, max: .56, pow: 2.4, shade: true, env: .85, side: THREE.FrontSide, depth: false }), 'стёкла новых окон', { cast: false, receive: false }); return g;
 }
 void onSheet; void tube; void lerp; void ROOMS;

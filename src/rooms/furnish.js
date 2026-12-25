@@ -112,6 +112,25 @@ export function blossomBranch(kit, p, seed, { h = .46, n = 5 } = {}) {
 // ── Портьеры и занавески ─────────────────────────────────────────────────────
 /** Полотнище в складках: edge(v) → [левый край, правый край] на высоте v (1 — верх). Лицом к +z. */
 export const drape = (edge, y0, y1, { folds = 9, depth = .035, seed = 1, nu = 44, nv = 18, uvk = [1.6, 1], puddle = 0 } = {}) => sheet(nu, nv, (u, v) => { const y = lerp(y0, y1, v), [a, b] = edge(v), t = u * folds * TAU, f = Math.sin(t + Math.sin(v * 2.1 + seed) * .7) * depth * (1.15 - .45 * v) + Math.sin(t * .37 + seed) * depth * .5; return V(lerp(a, b, u) + Math.cos(t) * depth * .16, y, f + depth * 1.4 + puddle * Math.pow(1 - v, 6)); }, { uv: (u, v) => [u * uvk[0], v * uvk[1]] });
+/**
+ * Воздушная прямая кисейная штора в эстетике главной занавески веранды (furniture.js):
+ * частые мягкие вертикальные складки на кольцах без искусственной перетяжки посередине,
+ * книзу полотнище свободно и естественно расходится с лёгким ветерком и кружевной каймой внизу.
+ */
+export const naturalCurtain = (xOuter, topW, botW, y0, y1, side, { folds = 5.5, depth = .016, seed = 1, nu = 56, nv = 28, billow = .026 } = {}) => sheet(nu, nv, (u, v) => {
+  // v = 1 — верх на карнизе, v = 0 — кружевной низ; u = 0 — внешний край у стены, u = 1 — свободный край к центру окна
+  const drop = 1 - v;
+  const y = lerp(y0, y1, v) + .004 * Math.sin(u * 7.5 + seed) * drop;
+  const width = lerp(topW, botW, Math.pow(drop, 1.12));
+  const softSway = (.012 * Math.sin(drop * 2.8 + seed) + .020 * drop * drop * u) * side;
+  const x = xOuter - side * (u * width) + softSway;
+  const t = u * folds * TAU;
+  // Мягкие широкие живые складки кисеи (как на главной шторе веранды), без жёсткой гармошки-жалюзи
+  const pl = Math.sin(t + .55 * Math.sin(drop * 2.4 + u * 3.2 + seed)) * depth * (.72 + .32 * drop)
+           + Math.sin(u * 10.5 + seed * 1.3) * depth * .48 * (.55 + .45 * drop);
+  const breeze = billow * drop * drop * (.42 + .58 * Math.sin(u * 2.5 + .35));
+  return V(x + Math.cos(t) * depth * .10, y, depth * 1.1 + pl + breeze);
+}, { uv: (u, v) => [u, v] });
 export const rod = (kit, x0, x1, y, z, tone = BRASS, r = .012, bin = 'metal') => { const g = [tube([[x0, y, z], [x1, y, z]], r, 12), ball(r * 2, [x0, y, z]), ball(r * 2, [x1, y, z])]; for (const x of [x0 + .10, x1 - .10]) g.push(tube([[x, y, z], [x, y, 0]], r * .6, 8)); for (let i = 0; i < Math.round((x1 - x0) / .075); i++) g.push(put(new THREE.TorusGeometry(r * 1.55, .0022, 5, 14), [x0 + .04 + i * .075, y - .003, z], [0, PI / 2, 0])); kit.add(bin, g, tone); };
 
 /** Цепь от a до b: звенья чередуются. */

@@ -51,13 +51,43 @@ const solids = [];
 /** Мебель на плане: центр, размеры, поворот, низ и верх. Нужна шагу и мягкой тени на полу. */
 export const occupy = (x, z, w, d, { ry = 0, y0 = 0, y1 = .8, walk = true, ao = true } = {}) => { solids.push({ x, z, hw: w / 2, hd: d / 2, c: Math.cos(ry), s: Math.sin(ry), y0, y1, walk, ao }); };
 export const furniture = () => solids;
-const PAD = .24;
-export function roomOf(x, z) { let best = null, m = 1e9; for (const r of ROOMS) { const d = Math.max(r.x0 - x, x - r.x1, r.z0 - z, z - r.z1); if (d < m) { m = d; best = r; } } return m < .13 ? best : null; }
+const PAD = .19;
+export function roomOf(x, z) {
+  // В проёмах наружу (веранда и боковое крыльцо) не оставляем «мёртвой зоны» для порталов
+  if (Math.abs(x - H.door.x) < H.door.w * .52 && z >= H.wall - .04 && z <= 2.65) return room('dining');
+  if (Math.abs(z - 4.86) < .52 && x >= 7.30 && x <= 7.64) return room('seni');
+  let best = null, m = 1e9;
+  for (const r of ROOMS) { const d = Math.max(r.x0 - x, x - r.x1, r.z0 - z, z - r.z1); if (d < m) { m = d; best = r; } }
+  return m < .14 ? best : null;
+}
+/** Все проходы, через которые зритель свободно ходит стрелками (межкомнатные двери + порог веранды + крыльцо сеней). */
+const PASSAGES = [
+  ...DOORS.map(d => ({ axis: d.axis, at: d.at, c: d.c, half: d.w / 2 - .07, depth: T / 2 + PAD + .24 })),
+  { axis: 'z', at: (H.wall + 2.60) / 2, c: H.door.x, half: .62, depth: .58 },
+  { axis: 'x', at: 7.48, c: 4.86, half: .38, depth: .44 },
+];
 export function canStandInside(x, z) {
-  if (Math.abs(x - H.door.x) < .46 && z >= H.wall - .3 && z < 3.0) return true;
-  for (const d of DOORS) { const u = d.axis === 'x' ? z : x, v = d.axis === 'x' ? x : z; if (Math.abs(u - d.c) < d.w / 2 - .16 && Math.abs(v - d.at) < T / 2 + PAD + .04) return true; }
+  // Боковое крыльцо сеней: можно выйти подышать на площадку
+  if (x >= 7.52 && x <= 9.02 && Math.abs(z - 4.86) < .44) return true;
+  // Широкие беспрепятственные проходы через все двери (проверяются до мебели, чтобы пороги никогда не застревали)
+  for (const p of PASSAGES) {
+    const u = p.axis === 'x' ? z : x, v = p.axis === 'x' ? x : z;
+    if (Math.abs(u - p.c) < p.half && Math.abs(v - p.at) < p.depth) return true;
+  }
   const r = ROOMS.find(r => x > r.x0 + PAD && x < r.x1 - PAD && z > r.z0 + PAD && z < r.z1 - PAD); if (!r) return false;
-  return !solids.some(s => { if (!s.walk) return false; const dx = x - s.x, dz = z - s.z, u = Math.abs(dx * s.c - dz * s.s), v = Math.abs(dx * s.s + dz * s.c); return u < s.hw + .20 && v < s.hd + .20; });
+  return !solids.some(s => { if (!s.walk) return false; const dx = x - s.x, dz = z - s.z, u = Math.abs(dx * s.c - dz * s.s), v = Math.abs(dx * s.s + dz * s.c); return u < s.hw + .14 && v < s.hd + .14; });
+}
+/** Мягкое выравнивание на середину проёма, если при ходьбе стрелками зритель слегка зацепил косяк двери. */
+export function doorwayGuide(x, z, vx, vz) {
+  for (const p of PASSAGES) {
+    const isX = p.axis === 'x', u = isX ? z : x, v = isX ? x : z, vu = isX ? vz : vx, vv = isX ? vx : vz;
+    const dv = p.at - v, du = p.c - u;
+    if (Math.abs(dv) < p.depth + .42 && Math.abs(du) < p.half + .52 && Math.abs(du) > .04 && dv * vv > 0) {
+      const nudge = Math.sign(du) * Math.min(Math.abs(du) * 3.8, Math.hypot(vx, vz) * .85);
+      return isX ? [0, nudge - vu * .25] : [nudge - vu * .25, 0];
+    }
+  }
+  return null;
 }
 
 // ── Перелёты ────────────────────────────────────────────────────────────────

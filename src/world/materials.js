@@ -25,9 +25,9 @@ export function painted(tone, { wear = .3, rough = .62, bare = [1, 1, 1], traffi
  * Усадебная белая краска: топлёное молоко в несколько слоёв. Положена кистью вдоль волокна, ни сколов, ни чёрных штрихов;
  * только у подножий, в швах и на горизонтальных полочках легла тёплая патина.
  */
-export function ivory(tone, { rough = .54, dew = null } = {}) {
+export function ivory(tone, { rough = .58, dew = null } = {}) {
   const w = applyRep(wood());
-  return std({ map: w.map, normalMap: w.normalMap, normalScale: new THREE.Vector2(.20, .20) }, {
+  return std({ map: w.map, normalMap: w.normalMap, normalScale: new THREE.Vector2(.12, .12) }, {
     dew, uniforms: { uTone: { value: new THREE.Color(...tone) }, uRough: { value: rough } },
     fPars: `uniform vec3 uTone; uniform float uRough; float gPat;
       float ph(vec2 p){ return fract(sin(dot(p, vec2(41.3,289.1)))*43758.5); } float pn(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f); return mix(mix(ph(i),ph(i+vec2(1,0)),f.x),mix(ph(i+vec2(0,1)),ph(i+vec2(1,1)),f.x),f.y); }`,
@@ -39,8 +39,8 @@ export function ivory(tone, { rough = .54, dew = null } = {}) {
   });
 }
 export const M = {
-  get trim() { return once('trim', () => ivory([.775, .705, .570], { dew: 'smoothstep(.55, .92, wn.y)*(1. - smoothstep(-1.95, -1.55, vWPos.z))*step(.3, vWPos.y)*step(vWPos.y, 1.2)' })); },            // слоновая кость: чуть теплее вишнёвого цвета
-  get trimFine() { return once('trimFine', () => ivory([.795, .728, .592], { rough: .50 })); },
+  get trim() { return once('trim', () => ivory([.775, .705, .570], { rough: .62, dew: 'smoothstep(.55, .92, wn.y)*(1. - smoothstep(-1.95, -1.55, vWPos.z))*step(.3, vWPos.y)*step(vWPos.y, 1.2)' })); },            // слоновая кость: чуть теплее вишнёвого цвета
+  get trimFine() { return once('trimFine', () => ivory([.795, .728, .592], { rough: .58 })); },
   get wall() { return once('wall', () => painted([.335, .375, .305], { wear: .225, rough: .74, taps: [9, 18] })); }, // шалфейно-серый тёс
   get ceiling() { return once('ceil', () => painted([.70, .70, .64], { wear: .13, rough: .7 })); },
   get floor() { return once('floor', () => painted([.30, .175, .095], { wear: .42, rough: .5, bare: [1.02, .97, .93], traffic: true })); },

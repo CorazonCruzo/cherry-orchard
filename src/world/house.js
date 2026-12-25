@@ -70,7 +70,7 @@ export function buildHouse() {
     g.add(mesh(merge(t), M.trim)); const pane = mesh(put(new THREE.PlaneGeometry(gw, y1_ - y0_), [X(gx), (y0_ + y1_) / 2, 0]), M.glass({ min: .10, max: .85, pow: 2.2, shade: true, env: 1.4, depth: false }), { cast: false }); g.add(pane); for (const s of [-1, 1]) { const k = mesh(merge([put(lathe([[.004, 0], [.010, .006], [.007, .02], [.017, .034], [.019, .046], [.012, .056], [0, .058]], 14), [0, 0, 0], [s * Math.PI / 2, 0, 0]), plank(.034, .15, .005, [0, .02, s * .002])]), M.brassDull); k.position.set(X(w - .043), 1.02, s * .023); g.add(k); } g.position.set(D.x - side * (D.w / 2 - .005), 0, dz + .05); return g; };
   const left = leaf(1), right = leaf(-1); left.rotation.y = -2.25; right.rotation.y = 1.86; left.name = 'створка левая'; right.name = 'створка правая'; root.add(left, right);
   add(trim, M.trim, 'обвязка'); add(fine, M.trimFine, 'наличники');
-  add(glassy, M.glass({ min: .22, max: .92, pow: 2.0, shade: true, env: 1.25, side: THREE.FrontSide, depth: false }), 'стёкла', { cast: false, receive: false });
+  add(glassy, M.glass({ min: .12, max: .56, pow: 2.4, shade: true, env: .85, side: THREE.FrontSide, depth: false }), 'стёкла', { cast: false, receive: false });
   // ── Ступени ──
   const st = H.steps, steps = [], sw = st.x1 - st.x0, sx = (st.x0 + st.x1) / 2; for (let i = 0; i < st.n; i++) { const y = -st.rise * (i + 1) + (i === st.n - 1 ? 0 : 0), z = front - .06 - st.run * (i + .5); if (i < st.n - 1 || true) for (let k = 0; k < 2; k++) steps.push(plank(sw, .04, .158, [sx, y - .02 + r.range(-.002, .001), z + .155 - .075 - k * .163], [r.range(-.008, .008), 0, r.range(-.0025, .0025)], .009)); steps.push(plank(sw - .06, st.rise - .04, .022, [sx, y - .04 - (st.rise - .04) / 2 + .0, z - .13], undefined, .003)); steps.push(plank(sw - .06, st.rise - .04, .022, [sx, y + (st.rise - .04) / 2, z + .165], undefined, .003)); }
   for (const s of [st.x0 + .03, st.x1 - .03]) steps.push(plank(.05, .22, Math.hypot(st.n * st.run, st.n * st.rise) + .1, [s, -.42, front - .06 - st.n * st.run / 2], [-Math.atan2(st.rise, st.run), 0, 0])); add(steps, M.grey, 'ступени');
@@ -186,6 +186,7 @@ export function buildHouse() {
 /** Высота пола/ступеней/земли под точкой — для лепестков и шага. null — под домом. */
 export function supportY(x, z) {
   const s = H.steps; if (x > x0 && x < x1 && z > front - .06 && z < wall) return 0;
+  if (x >= 7.45 && x <= 9.35 && z >= 4.24 && z <= 5.48) return 0;
   if (x > s.x0 && x < s.x1 && z <= front - .06 && z > front - .06 - s.n * s.run) return -s.rise * (Math.floor((front - .06 - z) / s.run) + 1);
   if (z > wall - .1 && Math.abs(x) < 7.7) return null; return groundY(x, z);
 }
