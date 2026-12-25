@@ -12,8 +12,8 @@ const W = () => applyRep(wood()), GRAIN = 'vec3(.285,.180,.108)';
 const clone = (t, x, y) => { const q = t.clone(); q.repeat.set(x, y); q.needsUpdate = true; return q; };
 
 const floorCode = tint => /* glsl */`{ vec2 q = vWPos.xz; float walk = 0.; for (int i = 0; i < 3; i++) { vec4 s = uWalk[i]; vec2 a = q - s.xy, b = s.zw - s.xy; float h = clamp(dot(a, b)/max(dot(b, b), .01), 0., 1.); walk = max(walk, (1. - smoothstep(.08, .62, length(a - b*h) + (rn(q*3.1) - .5)*.34))*step(.01, dot(b, b))); } gWalk = walk; gAO = floorAO(q); float big = rn(q*1.3)*.6 + rn(q*4.7)*.4; ${tint} diffuseColor.rgb *= mix(.55, 1., gAO); }`;
-const parq = (tone, walk) => { const p = parquet(); return std({ map: p.map, normalMap: p.normalMap, roughnessMap: p.roughnessMap, normalScale: v2(.55, .55) }, { room: true, gloss: true, uniforms: { uTone: { value: v3(...tone) }, uWalk: { value: walk.map(w => v4(...w)) } }, fPars: 'uniform vec3 uTone; uniform vec4 uWalk[3]; float gWalk, gAO;',
-  fColor: floorCode('diffuseColor.rgb *= uTone*(.86 + .26*big); diffuseColor.rgb = mix(diffuseColor.rgb, dot(diffuseColor.rgb, vec3(.33))*vec3(1.34,1.12,.86), gWalk*.42);'), fRough: 'roughnessFactor = clamp(roughnessFactor*(.74 + .34*gWalk) + (rn(vWPos.xz*2.3) - .5)*.14, .16, 1.);' }); };
+const parq = (tone, walk) => { const p = parquet(); return std({ map: p.map, normalMap: p.normalMap, roughnessMap: p.roughnessMap, normalScale: v2(.20, .20) }, { room: true, gloss: true, uniforms: { uTone: { value: v3(...tone) }, uWalk: { value: walk.map(w => v4(...w)) } }, fPars: 'uniform vec3 uTone; uniform vec4 uWalk[3]; float gWalk, gAO;',
+  fColor: floorCode('diffuseColor.rgb *= uTone*(.93 + .14*big); diffuseColor.rgb = mix(diffuseColor.rgb, dot(diffuseColor.rgb, vec3(.33))*vec3(1.26,1.10,.88), gWalk*.36);'), fRough: 'roughnessFactor = clamp(roughnessFactor*(.78 + .28*gWalk) + (rn(vWPos.xz*2.3) - .5)*.10, .22, .95);' }); };
 // Половые доски: fwidth-фильтрация щелей и мягкая граница краски полностью убирают муар и рябь на пологих углах в сенях и детской
 const boards = (tone, bare, walk, o) => { const w = W(); return std({ map: w.map, normalMap: w.normalMap, roughnessMap: w.roughnessMap, normalScale: v2(.24, .24) }, { room: true, gloss: true, uniforms: { uTone: { value: v3(...tone) }, uBare: { value: v3(...bare) }, uWalk: { value: walk.map(w => v4(...w)) }, uPlank: { value: v3(o.w, o.wear, o.x) }, uGap: { value: o.gap ?? .55 } }, fPars: 'uniform vec3 uTone, uBare, uPlank; uniform vec4 uWalk[3]; uniform float uGap; float gWalk, gAO, gPaint;',
   fColor: floorCode(/* glsl */`{ float a = mix(q.y, q.x, uPlank.z)/uPlank.x, id = floor(a), f = abs(fract(a) - .5)*uPlank.x; float fw = max(fwidth(a) * uPlank.x, .0012); float gap = smoothstep(uPlank.x*.5 - .0028 - fw, uPlank.x*.5 - .0028 + fw, f) * (1. - smoothstep(.005, .022, fw)); float hs = rh(vec2(id, 3.7)); vec4 k = texture2D(map, vMapUv + vec2(hs*3., hs*5.)); vec3 wd = k.rgb/${GRAIN}*uBare*(.84 + .26*hs); float th = uPlank.y + (big - .5)*.34 + gWalk*.38 + smoothstep(uPlank.x*.5 - .018, uPlank.x*.5, f)*.06; float pfw = max(.16, fwidth(k.a) * 1.8); gPaint = smoothstep(th - pfw, th + pfw, k.a); vec3 pt = uTone*(.88 + .15*hs + .07*k.a)*mix(vec3(1.), k.rgb/${GRAIN}, .08); diffuseColor.rgb = mix(wd, pt, gPaint)*(1. - uGap*gap); }`), fRough: 'roughnessFactor = mix(.72, .50 + .12*rn(vWPos.xz*2.6), gPaint);' }); };
@@ -42,8 +42,8 @@ function antiqueWood(asset, { taps = null, nScale = .34, roughBase = .38, midTon
 
 export const R = {
   // полы
-  get parquet() { return once('parquet', () => parq([.98, .98, .98], [[.95, 2.4, 1.1, 5.0], [1.1, 5.0, 2.06, 8.0], [1.1, 4.2, -1.4, 5.3]])); },
-  get parquetDark() { return once('parquetDark', () => parq([.78, .72, .63], [[-1.4, 7.27, -3.6, 8.0], [-2.52, 6.6, -3.6, 8.0], [-3.6, 8.0, -4.6, 9.6]])); },
+  get parquet() { return once('parquet', () => parq([1.00, .99, .97], [[.95, 2.4, 1.1, 5.0], [1.1, 5.0, 2.06, 8.0], [1.1, 4.2, -1.4, 5.3]])); },
+  get parquetDark() { return once('parquetDark', () => parq([.83, .78, .70], [[-1.4, 7.27, -3.6, 8.0], [-2.52, 6.6, -3.6, 8.0], [-3.6, 8.0, -4.6, 9.6]])); },
   get boards() { return once('boards', () => boards([.54, .48, .38], [.44, .34, .24], [[-1.4, 5.24, -3.6, 4.6], [-2.52, 6.7, -3.6, 4.6], [-3.6, 4.6, -5.9, 3.5]], { w: .172, wear: .18, x: 1, gap: .34 })); },
   get boardsSeni() { return once('boardsSeni', () => boards([.21, .125, .072], [.27, .20, .135], [[4.9, 4.42, 7.4, 4.86], [6.0, 4.6, 6.2, 6.6], [0, 0, 0, 0]], { w: .236, wear: .38, x: 0, gap: .44 })); },
   get bricks() { return once('bricks', () => boards([.25, .17, .10], [.30, .21, .13], [[2.06, 8, 2.6, 9.6], [2.6, 9.6, 3.8, 10.2], [0, 0, 0, 0]], { w: .21, wear: .72, x: 1, gap: .48 })); },
@@ -55,8 +55,25 @@ export const R = {
   get plaster() { return once('plaster', () => std({ color: 0xffffff, roughness: .95, vertexColors: true }, { room: true, fColor: '{ float dist = length(vWPos - cameraPosition), near = 1. - smoothstep(2.2, 7.5, dist); float a = rn(vWPos.xz*1.1 + vWPos.y*1.7)*.55 + rn(vWPos.xy*4.3 + vWPos.z*3.1)*.45; float brush = rn(vec2(vWPos.x*12. + vWPos.z*12., vWPos.y*5.5)), b = rn(vWPos.xy*24. + vWPos.zz*22.); diffuseColor.rgb *= (.90 + .14*a) * mix(1., (.97 + .055*brush)*(.985 + .03*b), near); float cr = abs(rn(vWPos.xz*.9 + vWPos.y*.8 + 7.) - .5 + (rn(vWPos.xz*6. + vWPos.y*5.) - .5)*.08); float cfw = max(.012, fwidth(cr)*2.2); diffuseColor.rgb *= 1. - .15*(1. - smoothstep(.0, cfw, cr))*smoothstep(.50, .74, a)*near; }' })); },
   // Масляная краска на панелях, дверях и рамах: спокойный матово-атласный финиш без микро-нормалей и блеска-ряби на косяках и полотнах дверей
   get paint() { return once('paint', () => { const w = W(); return std({ map: w.map, normalMap: w.normalMap, roughnessMap: w.roughnessMap, normalScale: v2(.04, .04), vertexColors: true }, { room: true, fPars: 'float gPaint;', fColor: `{ vec4 k = texture2D(map, vMapUv); float big = rn(vWPos.xz*1.7 + vWPos.y*2.3)*.6 + rn(vWPos.xy*4.8 + vWPos.z*3.8)*.4, th = .055 + (big - .5)*.14 + .035*(1. - smoothstep(.02, .35, vWPos.y)); float pfw = max(.16, fwidth(k.a)*2.2); gPaint = smoothstep(th - pfw, th + pfw, k.a); vec3 g = k.rgb/${GRAIN}; diffuseColor.rgb = mix(g*mix(vec3(.24,.165,.10)/max(vColor, vec3(.03)), vec3(.66), .58), (.91 + .07*k.a + .05*big)*mix(vec3(1.), g, .04), gPaint); }`, fRough: 'roughnessFactor = mix(.90, .76 + .10*rn(vWPos.xy*2. + vWPos.z), gPaint);' }); }); },
-  // благородная мебель: антикварный орех (стулья, бюро, часы, шкафы) и четвертной старый дуб (буфет, обеденный стол)
-  get wood() { return once('wood', () => antiqueWood(ASSETS.walnut, { nScale: .36, roughBase: .38, midTone: [.1257, .0435, .0162] })); },
+  // Зелёная крашеная вагонка сеней: ровная матовая окраска без тёмных трещин и без ряби — вертикальные V-швы мягко фильтруются по fwidth()
+  get seniPanel() {
+    return once('seniPanel', () => std({ color: 0xffffff, roughness: .78, vertexColors: true }, {
+      room: true,
+      fColor: /* glsl */`{
+        float uWall = (vWPos.x + vWPos.z) / .162;
+        float id = floor(uWall), f = abs(fract(uWall) - .5);
+        float fw = max(fwidth(uWall), .012);
+        // Деликатный мягкий паз вагонки: плавно растворяется под пологими углами (0 муара и ряби!)
+        float groove = (1. - smoothstep(.0, max(.035, fw * 1.6), .5 - f)) * smoothstep(.32, .06, fw);
+        float panelVar = (.965 + .07 * rh(vec2(id, 4.3)));
+        float softBrush = .96 + .08 * rn(vWPos.xy * 2.2 + vWPos.z * 2.1);
+        float isBoard = step(.16, vWPos.y) * (1. - step(1.33, vWPos.y));
+        diffuseColor.rgb *= mix(1., panelVar * (1. - .16 * groove), isBoard) * softBrush;
+      }`,
+    }));
+  },
+  // благородная мебель: антикварный орех (шкафы, бюро, часы — мягкая 24-точечная тень и приглушённый рельеф, ноль ряби внизу шкафа детской!) и четвертной старый дуб
+  get wood() { return once('wood', () => antiqueWood(ASSETS.walnut, { taps: [10, 24], nScale: .20, roughBase: .46, midTone: [.1257, .0435, .0162] })); },
   get oak() { return once('oak', () => antiqueWood(ASSETS.oak, { nScale: .42, roughBase: .46, midTone: [.2888, .1125, .0330] })); },
   // Нижняя часть буфета в столовой: четвертной старый дуб + 24-точечная фильтрация полутени без гребёнки
   get buffetWood() { return once('buffetWood', () => antiqueWood(ASSETS.oak, { taps: [10, 24], nScale: .42, roughBase: .44, midTone: [.2888, .1125, .0330] })); },
@@ -76,8 +93,60 @@ export const R = {
   get iron() { return once('iron', () => std({ color: 0x2a2623, metalness: .55, roughness: .62 }, { room: true })); },
   get china() { return once('china', () => std({ color: 0xffffff, roughness: .24, vertexColors: true, side: THREE.DoubleSide }, { room: true, gloss: true })); },
   get chinaDecor() { return once('chinaDecor', () => std({ map: porcelainPlateTex(), color: 0xeae5da, roughness: .28, side: THREE.DoubleSide }, { room: true, gloss: true })); },
-  // Антикварная глазурь голландской изразцовой печи: спокойный тёплый шёлковистый фаянс без ряби при повороте камеры
-  get stoveTile() { return once('stoveTile', () => std({ color: 0xffffff, roughness: .52, vertexColors: true }, { room: true, fColor: '{ float n = rn(vWPos.xy*3.6 + vWPos.z*3.6); diffuseColor.rgb *= .96 + .07*n; }' })); },
+  // Антикварная глазурь русской голландской изразцовой печи: цельное тело с fwidth-фильтрованной раскладкой изразцов — ноль ряби при повороте камеры!
+  get stoveTile() {
+    return once('stoveTile', () => std({ color: 0xffffff, roughness: .42, vertexColors: true }, {
+      room: true,
+      fColor: /* glsl */`{
+        // Голландские белые глазурованные изразцы ~20×22 см с мягкой ручной «подушечкой» и антиалиасной расшивкой
+        vec2 tu = vec2((vWPos.x + vWPos.z) / .195, (vWPos.y - .30) / .225);
+        vec2 id = floor(tu), f = abs(fract(tu) - .5);
+        vec2 fw = max(fwidth(tu), vec2(.008));
+        float gx = (1. - smoothstep(.0, max(.026, fw.x * 1.5), .5 - f.x)) * smoothstep(.34, .06, fw.x);
+        float gy = (1. - smoothstep(.0, max(.026, fw.y * 1.5), .5 - f.y)) * smoothstep(.34, .06, fw.y);
+        float grout = max(gx, gy);
+        float tileVar = .965 + .065 * rh(id + vec2(2.7, 9.1));
+        float glaze = .97 + .05 * rn(vWPos.xy * 3.8 + vWPos.z * 3.8);
+        // Мягкий объёмный рельеф края изразца (выпуклая серединка и едва тёплая кайма у шва)
+        float pillow = smoothstep(.5, .36, max(f.x, f.y));
+        float isShaft = step(.31, vWPos.y) * (1. - step(2.58, vWPos.y));
+        vec3 tileCol = diffuseColor.rgb * tileVar * glaze * (.965 + .045 * pillow);
+        vec3 groutCol = diffuseColor.rgb * vec3(.80, .77, .71);
+        diffuseColor.rgb = mix(diffuseColor.rgb * glaze, mix(tileCol, groutCol, grout * .68), isShaft);
+      }`,
+    }));
+  },
+  // Горящие угли и живое пламя внутри открывающейся топки голландской печи в столовой
+  stoveEmber: u => std({ color: 0x1b1412, roughness: .94 }, {
+    room: true, uniforms: { uFire: u }, fPars: 'uniform float uFire;',
+    fEmissive: /* glsl */`{
+      float pulse = .78 + .22 * sin(uTime * 3.6 + vWPos.x * 18. + vWPos.z * 16.);
+      float glow = smoothstep(.26, .74, rn(vWPos.xz * 22. + vWPos.y * 14. + vec2(uTime * .25, 0.)));
+      vec3 coal = mix(vec3(.85, .14, .02), vec3(2.8, .92, .16), glow * pulse);
+      totalEmissiveRadiance += coal * uFire * (.55 + .85 * glow);
+    }`,
+  }),
+  stoveFlame: u => new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, side: THREE.DoubleSide, premultipliedAlpha: true,
+    uniforms: { uSqueeze: G.uSqueeze, uTime: G.uTime, uFire: u },
+    vertexShader: /* glsl */`varying vec2 vU; uniform float uTime, uFire;
+      void main(){
+        vU = uv;
+        vec3 p = position;
+        float sway = sin(uTime * 8.5 + position.z * 26. + uv.y * 5.0) * .014 * uv.y * uFire;
+        p.z += sway; p.x += cos(uTime * 7.2 + position.z * 19.) * .009 * uv.y * uFire;
+        p.y *= .45 + .65 * uFire + .10 * sin(uTime * 11. + position.z * 31.) * uFire;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.);
+      }`,
+    fragmentShader: SQUEEZE_GLSL + /* glsl */`varying vec2 vU; uniform float uTime, uFire;
+      void main(){
+        float x = (vU.x - .5) * 2., y = vU.y;
+        float w = 1. - y * .78 + .14 * sin(y * 11. - uTime * 13.);
+        float shape = smoothstep(w, w * .30, abs(x)) * smoothstep(0., .15, y) * smoothstep(1., .12, y);
+        vec3 col = mix(vec3(5.2, 1.9, .24), vec3(6.8, 3.8, .95), smoothstep(.65, .08, y) * (1. - abs(x)));
+        gl_FragColor = spark(col * shape * uFire * (.88 + .14 * sin(uTime * 15. + y * 8.)));
+      }`,
+  }),
   get enamel() { return once('enamel', () => std({ color: 0xffffff, roughness: .42, vertexColors: true }, { room: true, gloss: true, fColor: '{ float near = 1. - smoothstep(2.5, 8., length(vWPos - cameraPosition)); float a = rn(vWPos.xy*8. + vWPos.z*6.), b = rn(vWPos.xz*24. + vWPos.y*22.); diffuseColor.rgb *= .91 + .12*a; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.10,.055,.030), smoothstep(.80,.87,b*.6 + a*.4)*.75*near); }' })); },
   // Старинная игрушечная лошадка «в яблоках»: аккуратные, изящные круглые жемчужно-серые «яблоки» в честных 3D-координатах тела (без диагональных клякс и грязи!)
   get dapple() {
@@ -122,6 +191,10 @@ export const R = {
   get hide() { return once('hide', () => std({ color: 0xffffff, roughness: .48, vertexColors: true }, { room: true, gloss: true, fColor: '{ float a = rn(vWPos.xy*5. + vWPos.z*4.)*.5 + rn(vWPos.xz*12. + vWPos.y*9.)*.5; diffuseColor.rgb *= .64 + .68*a; }', fRough: 'roughnessFactor = .38 + .28*rn(vWPos.xy*7. + vWPos.z*6.);', fNormal: '{ float near = 1. - smoothstep(2.0, 6.5, length(vWPos - cameraPosition)); vec2 q = vWPos.xz*38. + vWPos.y*32.; float e = .4; normal = normalize(normal + .08*near*vec3(rn(q + vec2(e, 0.)) - rn(q - vec2(e, 0.)), rn(q + vec2(0., e)) - rn(q - vec2(0., e)), 0.)); }' })); },
   get cloth() { return once('cloth', () => { const l = linen(); return std({ map: l.map, normalMap: l.normalMap, normalScale: v2(.44, .44), roughness: .95, side: THREE.DoubleSide, vertexColors: true }, { room: true, glow: { back: .16, fwd: .14, pow: 3 }, fColor: 'diffuseColor.rgb *= 1.18;' }); }); },
   get portrait() { return once('portrait', () => std({ map: tex(paintPortrait(), { wrap: false }), color: new THREE.Color(1.42, 1.50, 1.62), roughness: .52, vertexColors: true }, { room: true, gloss: true })); },
+  get estateArt() { return once('estateArt', () => std({ map: ASSETS.estateArt ?? sheet_(), roughness: .82, vertexColors: false }, { room: true })); },
+  get rugDining() { return once('rugDining', () => { const l = linen(); return std({ map: ASSETS.rugDining ?? weave(), normalMap: l.normalMap, normalScale: v2(.26, .26), roughness: .96, side: THREE.DoubleSide, vertexColors: true }, { room: true, fColor: '{ if (vWPos.y < .03) diffuseColor.rgb *= mix(.42, 1., floorAO(vWPos.xz)); }' }); }); },
+  get rugStudy() { return once('rugStudy', () => { const l = linen(); return std({ map: ASSETS.rugStudy ?? weave(), normalMap: l.normalMap, normalScale: v2(.30, .30), roughness: .96, side: THREE.DoubleSide, vertexColors: true }, { room: true, fColor: '{ if (vWPos.y < .03) diffuseColor.rgb *= mix(.42, 1., floorAO(vWPos.xz)); }' }); }); },
+  get rugNursery() { return once('rugNursery', () => { const l = linen(); return std({ map: ASSETS.rugNursery ?? weave(), normalMap: l.normalMap, normalScale: v2(.34, .34), roughness: .96, transparent: true, alphaTest: .04, side: THREE.DoubleSide, vertexColors: false }, { room: true, fColor: '{ if (vWPos.y < .03) diffuseColor.rgb *= mix(.42, 1., floorAO(vWPos.xz)); }' }); }); },
   get print() { return once('print', () => std({ map: sheet_(), roughness: .66, side: THREE.DoubleSide, vertexColors: true }, { room: true, gloss: true })); },
   get weave() { return once('weave', () => { const l = linen(); return std({ map: weave(), roughness: .97, side: THREE.DoubleSide, vertexColors: true }, { room: true, uniforms: { tLinen: { value: l.map } }, fPars: 'uniform sampler2D tLinen; float gAO;', fColor: 'diffuseColor.rgb *= .74 + .32*texture2D(tLinen, vWPos.xz*vec2(4.5) + vWPos.y*2.8).r; if (vWPos.y < .03) diffuseColor.rgb *= mix(.36, 1., floorAO(vWPos.xz));' }); }); },
   // Нежное ажурное кружево наволочек подушек (настоящие фестоны и прошва с прозрачностью, не плотный кусок ткани!)

@@ -24,6 +24,11 @@ export const ASSETS = {
   oak: null,
   upholstery: null,
   cherryBark: null,
+  rugDining: null,
+  rugStudy: null,
+  rugNursery: null,
+  estateArt: null,
+  letterPage: null,
 };
 
 function loadImage(url) {
@@ -89,6 +94,11 @@ export async function preloadAssets(onProgress) {
     cbA: './assets/cherry-bark-albedo.jpg',
     cbN: './assets/cherry-bark-normal.jpg',
     cbR: './assets/cherry-bark-rough.jpg',
+    rugDining: './assets/rug-dining.webp',
+    rugStudy: './assets/rug-study.webp',
+    rugNursery: './assets/rug-nursery.webp',
+    estateArt: './assets/estate-watercolor.webp',
+    letterPage: './assets/letter-page.webp',
   };
   const entries = await Promise.all(Object.entries(urls).map(async ([k, u]) => [k, await safeLoad(u)]));
   const im = Object.fromEntries(entries);
@@ -143,5 +153,10 @@ export async function preloadAssets(onProgress) {
       roughnessMap: im.cbR ? pbrTex(im.cbR, { srgb: false, repeat: [1, 1] }) : null,
     };
   }
+  if (im.rugDining) ASSETS.rugDining = pbrTex(im.rugDining, { srgb: true, wrapS: THREE.ClampToEdgeWrapping, wrapT: THREE.ClampToEdgeWrapping });
+  if (im.rugStudy) ASSETS.rugStudy = pbrTex(im.rugStudy, { srgb: true, wrapS: THREE.ClampToEdgeWrapping, wrapT: THREE.ClampToEdgeWrapping });
+  if (im.rugNursery) ASSETS.rugNursery = pbrTex(im.rugNursery, { srgb: true, wrapS: THREE.ClampToEdgeWrapping, wrapT: THREE.ClampToEdgeWrapping });
+  if (im.estateArt) ASSETS.estateArt = pbrTex(im.estateArt, { srgb: true, wrapS: THREE.ClampToEdgeWrapping, wrapT: THREE.ClampToEdgeWrapping });
+  if (im.letterPage) ASSETS.letterPage = pbrTex(im.letterPage, { srgb: true, wrapS: THREE.ClampToEdgeWrapping, wrapT: THREE.ClampToEdgeWrapping });
   return ASSETS;
 }

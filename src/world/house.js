@@ -172,60 +172,52 @@ export function buildHouse() {
   { const s = new THREE.Shape(); s.absarc(0, 0, .30, 0, TAU); dot(s, 0, 0, .06); for (let i = 0; i < 8; i++) drop(s, Math.cos(i * TAU / 8) * .165, Math.sin(i * TAU / 8) * .165, .07, .15, i * TAU / 8 + Math.PI / 2); mFine.push(put(sawn(s, .03, 8), [0, 6.46, mz - .10])); mFine.push(put(lathe([[.05, 0], [.03, .08], [.055, .16], [.02, .26], [.035, .34], [.004, .56]], 10), [0, 7.42, mz - .42])); }
   add(mTrim, M.trim, 'обвязка мезонина'); add(mFine, M.trimFine, 'резьба мезонина'); add(mGlass, M.glass({ min: .5, max: .95, pow: 1.8, shade: true, env: 1.1, side: THREE.FrontSide, depth: false }), 'стёкла мезонина', { cast: false, receive: false });
   add([put(new THREE.PlaneGeometry(2.4, 1.3), [0, 5.05, mz + .2], [0, Math.PI, 0])], M.void, 'темнота мезонина', { cast: false }); add(roof, roofM, 'кровля');
-  // Старинные русские печные трубы из красного лекального кирпича: известковые швы с дистанционным сглаживанием (кирпич остаётся красным и из сада!), ступенчатая выдра, оголовок-распушка и ажурный кованый русский дымник с вогнутым зонтом и шпилем
-  const brickM = std({ color: 0xffffff, roughness: .91 }, {
+  // Традиционные русские оштукатуренные и белёные известью усадебные печные трубы:
+  // спокойный тёплый известковый тон в единстве с белыми наличниками и верандой, мягкая фактура штукатурки, лёгкая проседь и дымок у самого устья,
+  // ступенчатая выдра, классическая распушка и зелёный железный зонт-дымник в цвет кровли (правая труба выровнена по голландке в столовой!)
+  const chimneyM = std({ color: 0xffffff, roughness: .92 }, {
     fPars: 'float bh(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7)))*43758.5453); } float bn(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f); return mix(mix(bh(i),bh(i+vec2(1,0)),f.x),mix(bh(i+vec2(0,1)),bh(i+vec2(1,1)),f.x),f.y); }',
     fColor: /* glsl */`{
-      float rowH = .072, colW = .25;
-      float rIdx = floor(vWPos.y / rowH);
-      float uAlong = (vWPos.x + vWPos.z) / colW + mod(rIdx, 2.) * .5;
-      float cIdx = floor(uAlong);
-      float fy = fract(vWPos.y / rowH), fx = fract(uAlong);
-      float fwy = fwidth(vWPos.y / rowH), fwx = fwidth(uAlong);
-      // Ключевой фикс: при удалении швы не заливают всю трубу белым, а честно усредняются с красным кирпичом!
-      float detailY = smoothstep(.42, .12, fwy), detailX = smoothstep(.42, .12, fwx);
-      float mY = (1. - smoothstep(.07, .07 + max(.03, fwy * 1.1), fy) * (1. - smoothstep(.93 - max(.03, fwy * 1.1), .93, fy))) * detailY;
-      float mX = (1. - smoothstep(.035, .035 + max(.02, fwx * 1.1), fx) * (1. - smoothstep(.965 - max(.02, fwx * 1.1), .965, fx))) * detailX;
-      float mortar = clamp(max(mY, mX), 0., 1.);
-      float tone = bh(vec2(cIdx, rIdx));
-      // Насыщенный старинный русский красный печной кирпич (благородный обожжённый терракотово-вишнёвый тон, без бледного «лосося»)
-      vec3 brick = mix(vec3(.16, .042, .026), vec3(.30, .086, .048), tone) * (.88 + .22 * bn(vWPos.xy * 6. + vWPos.z * 4.));
-      vec3 lime = vec3(.54, .49, .41) * (.92 + .14 * bn(vWPos.xz * 8.));
-      float avgMortar = .085 * (1. - detailY); // естественная доля известкового раствора вдали (~8.5%)
-      float soot = smoothstep(7.72, 8.20, vWPos.y) * .26;
-      diffuseColor.rgb = mix(brick, lime, clamp(mortar * .58 + avgMortar, 0., .62)) * (1. - soot);
+      // Живая известковая побелка по старинной штукатурке (тёплое топлёное молоко в духе наличников и резьбы веранды)
+      float big = bn(vWPos.xy * 1.8 + vWPos.z * 1.4) * .6 + bn(vWPos.xz * 4.5 + vWPos.y * 3.8) * .4;
+      float fine = bn(vWPos.xy * 11. + vWPos.z * 9.);
+      vec3 lime = mix(vec3(.64, .60, .53), vec3(.78, .74, .66), big) * (.94 + .10 * fine);
+      // Едва заметная тёплая патина у основания на скате кровли и деликатный налёт дымка у самого верха оголовка
+      float dampBase = (1. - smoothstep(6.65, 7.15, vWPos.y)) * .16;
+      float sootTop = smoothstep(7.78, 8.16, vWPos.y) * .18;
+      diffuseColor.rgb = mix(lime, vec3(.48, .44, .38), dampBase) * (1. - sootTop);
     }`,
   });
   const ch = [], capGreen = [];
-  for (const x of [-4.25, 4.35]) {
-    const cz = wall + 3.55;
+  for (const x of [-4.35, 4.45]) {
+    const cz = wall + 3.95;
     // Железный воротник-фартук по наклону ската кровли
-    capGreen.push(put(new THREE.BoxGeometry(.84, .06, .76), [x, 6.72, cz], [-mainPitch, 0, 0]));
-    // Ступенчатая кирпичная выдра (плотно сидит в скате кровли), основательный русский стояк и 3-ярусный ступенчатый карниз-оголовок
+    capGreen.push(put(new THREE.BoxGeometry(.84, .06, .76), [x, 6.94, cz], [-mainPitch, 0, 0]));
+    // Ступенчатая белёная выдра (плотно сидит в скате кровли), стройный стояк и 3-ярусная классическая распушка оголовка
     ch.push(
-      put(new THREE.BoxGeometry(.78, .36, .66), [x, 6.71, cz]),
-      put(new THREE.BoxGeometry(.72, .14, .60), [x, 6.95, cz]),
-      put(new THREE.BoxGeometry(.64, .96, .52), [x, 7.46, cz]),
+      put(new THREE.BoxGeometry(.76, .34, .66), [x, 6.92, cz]),
+      put(new THREE.BoxGeometry(.70, .14, .60), [x, 7.15, cz]),
+      put(new THREE.BoxGeometry(.62, .88, .52), [x, 7.64, cz]),
       // Ордерный поясок и 3-ступенчатая русская распушка оголовка
-      put(new THREE.BoxGeometry(.72, .072, .60), [x, 7.96, cz]),
-      put(new THREE.BoxGeometry(.82, .078, .70), [x, 8.035, cz]),
-      put(new THREE.BoxGeometry(.74, .065, .62), [x, 8.105, cz]),
+      put(new THREE.BoxGeometry(.70, .068, .60), [x, 8.08, cz]),
+      put(new THREE.BoxGeometry(.80, .074, .70), [x, 8.152, cz]),
+      put(new THREE.BoxGeometry(.72, .060, .62), [x, 8.218, cz]),
     );
-    // Оклад оголовка с отливом и русский просечной дымник на кованых дуговых стойках (зонт с 4 точными вогнутыми трапециевидными скатами, вплотную смыкающимися с ажурным подзором!)
+    // Оклад оголовка с отливом и русский просечной дымник на кованых дуговых стойках в цвет зелёной кровли
     capGreen.push(
-      put(new THREE.BoxGeometry(.78, .030, .66), [x, 8.148, cz]),
-      put(new THREE.BoxGeometry(.44, .048, .34), [x, 8.165, cz]),
+      put(new THREE.BoxGeometry(.76, .028, .66), [x, 8.258, cz]),
+      put(new THREE.BoxGeometry(.42, .044, .34), [x, 8.274, cz]),
     );
     // 4 изогнутые кованые стойки по углам оголовка
     for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
       ironParts.push(tube([
-        [x + sx * .27, 8.155, cz + sz * .22],
-        [x + sx * .31, 8.285, cz + sz * .25],
-        [x + sx * .29, 8.405, cz + sz * .23],
-      ], .011, 6, { steps: 6 }));
+        [x + sx * .26, 8.265, cz + sz * .21],
+        [x + sx * .30, 8.385, cz + sz * .24],
+        [x + sx * .28, 8.495, cz + sz * .22],
+      ], .010, 6, { steps: 6 }));
     }
-    // 4 точных трапециевидных вогнутых ската зонта-дымника: свесы ровно совпадают с прямоугольником просечного подзора (0 зазоров по углам!)
-    const hoodW = .88, hoodD = .76, baseY = 8.40, topY = 8.67, ridgeW = .24;
+    // 4 точных трапециевидных вогнутых ската зонта-дымника
+    const hoodW = .84, hoodD = .74, baseY = 8.49, topY = 8.74, ridgeW = .22;
     const hw = hoodW * .5, hd = hoodD * .5, rw = ridgeW * .5, rd = .018;
     const hoodFace = (b0, b1, t0, t1) => sheet(4, 6, (u, v) => {
       const curve = Math.pow(v, 1.38);
@@ -239,16 +231,16 @@ export function buildHouse() {
       hoodFace([-hw, hd], [-hw, -hd], [-rw, rd], [-rw, -rd]),
       hoodFace([hw, -hd], [hw, hd], [rw, -rd], [rw, rd]),
     );
-    // Ажурный просечной подзор по свесу дымника (зубчатая кайма в духе пропильной резьбы веранды!)
+    // Ажурный просечной подзор по свесу дымника
     const valance = (len, px, pz, ry) => {
       const s = new THREE.Shape(), n = 8, seg = len / n;
-      s.moveTo(-len / 2, 0); s.lineTo(len / 2, 0); s.lineTo(len / 2, -.025);
+      s.moveTo(-len / 2, 0); s.lineTo(len / 2, 0); s.lineTo(len / 2, -.024);
       for (let i = n - 1; i >= 0; i--) {
         const x1_ = -len / 2 + (i + 1) * seg, xm = x1_ - seg * .5, x0_ = x1_ - seg;
-        s.lineTo(xm, -.068); s.lineTo(x0_, -.025);
+        s.lineTo(xm, -.062); s.lineTo(x0_, -.024);
       }
       s.closePath();
-      for (let i = 0; i < n; i++) dot(s, -len / 2 + (i + .5) * seg, -.028, .011);
+      for (let i = 0; i < n; i++) dot(s, -len / 2 + (i + .5) * seg, -.026, .010);
       return put(sawn(s, .010, 3), [px, baseY + .004, pz], [0, ry, 0]);
     };
     ironParts.push(
@@ -256,12 +248,11 @@ export function buildHouse() {
       valance(hoodW, x, cz + hoodD * .5, Math.PI),
       valance(hoodD, x - hoodW * .5, cz, -Math.PI / 2),
       valance(hoodD, x + hoodW * .5, cz, Math.PI / 2),
-      // Конёк зонта и изящный русский кованый шпиль с шариком
-      put(new THREE.BoxGeometry(ridgeW + .08, .024, .036), [x, topY + .005, cz]),
-      put(lathe([[.022, 0], [.012, .035], [.024, .072], [.010, .108], [.016, .140], [.004, .26]], 10), [x, topY + .012, cz]),
+      put(new THREE.BoxGeometry(ridgeW + .08, .022, .034), [x, topY + .004, cz]),
+      put(lathe([[.020, 0], [.011, .032], [.022, .066], [.009, .098], [.014, .128], [.004, .23]], 10), [x, topY + .010, cz]),
     );
   }
-  add(ch, brickM, 'трубы');
+  add(ch, chimneyM, 'трубы');
   add(capGreen, roofM, 'зонты дымников');
   add(ironParts, M.iron, 'ковка дымников');
   root.userData = { left, right }; return root;

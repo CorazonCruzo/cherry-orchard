@@ -1,6 +1,7 @@
 // Процедурные материалы: дерево, краска, лён, кружево, кора, латунь, гравий, бумага. Всё рисуется при открытии.
 import * as THREE from 'three';
 import { rng, tileNoise, clamp, lerp, smooth, TAU } from '../core/util.js';
+import { ASSETS } from './assets.js';
 
 export let ANISO = 8;
 export const setAniso = n => { ANISO = Math.min(8, n); };
@@ -261,10 +262,43 @@ export const bookPage = side => once('page' + side, () => {
   }
   return tex(cv, { wrap: false });
 });
+const CURSIVE = '"Z003", "URW Chancery L", "Snell Roundhand", "Segoe Script", "Apple Chancery", "Liberation Serif", cursive';
+/** Настоящее рукописное письмо XIX века русским курсивом на сложенной втрое почтовой бумаге. */
 export const letterPage = () => once('letter', () => {
-  const w = 512, h = 720, [cv, c] = canvas(w, h); paper(c, w, h, 8, '#ece2cc'); c.strokeStyle = 'rgba(44,36,64,.75)'; const r = rng(22);
-  for (let l = 0; l < 17; l++) { let x = l ? 46 : 190, y = 90 + l * 34; const end = l === 16 ? 260 : w - r.range(40, 90); c.lineWidth = 1.7; while (x < end) { c.beginPath(); c.moveTo(x, y); const n = r.int(3, 8); for (let i = 0; i < n; i++) { const up = r() < .16 ? 17 : r.range(5, 9), dn = r() < .1 ? 13 : 0; c.bezierCurveTo(x + 2, y - up, x + 6, y - up, x + 5, y + dn); c.quadraticCurveTo(x + 6, y + 2, x + 8.5, y - 2); x += 8.5; } c.stroke(); x += r.range(8, 15); } }
-  c.fillStyle = 'rgba(90,60,30,.12)'; c.fillRect(0, h / 3 - 2, w, 4); c.fillRect(0, h * 2 / 3 - 2, w, 4); return tex(cv, { wrap: false });
+  if (ASSETS.letterPage) return ASSETS.letterPage;
+  const w = 1024, h = 1440, [cv, c] = canvas(w, h);
+  paper(c, w, h, 8, '#f0e7d0');
+  c.fillStyle = 'rgba(38,28,46,.88)';
+  c.font = `italic 46px ${CURSIVE}`;
+  c.fillText('17 мая, полдень', 596, 118);
+  c.font = `italic 52px ${CURSIVE}`;
+  c.fillText('Милый мой другъ,', 130, 212);
+  const body = [
+    'Пишу тебѣ съ веранды — самоваръ',
+    'уже шумитъ, а садъ нынче весь',
+    'бѣлый, точно въ снѣгу. Вчера',
+    'прошёлъ тёплый дождь, и теперь',
+    'воздухъ пахнетъ мокрой вишней',
+    'и старымъ паркетомъ въ столовой.',
+    'Ветерокъ приноситъ лепестки',
+    'прямо на скатерть, въ чашки,',
+    'и всё кажется такимъ тихимъ,',
+    'что хочется остановить время',
+    'хотя бы до вечера. Пріѣзжай',
+    'скорѣе — безъ тебя садъ пустъ.',
+  ];
+  let y = 304;
+  body.forEach((ln, i) => {
+    if (i === 6) y += 22;
+    c.save(); c.translate(i === 0 || i === 6 ? 108 : 86, y); c.rotate(-.010);
+    c.fillText(ln, 0, 0); c.restore();
+    y += 74;
+  });
+  c.fillText('Обнимаю крѣпко,', 400, y + 28);
+  c.font = `italic 58px ${CURSIVE}`;
+  c.fillText('Ваша А.', 558, y + 104);
+  c.fillStyle = 'rgba(90,60,30,.12)'; c.fillRect(0, h / 3 - 2, w, 4); c.fillRect(0, h * 2 / 3 - 2, w, 4);
+  return tex(cv, { wrap: false });
 });
 /** Пейзаж в глубине гостиной: пашня, река, вечерняя полоса. Этюд, а не копия. */
 export const painting = () => once('painting', () => {

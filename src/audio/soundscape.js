@@ -4,7 +4,7 @@
 import { clamp, damp, smooth, rng } from '../core/util.js';
 
 export class Soundscape {
-  constructor() { this.ctx = null; this.on = false; this.volume = .8; this.t = 0; this.next = { bird: 2, cuckoo: 14, thunder: 6, cricket: 0, pop: 0, bubble: 0, night: 5, string: 90 }; this.mix = { birds: 1, crickets: 0, thunder: 0 }; this.r = rng(Date.now() & 0xffff); }
+  constructor() { this.ctx = null; this.on = false; this.volume = .8; this.t = 0; this.next = { bird: 2, cuckoo: 14, thunder: 6, cricket: 0, pop: 0, stovePop: 0, bubble: 0, night: 5, string: 90 }; this.mix = { birds: 1, crickets: 0, thunder: 0 }; this.r = rng(Date.now() & 0xffff); }
   start() {
     if (this.ctx) { this.ctx.resume(); return; } const C = globalThis.AudioContext ?? globalThis.webkitAudioContext; if (!C) return; const c = this.ctx = new C({ latencyHint: 'interactive' });
     this.master = c.createGain(); this.master.gain.value = 0; const comp = c.createDynamicsCompressor(); comp.threshold.value = -16; comp.ratio.value = 3; comp.attack.value = .01; comp.release.value = .3; this.master.connect(comp).connect(c.destination);
@@ -65,20 +65,37 @@ export class Soundscape {
     setTimeout(() => { try { p.disconnect(); } catch {} }, 1800);
   }
   page() { if (!this.on || !this.ctx) return; this.burst(this.white, { f: 2400, f1: 5200, q: .8, a: .04, d: .16, gain: .035, p: this.samPan }); }
-  /** Звук детского волчка (мягкий деревянный шелест) или поющей жестяной юлы (тёплое переливчатое гудение с плавным спадом тона). */
-  spinTop(isYula = false) {
+  /** Звук открытия чугунной дверцы голландской печи и живого берёзового огня в топке. */
+  stoveFire(open = true) {
     if (!this.on || !this.ctx) return;
-    const c = this.ctx, t = c.currentTime + .01, p = this.home;
-    // Короткий щелчок запуска / нажатия ручки
-    this.burst(this.pink, { f: isYula ? 1150 : 620, f1: isYula ? 1850 : 380, q: 2.2, a: .004, d: .07, gain: .14, p });
-    const dur = isYula ? 6.2 : 5.2;
+    const p = this.home;
+    // Чугунный щелчок задвижки / дверцы
+    this.burst(this.white, { f: open ? 1380 : 960, f1: 620, q: 4.5, a: .002, d: .045, gain: .14, p });
+    this.burst(this.brown, { type: 'lowpass', f: 320, f1: 110, a: .004, d: .11, gain: .20, p });
+    if (open) {
+      // Тёплая тяга воздуха и первые трески берёзовых поленьев
+      this.burst(this.pink, { f: 360, f1: 720, q: .8, a: .14, d: .75, gain: .11, p, at: .04 });
+      for (let i = 0; i < 6; i++) this.burst(this.white, { f: this.r.range(1600, 4400), q: 3.2, a: .001, d: this.r.range(.008, .035), gain: this.r.range(.04, .12), p, at: .12 + this.r() * .85 });
+    }
+  }
+  /** Мягкий деревянный стук отскока волчка от ножки мебели или плинтуса. */
+  woodKnock(power = .6) {
+    if (!this.on || !this.ctx) return;
+    this.burst(this.brown, { f: 460 + 260 * power, f1: 220, q: 4.5, a: .001, d: .045, gain: .08 + .14 * power, p: this.home });
+  }
+  /** Звук детского волчка (сила запуска меняет высоту и длительность!) или поющей жестяной юлы. */
+  spinTop(isYula = false, power = .65) {
+    if (!this.on || !this.ctx) return;
+    const c = this.ctx, t = c.currentTime + .01, p = this.home, kP = clamp(power, .2, 1);
+    this.burst(this.pink, { f: isYula ? 1150 : 520 + 280 * kP, f1: isYula ? 1850 : 340, q: 2.2, a: .004, d: .07, gain: .10 + .08 * kP, p });
+    const dur = isYula ? 6.4 : 2.8 + 6.4 * kP;
     const master = c.createGain();
     master.gain.setValueAtTime(0, t);
-    master.gain.linearRampToValueAtTime(isYula ? .048 : .034, t + .18);
+    master.gain.linearRampToValueAtTime((isYula ? .048 : .022 + .026 * kP), t + .16);
     master.gain.exponentialRampToValueAtTime(.0008, t + dur);
     master.connect(p);
     const ratios = isYula ? [[1, 1, 'triangle'], [1.5, .55, 'sine'], [2.0, .38, 'sine'], [2.98, .18, 'sine']] : [[1, 1, 'sine'], [2.02, .35, 'triangle']];
-    const f0 = isYula ? 310 : 190, f1 = isYula ? 148 : 96;
+    const f0 = isYula ? 310 : 145 + 115 * kP, f1 = isYula ? 148 : 82 + 24 * kP;
     for (const [k, a, type] of ratios) {
       const o = c.createOscillator(), g = c.createGain();
       o.type = type; g.gain.value = a;
@@ -86,14 +103,14 @@ export class Soundscape {
       o.frequency.exponentialRampToValueAtTime(f1 * k, t + dur);
       o.connect(g).connect(master); o.start(t); o.stop(t + dur + .1);
     }
-    this.burst(this.pink, { f: isYula ? 720 : 480, f1: 240, q: 2.6, a: .12, d: dur * .65, gain: isYula ? .035 : .055, p });
+    this.burst(this.pink, { f: isYula ? 720 : 420 + 220 * kP, f1: 220, q: 2.6, a: .12, d: dur * .65, gain: isYula ? .035 : .035 + .035 * kP, p });
   }
   /** «Отдалённый звук, точно с неба, звук лопнувшей струны, замирающий, печальный». */
   string() { const c = this.ctx, t = c.currentTime + .05, p = this.spot(34, 26), g = c.createGain(), w = c.createGain(); w.gain.value = 1.5; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.22, t + .008); g.gain.setTargetAtTime(.10, t + .02, .25); g.gain.setTargetAtTime(0, t + .8, 1.9); g.connect(p); g.connect(w).connect(this.hall); [[1, 1, 'triangle'], [2.003, .42, 'sine'], [3.01, .26, 'sine'], [4.03, .15, 'sine'], [5.07, .09, 'sine']].forEach(([k, a, type]) => { const o = c.createOscillator(), q = c.createGain(); o.type = type; o.frequency.setValueAtTime(196 * k * 1.12, t); o.frequency.exponentialRampToValueAtTime(174 * k, t + .16); o.frequency.exponentialRampToValueAtTime(139 * k, t + 6); q.gain.value = a; o.connect(q).connect(g); o.start(t); o.stop(t + 9); }); this.burst(this.white, { f: 3100, f1: 700, q: 2, a: .001, d: .05, gain: .05, p, wet: 1 }); }
   axe() { const p = this.spot(38, 2); for (let i = 0; i < 5; i++) this.burst(this.brown, { type: 'bandpass', f: 330, f1: 180, q: 2.5, a: .002, d: .10, gain: 1.3, p, wet: 1.1, at: i * 1.45 + this.r() * .12 }); }
   cue(name) { if (!this.on || !this.ctx) return; ({ string: () => this.string(), axe: () => this.axe(), thunder: () => this.thunder(), cuckoo: () => this.cuckoo(), nightingale: () => this.nightingale() })[name]?.(); }
   // ── Кадр ──
-  update(dt, { camera, wind, samovar, cup, samPos, mix, area = null, clock = null }) {
+  update(dt, { camera, wind, samovar, cup, samPos, mix, area = null, clock = null, stove = null }) {
     if (!this.ctx || !this.on) return; const c = this.ctx, now = c.currentTime, set = (p, v, k = .12) => p.setTargetAtTime(v, now, k); this.t += dt; for (const k in this.mix) this.mix[k] = damp(this.mix[k], mix[k] ?? 0, .5, dt);
     const L = c.listener, p = camera.position, e = camera.matrixWorld.elements; if (L.positionX) { set(L.positionX, p.x, .05); set(L.positionY, p.y, .05); set(L.positionZ, p.z, .05); L.forwardX.value = -e[8]; L.forwardY.value = -e[9]; L.forwardZ.value = -e[10]; L.upX.value = e[4]; L.upY.value = e[5]; L.upZ.value = e[6]; } else { L.setPosition(p.x, p.y, p.z); L.setOrientation(-e[8], -e[9], -e[10], e[4], e[5], e[6]); }
     const wallOf = { dining: .52, kitchen: .74, seni: .46, nursery: .66, study: .92 }; this.muff = damp(this.muff, area ? wallOf[area] * smooth(2.4, 3.8, p.z) : 0, 2.2, dt); const m = this.muff; set(this.wall.frequency, 18000 * Math.pow(620 / 18000, m), .1); set(this.out.gain, 1 - .42 * m, .1); set(this.roomG.gain, .20 * smooth(0, .5, m), .3); if (clock) { this.place(this.clockPan, ...clock.at); const k = Math.floor(clock.t + .5); if (k !== this.beat) { this.beat = k; if (m > .2) this.tick(k & 1, area === 'study' ? 1 : .15); } }
@@ -102,6 +119,7 @@ export class Soundscape {
     const on = samovar.uPour.value, f = clamp(cup.level); this.pour.forEach((v, i) => { set(v.b.frequency, v.f * (1 + (i === 0 ? 1.15 : i === 2 ? 1.5 : .2) * f) * (1 + .06 * Math.sin(this.t * 19 + i)), .05); set(v.g.gain, on * v.a * .16 * (.8 + .3 * Math.random()), .05); });
     const n = this.next, r = this.r, due = k => this.t > n[k], M = this.mix; if (on > .5 && due('bubble')) { const q = 620 + 900 * f + r.range(-180, 380); this.chirp([[0, q, q * r.range(1.15, 1.7), r.range(.018, .04)]], this.panner(.8, 1), { gain: .03, wet: 0 }); n.bubble = this.t + r.range(.03, .12); }
     if (B > .25 && on < .5 && due('bubble')) { const q = r.range(240, 520); this.burst(this.brown, { f: q, f1: q * 1.5, q: 7, a: .008, d: .05, gain: .35 * B, p: this.samPan }); n.bubble = this.t + r.range(.05, .22); } if (samovar.fire > .1 && due('pop')) { this.burst(this.white, { f: r.range(1600, 5200), q: 3, a: .001, d: r.range(.006, .03), gain: .11 * samovar.fire * r(), p: this.samPan }); n.pop = this.t + r.range(.12, 1.5) / (samovar.fire + .3); }
+    if (stove?.isOpen && area === 'dining' && due('stovePop')) { this.burst(this.white, { f: r.range(1500, 4600), q: 3.2, a: .001, d: r.range(.006, .032), gain: .09 * stove.level * (.4 + .6 * r()), p: this.home }); n.stovePop = this.t + r.range(.14, .85); }
     const dawn = clamp((M.birds - 1) * 3); if (due('bird')) { if (r() < M.birds) this.bird(); if (r() < dawn * .5) this.bird(); n.bird = this.t + r.range(1.4, 5.5) * (1 - .62 * dawn); } // на заре поют все сразу
     if (due('cuckoo')) { if (r() < M.birds * .75) this.cuckoo(); n.cuckoo = this.t + r.range(26, 70); } if (due('cricket')) { if (r() < M.crickets) this.cricket(); n.cricket = this.t + r.range(.25, 1.1); } if (due('night')) { if ((M.crickets > .7 && M.birds < .3) || r() < dawn * .55) this.nightingale(); n.night = this.t + r.range(5, 13); } if (due('thunder')) { if (M.thunder > .5) this.thunder(); n.thunder = this.t + r.range(15, 38); } if (due('string')) { if (M.crickets > .7 && r() < .5) this.string(); n.string = this.t + r.range(140, 300); }
   }

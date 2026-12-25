@@ -28,6 +28,7 @@ import { Interface } from './ui/interface.js';
 import { veil } from './ui/veil.js';
 import { U as ROOM } from './rooms/light.js';
 import { Rooms } from './rooms/index.js';
+import { STOVE_AT } from './rooms/dining.js';
 import { CLOCK_AT } from './rooms/study.js';
 import { HORSE_AT, HORSE_RY, TOP_AT, YULA_AT } from './rooms/nursery.js';
 import { room, opening } from './rooms/plan.js';
@@ -94,7 +95,7 @@ async function open() {
   // Перед открытием веранды компилируем только видимую при старте комнату (столовую сквозь дверь или запрошенную в URL);
   // остальные комнаты мягко догреются в фоне по 1 шейдеру в паузах, не тормозя заставку!
   const startRooms = ['dining', 'seni', 'nursery', 'study'].includes(zone) ? [zone, 'dining'] : ['dining'];
-  const eagerRoomFilter = o => startRooms.length > 1 || /damask|floral|stripes|plaster|paint|wood|oak|buffetWood|upholstery|cloth|sheer|drape|parquet|boards|абажур|огонёк/.test(o.name);
+  const eagerRoomFilter = o => startRooms.length > 1 || /damask|floral|stripes|plaster|paint|seniPanel|wood|oak|buffetWood|stoveTile|upholstery|cloth|sheer|drape|parquet|boards|rugDining|rugStudy|rugNursery|estateArt|абажур|огонёк|дверца топки|угли печи|огонь печи/.test(o.name);
   await step(.48, 'зажигаем свет в доме');
   await pacedCompile([rooms.annex, ...startRooms.map(id => rooms.groups[id])], .48, .54, eagerRoomFilter);
   await step(.55, 'сажаем сад'); const layout = plan(), orchard = await buildOrchard(layout, breathe, renderer, p => veil.progress(.55 + (p - .54) * .72)); scene.add(orchard); setTreeObstacles(orchard.userData.obstacles ?? []);
@@ -182,12 +183,16 @@ async function open() {
   const inRoom = id => () => rooms.area === id, LAMP_WORDS = { dining: ['Зажечь висячую лампу', 'Прикрутить фитиль'], seni: ['Зажечь фонарь', 'Погасить фонарь'], nursery: ['Зажечь ночник', 'Погасить ночник'], study: ['Зажечь лампу на столе', 'Погасить лампу'] };
   for (const q of Rooms.lampSpots) registry.item({ id: `lamp-${q.id}`, at: q.at, size: q.id === 'nursery' ? [.12] : [.24, .42, .24], reach: 7, enabled: inRoom(q.room), label: () => LAMP_WORDS[q.id][rooms.isLit(q.id) ? 1 : 0], act: () => director.lamp(undefined, q.id) });
   registry.item({ id: 'clock', at: [CLOCK_AT[0], 1.1, CLOCK_AT[2]], size: [.5, 2.2, .34], reach: 7, enabled: inRoom('study'), label: () => { const h = rooms.hour % 24, m = Math.floor(h % 1 * 60); return `На часах ${Math.floor(h)}:${String(m).padStart(2, '0')}`; }, act: () => audio.strike(((Math.round(rooms.hour) + 11) % 12) + 1) })
+    .item({ id: 'stove', at: [STOVE_AT[0] - .36, .62, STOVE_AT[1]], size: [.48, .92, .68], reach: 6.5, enabled: inRoom('dining'), label: () => rooms.stove?.isOpen ? 'Прикрыть дверцу печи' : 'Открыть топку и затопить печь', act: () => { const on = rooms.stove?.toggle(); audio.stoveFire(on); director.emit('item', { id: 'stove', open: on }); } })
     .item({ id: 'cupboard', at: [-4.38, 1.2, room('nursery').z0 + .26], size: [1.5, 2.3, .5], reach: 6, enabled: inRoom('nursery'), label: () => '«Дорогой, многоуважаемый шкаф!»', act: () => { audio.wood(true); director.emit('item', { id: 'cupboard' }); } })
-    .item({ id: 'horse', at: [HORSE_AT[0], .52, HORSE_AT[2]], size: [.48, .92, 1.05], ry: HORSE_RY, reach: 6.5, enabled: inRoom('nursery'), label: () => 'Качнуть лошадку', act: () => { rooms.horse?.kick(.78); audio.wood(true); director.emit('item', { id: 'horse' }); } })
-    .item({ id: 'top', at: [TOP_AT[0], .06, TOP_AT[2]], size: [.20, .18, .20], reach: 6.5, enabled: inRoom('nursery'), label: () => rooms.top?.spinning ? 'Подкрутить волчок' : 'Запустить волчок', act: () => { rooms.top?.spin(); audio.spinTop(false); director.emit('item', { id: 'top' }); } })
-    .item({ id: 'yula', at: [YULA_AT[0], .09, YULA_AT[2]], size: [.24, .22, .24], reach: 6.5, enabled: inRoom('nursery'), label: () => rooms.yula?.spinning ? 'Нажать на юлу ещё раз' : 'Запустить юлу', act: () => { rooms.yula?.spin(); audio.spinTop(true); director.emit('item', { id: 'yula' }); } });
-  stage.spinTop = () => { rooms.top?.spin(); audio.spinTop(false); };
-  stage.spinYula = () => { rooms.yula?.spin(); audio.spinTop(true); };
+    .item({ id: 'horse', at: [HORSE_AT[0], .52, HORSE_AT[2]], size: [.48, .92, 1.05], ry: HORSE_RY, reach: 6.5, enabled: inRoom('nursery'), label: () => 'Качнуть лошадку', act: () => { rooms.horse?.kick(.58); audio.wood(true); director.emit('item', { id: 'horse' }); } })
+    .item({ id: 'top', at: [TOP_AT[0], .06, TOP_AT[2]], size: [.24, .20, .24], reach: 6.5, enabled: inRoom('nursery'), label: () => rooms.top?.spinning ? 'Зажать и потянуть — подкрутить волчок' : 'Зажать и потянуть — запустить волчок', act: () => { rooms.top?.spin(); audio.spinTop(false, .55); director.emit('item', { id: 'top' }); } })
+    .item({ id: 'yula', at: [YULA_AT[0], .09, YULA_AT[2]], size: [.24, .22, .24], reach: 6.5, enabled: inRoom('nursery'), label: () => rooms.yula?.spinning ? 'Нажать на юлу ещё раз' : 'Запустить юлу', act: () => { rooms.yula?.spin(); audio.spinTop(true, .8); director.emit('item', { id: 'yula' }); } });
+  rooms.onTopBounce = v => audio.woodKnock(v);
+  stage.toggleStove = () => { const on = rooms.stove?.toggle(); audio.stoveFire(on); return on; };
+  stage.spinTop = () => { rooms.top?.spin(); audio.spinTop(false, .55); };
+  stage.launchTop = (power, dx, dz) => { rooms.top?.launch(power, dx, dz); audio.spinTop(false, power); };
+  stage.spinYula = () => { rooms.yula?.spin(); audio.spinTop(true, .8); };
   const toggleBreeze = () => { const on = wind.target < .5; stage.windTouched = true; director.setWind(on ? .72 : .24); };
   for (const [id, rm, opId] of [['win-dining', 'dining', 'dining'], ['win-nursery', 'nursery', 'nursery-1'], ['win-study', 'study', 'study']]) {
     const o = opening(opId), r = room(rm), at = o.axis === 'x' ? [r.x0 + .12, (o.y0 + o.y1) / 2, o.c] : [o.c, (o.y0 + o.y1) / 2, r.z0 + .12];
@@ -196,8 +201,58 @@ async function open() {
 
   let soundOn = false; const setSound = v => { soundOn = v; audio.enabled = v; ui.setSound(v); }; const ui = stage.ui = new Interface(document.getElementById('ui'), director, { zones: ZONES, onSound: () => setSound(!soundOn), off: query.get('ui') === '0' }); ui.wind.addEventListener('pointerdown', () => stage.windTouched = true); ui.wind.addEventListener('keydown', () => stage.windTouched = true);
   rig.onChange = () => { director.current.zone = null; ui.mark(ui.zones, null); }; let firstTouch = true; const ndc = new THREE.Vector2(), mouse = { x: 0, y: 0, in: false }; const hit = () => { ndc.set(mouse.x / innerWidth * 2 - 1, 1 - mouse.y / innerHeight * 2); return registry.pick(ndc, camera); };
-  canvas.addEventListener('pointermove', e => { mouse.x = e.clientX; mouse.y = e.clientY; mouse.in = e.pointerType === 'mouse'; }); canvas.addEventListener('pointerleave', () => mouse.in = false); canvas.addEventListener('pointerdown', () => { if (firstTouch) { firstTouch = false; if (query.get('ui') !== '0' && !soundOn) setSound(true); } });
-  canvas.addEventListener('pointerup', e => { if (rig.moved > 7) return; mouse.x = e.clientX; mouse.y = e.clientY; const it = hit(); if (it) { it.act(); if (!/book|clock|cupboard|blanket|bench|bough|horse|top|yula|win-/.test(it.id)) atmosphere.stir(); director.emit('touch', { id: it.id }); ui.hint(it.label()); stage.hintUntil = performance.now() + 1800; } });
+  // Физический интерактивный запуск волчка: зажим + направление/длина потяга проецируются на пол детской!
+  let topGrab = null;
+  const topFloorVec = (dx, dy) => {
+    const e = camera.matrixWorld.elements;
+    let rx = e[0], rz = e[2], rl = Math.hypot(rx, rz) || 1; rx /= rl; rz /= rl;
+    let fx = -e[8], fz = -e[10], fl = Math.hypot(fx, fz) || 1; fx /= fl; fz /= fl;
+    return [rx * dx + fx * (-dy), rz * dx + fz * (-dy)];
+  };
+  canvas.addEventListener('pointermove', e => {
+    mouse.x = e.clientX; mouse.y = e.clientY; mouse.in = e.pointerType === 'mouse';
+    if (topGrab) {
+      topGrab.x = e.clientX; topGrab.y = e.clientY;
+      const hold = (performance.now() - topGrab.t0) / 1000, dx = topGrab.x - topGrab.x0, dy = topGrab.y - topGrab.y0, dist = Math.hypot(dx, dy);
+      const power = clamp(.22 + hold * .55 + dist / 165, .22, 1);
+      const [wx, wz] = topFloorVec(dx, dy);
+      rooms.top?.aim(power, wx, wz);
+      const word = power < .45 ? 'мягко' : power < .78 ? 'уверенно' : 'сильно';
+      ui.hint(`Запуск волчка (${word}) — отпустите`); stage.hintUntil = performance.now() + 900;
+    }
+  });
+  canvas.addEventListener('pointerleave', () => mouse.in = false);
+  canvas.addEventListener('pointerdown', e => {
+    if (firstTouch) { firstTouch = false; if (query.get('ui') !== '0' && !soundOn) setSound(true); }
+    mouse.x = e.clientX; mouse.y = e.clientY;
+    if (!rig.flight && rooms.area === 'nursery') {
+      const it = hit();
+      if (it?.id === 'top') {
+        topGrab = { t0: performance.now(), x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY };
+        rig.blockDrag = true;
+        rooms.top?.aim(.25, 0, 0);
+        ui.hint('Потяните в сторону запуска и отпустите…'); stage.hintUntil = performance.now() + 2000;
+      }
+    }
+  });
+  canvas.addEventListener('pointercancel', () => { if (topGrab) { topGrab = null; rig.blockDrag = false; rooms.top?.cancelAim(); } });
+  canvas.addEventListener('pointerup', e => {
+    if (topGrab) {
+      const hold = (performance.now() - topGrab.t0) / 1000, dx = e.clientX - topGrab.x0, dy = e.clientY - topGrab.y0, dist = Math.hypot(dx, dy);
+      const power = clamp(.24 + hold * .55 + dist / 165, .24, 1);
+      const [wx, wz] = dist > 8 ? topFloorVec(dx, dy) : [Math.cos(hold * 7), Math.sin(hold * 7)];
+      topGrab = null; rig.blockDrag = false;
+      rooms.top?.launch(power, wx, wz);
+      audio.spinTop(false, power);
+      director.emit('item', { id: 'top', power, dir: [wx, wz] });
+      ui.hint(power > .72 ? 'Волчок пущен сильно!' : 'Волчок запущен'); stage.hintUntil = performance.now() + 1600;
+      return;
+    }
+    if (rig.moved > 7) return;
+    mouse.x = e.clientX; mouse.y = e.clientY;
+    const it = hit();
+    if (it) { it.act(); if (!/book|clock|stove|cupboard|blanket|bench|bough|horse|top|yula|win-/.test(it.id)) atmosphere.stir(); director.emit('touch', { id: it.id }); ui.hint(it.label()); stage.hintUntil = performance.now() + 1800; }
+  });
 
   // ── Начальное состояние ──
   await step(.87, 'ждём ветра'); samovar.settle(query.has('temp') ? clamp(+query.get('temp'), 22, 100) : 62, .2); if (query.has('cup')) { const lv = clamp(+query.get('cup')); cups.pour.teaAmt = lv * .32; cups.pour.waterAmt = lv * .68; cups.pour.temp = samovar.temp; } rig.set(registry.get(zone)); director.current.zone = zone; director.current.mood = mood; stage.applyMoodSide(mood, 0); atmosphere.go(mood, 0); if (query.has('wind')) { director.setWind(+query.get('wind')); wind.level = wind.target; } if (query.has('lamp')) { lamp.set(+query.get('lamp')); lamp.level = lamp.target; } wind.phase = 11.3; ui.setWind(wind.target); director.emit('zone:start', { zone }); director.emit('mood:start', { mood }); lamp.light.shadow.needsUpdate = true;
@@ -215,9 +270,11 @@ async function open() {
   const looksOut = () => rooms.area === 'dining' && camera.position.z < 4.2 && camera.matrixWorld.elements[10] > .35;
   // пылинки живут там, где зритель: в саду, в комнате или в луче кабинета
   const dustIn = area => { if (area === stage.dustArea) return; stage.dustArea = area; const r = area && room(area), put = motes.userData.at; if (!r) put([-5.4, -.3, -6.6], [10.5, 3.6, 8.6]); else if (area === 'study') put([-7.3, .05, 7.9], [3.3, 2.5, 3.1], 1); else put([r.x0, .05, r.z0], [r.x1 - r.x0, r.h - .3, r.z1 - r.z0], 0); };
-  let last = performance.now(), frames = 0; const samPos = w(0, .25, 0), focusV = V(), potProxy = registry.items.get('teapot').proxy, _potW = V();
+  let last = performance.now(), frames = 0; const samPos = w(0, .25, 0), focusV = V(), potProxy = registry.items.get('teapot').proxy, topProxy = registry.items.get('top').proxy, _potW = V();
   const tick = (now, dtForce) => {
     const raw = (now - last) / 1000, dt = dtForce ?? clamp(raw, 0, .1); last = now; motes.userData.u.uPx.value = pipeline.size.y; G.uTime.value += dt; wind.update(dt); director.update(dt); atmosphere.update(dt); rig.update(dt); rooms.place(camera); rooms.update(dt, G.uTime.value, atmosphere); rooms.see(camera); if (rooms.outdoors) grass.see(camera.position); atmosphere.setArea(rooms.area && looksOut() ? 'veranda' : rooms.area); atmosphere.adaptTo(camera, rooms.inside, frames ? dt : 0); samovar.update(dt, camera); lamp.update(dt, G.uTime.value);
+    // Область касания волчка следует за ним по всему полу детской!
+    if (rooms.top && rooms.area === 'nursery') { const [tx_, , tz_] = rooms.top.pos; topProxy.position.set(tx_, .06, tz_); topProxy.updateMatrixWorld(true); }
     // Область касания заварника всегда едет вместе с самим фарфоровым чайником
     samovar.group.updateWorldMatrix(true, false); samovar.teapot.updateWorldMatrix(false, false);
     _potW.set(0, .052, 0).applyMatrix4(samovar.teapot.matrixWorld); potProxy.position.copy(_potW); potProxy.updateMatrixWorld(true);
@@ -270,7 +327,7 @@ async function open() {
     if (mouse.in && frames % 3 === 0) { const it = rig.busy ? null : hit(); if (registry.setHot(it)) canvas.classList.toggle('can-touch', !!it); if (it) ui.hint(it.label()); else if (!(stage.hintUntil > now)) ui.hint(''); } else if (!mouse.in && stage.hintUntil && stage.hintUntil < now) { ui.hint(''); stage.hintUntil = 0; }
     if (rig.flight) flew = true; else if (flew) { flew = false; quality.moved(); }
     if (frames % 10 === 0) { const td = camera.position.distanceTo(TABLE); table.detail.visible = td < 7.2; for (const [o, r] of small) td * .0042 > r ? o.layers.disable(0) : o.layers.enable(0); }   // издали из сада ягоды, ложки, пенсне и лепестки меньше точки экрана
-    if (frames % 6 === 0) ui.tick(samovar, c, lamp, director.current.zone === 'samovar' && !rig.flight); audio.update(dt, { camera, wind, samovar, cup: c, samPos, mix: stage.mix, area: rooms.area, clock: { at: CLOCK_AT, t: G.uTime.value } }); if (rig.stride > .72) { rig.stride = 0; camera.position.z > HOUSE.front - 1.4 ? audio.wood(rooms.inside) : audio.grassStep(); }
+    if (frames % 6 === 0) ui.tick(samovar, c, lamp, director.current.zone === 'samovar' && !rig.flight); audio.update(dt, { camera, wind, samovar, cup: c, samPos, mix: stage.mix, area: rooms.area, clock: { at: CLOCK_AT, t: G.uTime.value }, stove: rooms.stove }); if (rig.stride > .72) { rig.stride = 0; camera.position.z > HOUSE.front - 1.4 ? audio.wood(rooms.inside) : audio.grassStep(); }
     if (rooms.outdoors) stand.see(camera); pipeline.render(scene, camera, atmosphere.sun); frames++; void focusV;
   };
   await step(.88, 'ждём ветра');

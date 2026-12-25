@@ -59,23 +59,22 @@ export function buildShell(kits) {
   floor(D, rd, 'parquet', herring); paper(D, rd, 'damask'); dado(D, rd, .92, 'paint', IVORY); openings(D, rd, IVORY); cornice(D, rd); ceiling(D, rd); rosette(D, 2.35, rd.h, 5.05); for (const w of walls(rd)) D.at(w.o, w.ry, () => D.add('paint', run([[0, -.022], [.014, -.016], [.018, 0], [.006, .012], [0, .014]], w.x0, w.x1, { y: 2.86 }), IVORY));
   // Кухня: белёные стены, скоблёный пол, тяжёлая балка
   floor(K, rk, 'bricks', (x, z) => [z, x]); paper(K, rk, 'plaster', LIME); skirting(K, rk, 'paint', C('#a9a088')); openings(K, rk, C('#cfc6ae')); ceiling(K, rk, C('#d8d2c0')); K.add('raw', bar(rk.x1 - rk.x0, .20, .20, [(rk.x0 + rk.x1) / 2, rk.h - .10, 9.5], [0, 0, 0], .012), C('#8a7256'));
-  // Сени в благородной приглушённой палитре ZORVED (Таблица 30-1): чистые разнесённые плоскости без z-fighting на стыках и углах
+  // Сени: гладкая благородная зелёная крашеная вагонка без ряби, все стыки с плинтусами, наличниками и углами герметичны (0 дырок!)
   floor(S, rs, 'boardsSeni', (x, z) => [x, z]);
   paper(S, rs, 'plaster', C('#ddd9d4'));
-  const SENI_PANEL = C('#7b928b'), SENI_SEAM = C('#556862'), SENI_TRIM = C('#6c827b'), SENI_BEAM = C('#583f2c');
+  const SENI_PANEL = C('#7b928b'), SENI_TRIM = C('#6c827b');
   openings(S, rs, SENI_TRIM);
   for (const w of walls(rs)) S.at(w.o, w.ry, () => {
     for (const [a0, b0, h] of piers(w, 1.36)) {
       const cutL = w.cut.some(c => Math.abs(c.x + c.w / 2 - a0) < .01) && h > 1.3;
       const cutR = w.cut.some(c => Math.abs(c.x - c.w / 2 - b0) < .01) && h > 1.3;
-      const a = a0 + (cutL ? .112 : .032), b = b0 - (cutR ? .112 : .032), L = b - a;
+      // В углах доводим вплотную (0.00), у дверных наличников заходим на 10 мм ЗА наличник (.098 < .110) — ни одной щели!
+      const a = a0 + (cutL ? .098 : 0), b = b0 - (cutR ? .098 : 0), L = b - a;
       if (L < .04) continue;
-      const n = Math.max(1, Math.round(L / .162)), k = L / n;
-      // Чёткие зазоры по глубине (стена 0 → шов 8 мм → доски 11…27 мм → плинтус/поручень 24+ мм): 0 проступания текстур!
-      S.add('paint', plane(L, h - .02, (a + b) / 2, h / 2, .008), SENI_SEAM);
-      for (let i = 0; i < n; i++) S.add('paint', bar(k - .004, h - .02, .016, [a + (i + .5) * k, h / 2, .019], [0, 0, 0], .0025), SENI_PANEL);
-      S.add('paint', run(RAIL.map(([d, y]) => [d + .022, y]), a, b, { y: h }), SENI_TRIM);
-      S.add('paint', run(SKIRT.map(([d, y]) => [d + .022, y]), a, b), SENI_TRIM);
+      // Цельный гладкий щит панелей с дистанционно-фильтрованной вертикальной расшивкой в шейдере seniPanel (ноль алиасинга и ряби!)
+      S.add('seniPanel', bar(L, h - .004, .022, [(a + b) / 2, h / 2, .011], [0, 0, 0], .002), SENI_PANEL);
+      S.add('seniPanel', run(RAIL.map(([d, y]) => [d + .012, y]), a, b, { y: h }), SENI_TRIM);
+      S.add('seniPanel', run(SKIRT.map(([d, y]) => [d + .012, y]), a, b), SENI_TRIM);
     }
   });
   // Светлый русский усадебный потолок сеней: чистая белёная вагонка, аккуратный классический карниз и пара тонких крашеных балочек (без средневековых трактирных кронштейнов и железных обручей!)
@@ -98,8 +97,8 @@ export function buildShell(kits) {
   floor(B, rb, 'parquetDark', herring); paper(B, rb, 'stripes'); dado(B, rb, .96, 'paint', IVORY, { cell: .60, rows: 1 }); openings(B, rb, IVORY); cornice(B, rb, WHITE); ceiling(B, rb, WHITE);
   // Двери
   const d = (a, b) => DOORS.find(q => q.a === a && q.b === b), g = w => w * PI / 180; { const q = d('dining', 'nursery'); leafAt(D, -1.305, q.c + q.w / 2, g(-84), q.w, IVORY); threshold(D, q, C('#6b4526')); } { const q = d('dining', 'study'); leafAt(B, -1.535, q.c + q.w / 2, g(-96), q.w, IVORY); threshold(D, q, C('#6b4526')); } { const q = d('dining', 'seni'); leafAt(D, 4.865, q.c - q.w / 2, g(97), q.w, IVORY); threshold(D, q, C('#6b4526')); } { const q = d('dining', 'kitchen'); leafAt(D, q.c - q.w / 2, 7.865, g(113), q.w, IVORY); threshold(D, q, C('#6b4526')); occupy(1.40, 7.42, .10, .86, { ry: g(23), y1: 2, walk: false, ao: false }); } { const q = d('nursery', 'study'); leafAt(B, q.c - q.w / 2, 6.755, g(186), q.w, IVORY); threshold(N, q, C('#6b4526')); }
-  // Дверь на боковое крыльцо: низ глухой, верх остеклён; приоткрыта
-  { const q = opening('porch'), w = q.w - .03, h = 2.09, t = .044, tone = SENI_TRIM; S.at([7.40, .008, q.c + q.w / 2 - .012], g(-145), () => { const X = [bar(.10, h, t, [.05, h / 2, 0]), bar(.10, h, t, [w - .05, h / 2, 0]), bar(w, .20, t, [w / 2, .10, 0]), bar(w, .11, t, [w / 2, h - .055, 0]), bar(w, .12, t, [w / 2, .90, 0]), bar(.024, 1.02, .034, [w / 2, 1.47, 0]), bar(w - .18, .024, .034, [w / 2, 1.30, 0]), bar(w - .18, .024, .034, [w / 2, 1.66, 0])]; for (const f of [1, -1]) for (const p of fielded(w - .18, .66, 0, 0, 0)) X.push(put(p, [w / 2, .52, f * .010], [0, f > 0 ? 0 : PI, 0])); S.add('paint', X, tone); S.add('glass', plane(w - .20, 1.02, w / 2, 1.47, 0)); S.add('iron', [...knob(w - .05, 1.02, .022, 1), ...knob(w - .05, 1.02, -.022, -1), bar(.34, .035, .006, [.17, .38, -.026]), bar(.34, .035, .006, [.17, 1.86, -.026])]); }); S.add('paint', bar(.10, .05, q.w + .06, [7.44, .010, q.c], [0, 0, 0], .01), C('#636860')); }
+  // Дверь на боковое крыльцо: низ глухой, верх остеклён; приоткрыта + широкий сплошной порог вплотную до самого настила крыльца (0 дыр!)
+  { const q = opening('porch'), w = q.w - .03, h = 2.09, t = .044, tone = SENI_TRIM; S.at([7.40, .008, q.c + q.w / 2 - .012], g(-145), () => { const X = [bar(.10, h, t, [.05, h / 2, 0]), bar(.10, h, t, [w - .05, h / 2, 0]), bar(w, .20, t, [w / 2, .10, 0]), bar(w, .11, t, [w / 2, h - .055, 0]), bar(w, .12, t, [w / 2, .90, 0]), bar(.024, 1.02, .034, [w / 2, 1.47, 0]), bar(w - .18, .024, .034, [w / 2, 1.30, 0]), bar(w - .18, .024, .034, [w / 2, 1.66, 0])]; for (const f of [1, -1]) for (const p of fielded(w - .18, .66, 0, 0, 0)) X.push(put(p, [w / 2, .52, f * .010], [0, f > 0 ? 0 : PI, 0])); S.add('paint', X, tone); S.add('glass', plane(w - .20, 1.02, w / 2, 1.47, 0)); S.add('iron', [...knob(w - .05, 1.02, .022, 1), ...knob(w - .05, 1.02, -.022, -1), bar(.34, .035, .006, [.17, .38, -.026]), bar(.34, .035, .006, [.17, 1.86, -.026])]); }); S.add('wood', bar(.28, .042, q.w + .10, [7.49, .004, q.c], [0, 0, 0], .008), C('#745c44')); }
   // Рамы новых окон и латунные оконные шпингалеты внутри откосов (без двойного стекла и неестественно торчащих «ставней»)
   const sash = (kit, o, ry, at, tone) => kit.at(at, ry, () => { const w = o.w, h = o.y1 - o.y0, cy = (o.y0 + o.y1) / 2, X = []; for (const s of [-1, 1]) X.push(bar(.055, h, .045, [s * (w / 2 - .027), cy, 0])); X.push(bar(.06, h, .045, [0, cy, 0]), bar(w, .055, .045, [0, o.y0 + .027, 0]), bar(w, .055, .045, [0, o.y1 - .027, 0]), bar(w, .035, .04, [0, o.y0 + h * .70, 0])); for (const s of [-1, 1]) X.push(bar(w / 2, .022, .03, [s * w / 4, o.y0 + h * .36, 0])); kit.add('paint', X, tone); });
   const cremone = (kit, p, ry, h) => kit.at(p, ry, () => {
@@ -124,16 +123,20 @@ export function buildAnnex() {
   const row = .152, k = opening('kitchen'); for (let y = -.1; y < 4.72; y += row) { const hit = y + row > k.y0 - .08 && y < k.y1 + .08; for (const [a, b] of hit ? [[-7.6, k.c - k.w / 2 - .06], [k.c + k.w / 2 + .06, 7.6]] : [[-7.6, 7.6]]) wall.push(bar(b - a, row + .012, .022, [(a + b) / 2, y + row / 2, 11.29], [-.075, 0, 0], .003)); }
   const casing = (o, ry, p, y0) => { const X = [], w = o.w, h = o.y1 - y0, cy = (o.y1 + y0) / 2, cap = o.id === 'porch' ? .14 : .44; for (const s of [-1, 1]) X.push(bar(.115, h + .16, .036, [s * (w / 2 + .05), cy, 0]), bar(.03, h + .1, .05, [s * (w / 2 + .10), cy, 0])); if (o.y0 > 0) X.push(bar(w + .36, .05, .13, [0, y0 - .055, .03])); X.push(bar(w + (o.id === 'porch' ? .12 : .30), .12, .04, [0, o.y1 + .07, 0]), bar(w + cap, .035, .11, [0, o.y1 + .145, .025])); for (const q of X) trim.push(put(q, p, [0, ry, 0])); if (o.y0 > 0) glass.push(put(new THREE.PlaneGeometry(w - .06, h - .06), [p[0] - (o.axis === 'x' ? o.dir * -.03 : 0), cy, p[2] + (o.axis === 'z' ? -.03 : 0)], [0, ry, 0])); };
   { const o = opening('study'); casing(o, -PI / 2, [-7.63, 0, o.c], o.y0); } casing(k, 0, [k.c, 0, 11.32], k.y0); const p = opening('porch'); casing(p, PI / 2, [7.63, 0, p.c], .02); for (const s of [-1, 1]) trim.push(bar(.17, p.y1 + .02, .034, [7.555, p.y1 / 2, p.c + s * (p.w / 2 + .013)])); trim.push(bar(.17, .034, p.w + .06, [7.555, p.y1 + .012, p.c]));
-  // крыльцо: настил, 4 полноценные основательные ступени с подступенками и тетивами до самой земли, цоколь до грунта, столбы и точёные перила
+  // крыльцо: светлые доски настила заходят ВПЛОТНУЮ под порог дома (x = 7.42..9.34 — 0 дыр под входом!), сплошной подпорожный брус и 4 глухие ступени до самой земли
   const z = p.c, x0 = 7.62;
-  for (let i = 0; i < 7; i++) grey.push(bar(1.7, .036, .166, [x0 + .85, -.018 - .001 * (i % 2), z - .54 + i * .172], [0, 0, 0], .006));
+  for (let i = 0; i < 7; i++) grey.push(bar(1.92, .036, .168, [x0 + .76, -.018 - .0008 * (i % 2), z - .54 + i * .172], [0, 0, 0], .006));
+  // Глухой настил-подкладка и фартук под порогом у входа (x = 7.38..7.70) — трава никогда не просвечивает в щель!
+  grey.push(
+    bar(.36, .044, 1.24, [7.54, -.026, z], [0, 0, 0], .004),
+    bar(.28, .92, 1.26, [7.54, -.48, z], [0, 0, 0], .004),
+  );
   const nSteps = 4, runS = .30, riseS = .175, stW = 1.18;
   for (let s = 0; s < nSteps; s++) {
     const sx = x0 + 1.70 + s * runS, sy = -(s + 1) * riseS;
     // Проступь (две доски) + глухой вертикальный подступенок под каждой ступенью + боковые тетивы до земли
-    for (let i = 0; i < 2; i++) grey.push(bar(.148, .036, stW, [sx + .08 + i * .152, sy, z], [0, 0, 0], .006));
-    grey.push(bar(.028, riseS + .02, stW - .02, [sx + .01, sy + riseS * .5 - .01, z], [0, 0, 0], .004));
-    // Под каждой ступенью глухой опорный косоур/щёчка, уходящая в землю до y = -0.96
+    for (let i = 0; i < 2; i++) grey.push(bar(.150, .036, stW, [sx + .075 + i * .152, sy, z], [0, 0, 0], .006));
+    grey.push(bar(.032, riseS + .028, stW - .01, [sx + .006, sy + riseS * .5 - .006, z], [0, 0, 0], .004));
     const hDrop = sy - (-.96);
     for (const side of [-1, 1]) {
       grey.push(bar(runS + .01, hDrop, .048, [sx + runS * .5, -.96 + hDrop * .5, z + side * (stW * .5 - .03)], [0, 0, 0], .005));
@@ -144,8 +147,8 @@ export function buildAnnex() {
   // Глухая цокольная зашивка самого крыльца до земли (y = -0.95)
   grey.push(
     bar(.04, .95, 1.24, [x0 + 1.69, -.49, z]),
-    bar(1.68, .95, .036, [x0 + .84, -.49, z - .61]),
-    bar(1.68, .95, .036, [x0 + .84, -.49, z + .61]),
+    bar(1.86, .95, .036, [x0 + .75, -.49, z - .61]),
+    bar(1.86, .95, .036, [x0 + .75, -.49, z + .61]),
   );
   // Точёная балясина бокового крыльца (высота 0.72 м: сидит плотно от нижнего бруса y=.13 до подпоручневой рейки y=.85)
   const balProf = [[.021, 0], [.021, .055], [.013, .08], [.021, .11], [.013, .145], [.023, .26], [.024, .34], [.018, .44], [.012, .53], [.020, .575], [.013, .615], [.021, .66], [.021, .72]];
@@ -207,6 +210,6 @@ export function buildAnnex() {
   // Конёк навеса и декоративный точёный шпиль-шишка
   porchRoof.push(put(new THREE.BoxGeometry(1.94, .048, .095), [x0 + .92, 2.522 + gabH + .035, z]));
   trim.push(put(lathe([[.026, 0], [.018, .04], [.030, .08], [.014, .14], [.004, .26]], 10), [x0 + 1.76, 2.52 + gabH + .02, z]));
-  add(trim, M.trim, 'обвязка крыльца'); add(wall, M.wall, 'тёс задней стены'); add(grey, M.grey, 'доски крыльца'); add(porchRoof, std({ color: 0x3b5245, roughness: .72, metalness: .16 }), 'навес крыльца'); add(glass, M.glass({ min: .12, max: .56, pow: 2.4, shade: true, env: .85, side: THREE.FrontSide, depth: false }), 'стёкла новых окон', { cast: false, receive: false }); return g;
+  add(trim, M.trim, 'обвязка крыльца'); add(wall, M.wall, 'тёс задней стены'); add(grey, M.floor, 'доски крыльца'); add(porchRoof, std({ color: 0x3b5245, roughness: .72, metalness: .16 }), 'навес крыльца'); add(glass, M.glass({ min: .12, max: .56, pow: 2.4, shade: true, env: .85, side: THREE.FrontSide, depth: false }), 'стёкла новых окон', { cast: false, receive: false }); return g;
 }
 void onSheet; void tube; void lerp; void ROOMS;

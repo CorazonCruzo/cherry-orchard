@@ -97,7 +97,7 @@ function globe(kit, x, z) {
 
 export function buildStudy(kit) {
   const R = room('study'), o = opening('study');
-  rug(kit, -4.72, 8.86, 3.0, 2.10, CLOTH_AT.study, { ry: -.015, tone: [1.02, .99, .94] });
+  rug(kit, -4.72, 8.86, 3.0, 2.10, null, { mat: 'rugStudy', ry: -.015, tone: [1.00, .98, .95] });
   desk(kit); studyChair(kit, DESK_AT[0] - .14, DESK_AT[1] + .84, PI - .18); clock(kit); globe(kit, -3.42, 10.18);
   // ── Книжные шкафы: тёплый орех, легче и ниже прежних — потолок «дышит» ──
   const fill = seed => { const q = rng(seed); return (i, L, H) => { const top = Math.min(.29, H - .045), thin = q(); if (i === 0 || thin > .30) shelfOfBooks(kit, L, q, { h: [Math.min(.20, top - .03), top], AT, gap: thin > .70 ? .32 : .10, series: .5 }); else { kit.at([-L * .22, 0, 0], 0, () => shelfOfBooks(kit, L * .5, q, { h: [Math.min(.20, top - .03), top], AT, gap: .15 })); let y = 0; for (let k = 0; k < 4; k++) { const w = q.range(.028, .042), hh = q.range(.21, .26); kit.tilt([L * .26 + q.gauss() * .012, y + w / 2, .0], [0, q.range(-.12, .12), PI / 2], () => kit.add('print', book(w, hh, .16, AT.spine(q.int(0, 23)), AT.pages, AT.hide).map(g => g.translate(0, -hh / 2, 0)), [.84, .82, .78])); y += w; } } }; };

@@ -150,5 +150,22 @@ export const chain = (a, b, s = .017) => { const d = b.clone().sub(a), n = Math.
 export const flameGeo = (p, k = 1) => put(lathe([[0, 0], [.0085, .003], [.0110, .013], [.0085, .028], [.0040, .041], [0, .052]], 14, { smoothPts: 14 }), p, [0, 0, 0], k);
 export const chimney = (p, k = 1) => put(lathe([[.0225, 0], [.0290, .020], [.0305, .040], [.0250, .068], [.0185, .098], [.0165, .148], [.0165, .226], [.0175, .229]], 24, { smoothPts: 30 }), p, [0, 0, 0], k);
 void beam; void latheHard; void clamp; void book; void AT;
-/** Ковёр: лежит с едва заметной волной, по торцам бахрома. turn — рисунок вдоль z. */
-export function rug(kit, x, z, w, d, box, { ry = 0, fringe = true, tone = [1, 1, 1], lift = .009 } = {}) { kit.at([x, 0, z], ry, () => { const r = rng(x * 31 + z * 17 | 0), a = r() * 9, y = (u, v) => lift * (.55 + .45 * Math.min(1, Math.min(u, 1 - u, v, 1 - v) * 40)) + .0018 * Math.sin(u * 13 + a) * Math.sin(v * 9 + a); kit.add('weave', onSheet(sheet(22, 16, (u, v) => V((u - .5) * w, y(u, v), (v - .5) * d), { uv: (u, v) => [u, 1 - v], up: true }), box), tone); const e = [bar(w, .007, .008, [0, .0045, -d / 2]), bar(w, .007, .008, [0, .0045, d / 2])]; kit.add('cloth', e, C('#6a5a44')); if (fringe) { const f = []; for (const s of [-1, 1]) for (let i = 0; i < d / .028; i++) { const zz = -d / 2 + (i + .5) * .028, q = r.range(.035, .055), k = r.gauss() * .012; f.push(sheet(1, 1, (u, v) => V(s * (w / 2 + v * q), .006 - v * .0045, zz + (u - .5) * .0055 + k * v * v), { up: true })); } kit.add('cloth', f, C('#b9a987')); } }); }
+/** Ковёр: лежит с едва заметной волной, по торцам бахрома. mat — отдельный антикварный ковёр из ASSETS (иначе атлас box). */
+export function rug(kit, x, z, w, d, box, { ry = 0, fringe = true, tone = [1, 1, 1], lift = .009, mat = null } = {}) {
+  kit.at([x, 0, z], ry, () => {
+    const r = rng(x * 31 + z * 17 | 0), a = r() * 9;
+    const y = (u, v) => lift * (.55 + .45 * Math.min(1, Math.min(u, 1 - u, v, 1 - v) * 40)) + .0016 * Math.sin(u * 13 + a) * Math.sin(v * 9 + a);
+    const body = sheet(22, 16, (u, v) => V((u - .5) * w, y(u, v), (v - .5) * d), { uv: (u, v) => [u, 1 - v], up: true });
+    mat ? kit.add(mat, body, tone) : kit.add('weave', onSheet(body, box), tone);
+    const e = [bar(w, .007, .008, [0, .0045, -d / 2]), bar(w, .007, .008, [0, .0045, d / 2])];
+    kit.add('cloth', e, C('#8c7e66'));
+    if (fringe) {
+      const f = [];
+      for (const s of [-1, 1]) for (let i = 0; i < d / .028; i++) {
+        const zz = -d / 2 + (i + .5) * .028, q = r.range(.034, .052), k = r.gauss() * .011;
+        f.push(sheet(1, 1, (u, v) => V(s * (w / 2 + v * q), .006 - v * .0045, zz + (u - .5) * .0055 + k * v * v), { up: true }));
+      }
+      kit.add('cloth', f, C('#cabca0'));
+    }
+  });
+}

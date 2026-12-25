@@ -5,7 +5,7 @@ import { U, RoomLight, floorAOAsync, altOf, lowOf } from './light.js';
 import { Kit, merge } from './kit.js';
 import { R } from './materials.js';
 import { buildShell, buildAnnex } from './shell.js';
-import { buildDining, diningLamp, buildKitchen, LAMP_AT, TABLE_AT } from './dining.js';
+import { buildDining, diningLamp, diningStoveLive, buildKitchen, LAMP_AT, TABLE_AT, STOVE_AT } from './dining.js';
 import { buildSeni, buildLantern, LANTERN_AT } from './seni.js';
 import { buildNursery, nightLight, rockingHorseLive, spinningTopLive, yulaLive, NIGHT_AT } from './nursery.js';
 import { buildStudy, deskLamp, clockWorks, DESK_AT, DESK, DESK_LAMP } from './study.js';
@@ -19,7 +19,7 @@ const LAMPS = [
   { id: 'nursery', room: 'nursery', p: [NIGHT_AT[0] + .02, .93, NIGHT_AT[2]], shade: 0, power: 1.25, mood: .8, top: [NIGHT_AT[0] - .02, NIGHT_AT[2], .22, .38, .80] },
   { id: 'study', room: 'study', p: [DESK_LAMP[0], DESK_LAMP[1] + .03, DESK_LAMP[2]], shade: 2, power: 6.0, mood: 1, top: [DESK_AT[0], DESK_AT[1], DESK[0] / 2, DESK[1] / 2, DESK[2]] },
 ];
-const FLAME = [1, .56, .225], QUIET = ['glass', 'crystal', 'sheer', 'pillowLace', 'gauze', 'rugShadow', 'parquet', 'parquetDark', 'boards', 'boardsSeni', 'bricks'];
+const FLAME = [1, .56, .225], QUIET = ['glass', 'crystal', 'sheer', 'pillowLace', 'gauze', 'rugShadow', 'rugDining', 'rugStudy', 'rugNursery', 'parquet', 'parquetDark', 'boards', 'boardsSeni', 'bricks'];
 /** Верх и высота абажура: стекло у огня светится сильнее, к верху гаснет. */
 const span = list => { let a = 1e9, b = -1e9; for (const g of list) { g.computeBoundingBox(); a = Math.min(a, g.boundingBox.min.y); b = Math.max(b, g.boundingBox.max.y); } return [b, b - a]; };
 /** Во сколько раз поднят рассеянный свет каждой комнаты: глаз привыкает к полумраку кабинета сильнее, чем к светлой детской. */
@@ -42,12 +42,13 @@ export class Rooms {
     this.mirrorMat = new THREE.Matrix4();
     const mirror = R.mirror({ value: this.mirrorRT.texture }, { value: this.mirrorMat });
     const mats = new Proxy({ mirror }, { get: (t, k) => t[k] ?? R[k] }); let tris = 0;
-    for (const r of ROOMS) { const g = this.groups[r.id] = kits[r.id].build(r.id, mats, { quiet: QUIET, order: { rugShadow: 1, sheer: 3, pillowLace: 3, gauze: 3, glass: 4, crystal: 5 } }); tris += g.userData.tris; this.root.add(g); await breathe(); }
+    for (const r of ROOMS) { const g = this.groups[r.id] = kits[r.id].build(r.id, mats, { quiet: QUIET, order: { rugShadow: 1, rugNursery: 2, sheer: 3, pillowLace: 3, gauze: 3, glass: 4, crystal: 5 } }); tris += g.userData.tris; this.root.add(g); await breathe(); }
     LAMPS.forEach((l, i) => { const g = this.groups[l.room], u = this.lit[i], q = glow[i]; if (q.shade.length) g.add(mesh(merge(q.shade), l.shade === 2 ? R.green(u, span(q.shade)) : R.milk(u, span(q.shade)), { name: 'абажур', cast: false })); if (q.pane.length) { const m = mesh(merge(q.pane), R.pane(u, span(q.pane)), { name: 'стекло фонаря', cast: false }); m.renderOrder = 6; g.add(m); } const f = mesh(merge(q.flame), R.flame(u), { name: 'огонёк', cast: false, receive: false }); f.renderOrder = 7; g.add(f); q.fire = f;
       const n = index(l.room); U.uLampP.value[n].set(...l.p, 0); U.uLampC.value[n].set(...FLAME.map(c => c * l.power), l.shade); U.uLampO.value[n].set(...l.top.slice(0, 4)); U.uLampY.value[n] = l.top[4]; }); this.glow = glow;
+    this.stove = diningStoveLive(R); this.groups.dining.add(this.stove.group);
     this.clock = clockWorks(R); this.groups.study.add(this.clock.group);
     this.horse = rockingHorseLive(R); this.groups.nursery.add(this.horse.group);
-    this.top = spinningTopLive(R); this.yula = yulaLive(R);
+    this.top = spinningTopLive(R, { onBounce: v => this.onTopBounce?.(v) }); this.yula = yulaLive(R);
     this.groups.nursery.add(this.top.group, this.yula.group);
     this.annex = buildAnnex(); this.attic = mesh(new THREE.BoxGeometry(15.0, 1.15, 8.7).translate(0, 4.02, 6.8), new THREE.MeshBasicMaterial(), { name: 'чердак' }); this.log = mesh(logWalls(), new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }), { name: 'сруб' }); this.root.add(this.attic, this.log);
     await this.light.initAsync(breathe);
@@ -84,7 +85,7 @@ export class Rooms {
     LAMPS.forEach((l, i) => { const was = this.level[i], v = this.level[i] = damp(was, this.goal[i], this.goal[i] > was ? 1.5 : 2.8, dt), f = v * (1 + .020 * Math.sin(t * 8.7 + i * 2) + .014 * Math.sin(t * 22.1 + i)); this.lit[i].value = f; U.uLampP.value[index(l.room)].w = f < .003 ? 0 : f; this.glow[i].fire.visible = v > .015; if (Math.abs(v - (this.sent?.[i] ?? -1)) > .012) stir = true; });
     if (w) { this.k = w.e ?? 0; stir = true; } else if (this.k !== 1 && this.to) { this.k = 1; stir = true; }
     if (stir && this.to && (this.dirty || this.age > .07 || !w)) { this.dirty = false; this.age = 0; const n = this.to.length, m = this.mixed ??= new Float32Array(n), a = this.from, b = this.to, k = this.k; if (k >= 1) m.set(b); else for (let i = 0; i < n; i++) m[i] = a[i] + (b[i] - a[i]) * k; this.light.levels = this.level.slice(); this.sent = this.level.slice(); this.light.mix(m, m, 0); this.light.windows(s); this.mirrorAge = 0; this.wantMirror = true; }
-    const d = atmosphere.sunDir, a = altOf([d.x, d.y, d.z]); U.uAltDir.value.set(...a).normalize(); U.uLowDir.value.set(...lowOf([d.x, d.y, d.z])); this.hour = damp(this.hour, s.hour, 1.4, dt); this.clock.set(this.hour + t / 3600, t); this.horse?.update(dt); this.top?.update(dt); this.yula?.update(dt);
+    const d = atmosphere.sunDir, a = altOf([d.x, d.y, d.z]); U.uAltDir.value.set(...a).normalize(); U.uLowDir.value.set(...lowOf([d.x, d.y, d.z])); this.hour = damp(this.hour, s.hour, 1.4, dt); this.clock.set(this.hour + t / 3600, t); this.stove?.update(dt, t); this.horse?.update(dt); this.top?.update(dt); this.yula?.update(dt);
   }
   /** Зеркало столовой: честное плоское отражение живой камеры с наклонной плоскостью отсечения. Рендерится только когда зеркало реально видимо в слое камеры. */
   reflect(renderer, scene, camera, dt) {
@@ -193,7 +194,7 @@ export class Rooms {
   }
   /** far — взгляд из сада: в окнах видны стены, занавески, крупная мебель и лампы, мелочей не различить. */
   /** Комната вне кадра не рисуется, но её стены, двери и мебель продолжают держать солнце: иначе свет протёк бы к соседям. Поэтому гаснет только слой зрителя, и карты теней не зависят от того, куда он смотрит. */
-  show(id, seen, far = false) { const g = this.groups[id], want = seen ? far ? 1 : 2 : 0; if (g.userData.shown === want) return; g.userData.shown = want; g.traverse(m => { if (m.isMesh) seen && (!far || /damask|floral|stripes|plaster|paint|wood|oak|buffetWood|stoveTile|upholstery|cloth|sheer|drape|parquet|boards|абажур|огонёк/.test(m.name)) ? m.layers.enable(0) : m.layers.disable(0); }); }
+  show(id, seen, far = false) { const g = this.groups[id], want = seen ? far ? 1 : 2 : 0; if (g.userData.shown === want) return; g.userData.shown = want; g.traverse(m => { if (m.isMesh) seen && (!far || /damask|floral|stripes|plaster|paint|seniPanel|wood|oak|buffetWood|stoveTile|upholstery|cloth|sheer|drape|parquet|boards|rugDining|rugStudy|rugNursery|estateArt|абажур|огонёк|дверца топки|угли печи|огонь печи/.test(m.name)) ? m.layers.enable(0) : m.layers.disable(0); }); }
   /** Сад и фасад не рисуются, когда из комнаты их не видно; тени от них остаются. */
   setOutdoors(v) { if (this.outdoors === v) return; this.outdoors = v; for (const o of this.outside ?? []) o.traverse(m => { if ((m.isMesh || m.isPoints) && !m.userData.shade) v ? m.layers.enable(0) : m.layers.disable(0); }); }
 }

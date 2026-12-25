@@ -5,20 +5,27 @@ import { canvas, tex, dataTex, normalFrom } from '../world/textures.js';
 
 const memo = new Map(), once = (k, f) => { if (!memo.has(k)) memo.set(k, f()); return memo.get(k); };
 const SERIF = '"Liberation Serif", "Times New Roman", Tinos, "PT Serif", Georgia, serif';
+const CURSIVE = '"Z003", "URW Chancery L", "Snell Roundhand", "Segoe Script", "Liberation Serif", cursive';
 
-/** Дубовый паркет «ёлочкой»: плашка 7 × 42 см, плитка 1.68 м. У каждой плашки свой тон, волокно и едва заметный наклон. */
+/** Дубовый паркет «ёлочкой»: мягкий старый натёртый воском дуб без графичной чёрной сетки и резких контрастов плашек. Плитка 1.68 м. */
 export const PARQUET = 1.68;
 export const parquet = () => once('parquet', () => {
   const n = 1024, C = 24, px = n / C, col = new Uint8Array(n * n * 4), H = new Float32Array(n * n), ro = new Uint8Array(n * n * 4), fib = tileNoise(n, n, 5, 190, 2, 91), big = tileNoise(n, n, 4, 26, 3, 92), por = tileNoise(n, n, 26, 256, 1, 93), dirt = tileNoise(n, n, 9, 9, 4, 94), r = rng(95);
-  const ids = [...Array(C * C * 2)].map(() => ({ tone: .80 + .34 * r(), warm: r() - .5, ox: r() * n | 0, oy: r() * n | 0, tx: (r() - .5) * .020, ty: (r() - .5) * .020, dark: r() < .06 })), tilt = new Float32Array(n * n * 2);
+  const ids = [...Array(C * C * 2)].map(() => ({ tone: .92 + .15 * r(), warm: (r() - .5) * .65, ox: r() * n | 0, oy: r() * n | 0, tx: (r() - .5) * .010, ty: (r() - .5) * .010 })), tilt = new Float32Array(n * n * 2);
   for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
     const i = x / px | 0, j = y / px | 0, fx = x / px - i, fy = y / px - j, d = ((i - j) % 12 + 12) % 12, hor = d < 6; let id, along, across; if (hor) { id = ((i - d + C) % C) * C + j; along = (d + fx) / 6; across = fy; } else { id = C * C + i * C + ((j - (11 - d) + C) % C); along = (11 - d + fy) / 6; across = fx; }
     const q = ids[id], u = ((along * 6 * px | 0) + q.ox) % n, v = ((across * px | 0) + q.oy) % n, k = v * n + u, o = y * n + x, f = fib[k], b = big[k], p = smooth(.36, .22, por[k]);
-    const edge = Math.min(across, 1 - across) * px, end = Math.min(along, 1 - along) * px * 6, e = Math.min(edge, end), gap = smooth(1.5, .35, e), bev = smooth(4.5, 1, e); const s = q.tone * (.78 + .36 * f) * (.90 + .2 * b) * (1 - .30 * p) * (q.dark ? .82 : 1);
-    const m = o * 4; col[m] = clamp(182 * s * (1 + .06 * q.warm) * (1 - .82 * gap), 0, 255); col[m + 1] = clamp(133 * s * (1 - .80 * gap), 0, 255); col[m + 2] = clamp(84 * s * (1 - .10 * q.warm) * (1 - .74 * gap), 0, 255); col[m + 3] = clamp(dirt[o]) * 255;
-    H[o] = f * .20 - p * .35 - gap * 2.0 - bev * .28; tilt[o * 2] = q.tx; tilt[o * 2 + 1] = q.ty; ro[m] = ro[m + 1] = ro[m + 2] = clamp(.40 + .16 * (1 - f) + p * .18 + gap * .4 + .14 * dirt[o]) * 255; ro[m + 3] = 255;
+    const edge = Math.min(across, 1 - across) * px, end = Math.min(along, 1 - along) * px * 6, e = Math.min(edge, end), gap = smooth(1.25, .25, e), bev = smooth(3.4, .8, e);
+    const s = q.tone * (.88 + .22 * f) * (.94 + .12 * b) * (1 - .14 * p);
+    const m = o * 4;
+    col[m]     = clamp(188 * s * (1 + .045 * q.warm) * (1 - .28 * gap), 0, 255);
+    col[m + 1] = clamp(144 * s * (1 - .27 * gap), 0, 255);
+    col[m + 2] = clamp(98  * s * (1 - .07 * q.warm) * (1 - .25 * gap), 0, 255);
+    col[m + 3] = clamp(dirt[o]) * 255;
+    H[o] = f * .14 - p * .16 - gap * .58 - bev * .14; tilt[o * 2] = q.tx; tilt[o * 2 + 1] = q.ty;
+    ro[m] = ro[m + 1] = ro[m + 2] = clamp(.44 + .12 * (1 - f) + p * .10 + gap * .18 + .10 * dirt[o]) * 255; ro[m + 3] = 255;
   }
-  const nm = normalFrom(H, n, n, .55), a = nm.image.data; for (let o = 0; o < n * n; o++) { a[o * 4] = clamp(a[o * 4] / 255 + tilt[o * 2] * .5) * 255; a[o * 4 + 1] = clamp(a[o * 4 + 1] / 255 + tilt[o * 2 + 1] * .5) * 255; } nm.needsUpdate = true;
+  const nm = normalFrom(H, n, n, .26), a = nm.image.data; for (let o = 0; o < n * n; o++) { a[o * 4] = clamp(a[o * 4] / 255 + tilt[o * 2] * .5) * 255; a[o * 4 + 1] = clamp(a[o * 4 + 1] / 255 + tilt[o * 2 + 1] * .5) * 255; } nm.needsUpdate = true;
   return { map: dataTex(col, n, n, { srgb: true }), normalMap: nm, roughnessMap: dataTex(ro, n, n) };
 });
 
@@ -168,14 +175,26 @@ export const sheet_ = () => once('sheet', () => {
   // кубики: буквы старой азбуки
   ['Ѣ', 'А', 'В', 'Ж', 'Ѳ', 'І'].forEach((t, i) => inBox(c, AT.block(i), (w, h) => { c.fillStyle = ['#d8c49a', '#d2c0a0', '#dac8a2'][i % 3]; c.fillRect(0, 0, w, h); const k = ['#8a2f26', '#2f4c66', '#4c5f34', '#8a5a22', '#2f4c66', '#8a2f26'][i]; c.strokeStyle = k; c.lineWidth = 6; c.strokeRect(9, 9, w - 18, h - 18); c.fillStyle = k; c.textAlign = 'center'; c.font = `bold 84px ${SERIF}`; c.fillText(t, w / 2, h / 2 + 29); speck(c, [0, 0, w, h], 80 + i, 60, '120,88,50', '236,222,186', .34); }));
   const paper = (box, seed, a = '#e6d9b8') => { const [x, y, w, h] = box; c.fillStyle = a; c.fillRect(x, y, w, h); speck(c, box, seed, 260, '140,104,56', '255,248,228', .07); };
-  paper(AT.letter, 90, '#dfd0aa'); inBox(c, AT.letter, (w, h) => { lines(c, 74, 104, 200, 3, 30, r); c.fillStyle = '#8a3a30'; c.fillRect(w - 62, 16, 44, 52); c.strokeStyle = 'rgba(40,30,24,.6)'; c.lineWidth = 2; for (const R of [24, 30]) { c.beginPath(); c.arc(w - 76, 62, R, 0, TAU); c.stroke(); } });
+  paper(AT.letter, 90, '#e3d5b2'); inBox(c, AT.letter, (w, h) => {
+    c.fillStyle = 'rgba(42,32,48,.86)'; c.font = `italic 24px ${CURSIVE}`;
+    c.fillText('Ея Высокоблагородію', 34, 118);
+    c.fillText('Л. А. Раневской', 64, 152);
+    c.font = `italic 20px ${CURSIVE}`;
+    c.fillText('Имѣніе «Вишнёвый садъ»', 46, 186);
+    c.fillStyle = '#8a3a30'; c.fillRect(w - 62, 16, 44, 52);
+    c.strokeStyle = 'rgba(40,30,24,.6)'; c.lineWidth = 2; for (const R of [24, 30]) { c.beginPath(); c.arc(w - 76, 62, R, 0, TAU); c.stroke(); }
+  });
   paper(AT.label, 91, '#e9dfc4'); inBox(c, AT.label, (w, h) => { c.strokeStyle = '#6a3a28'; c.lineWidth = 4; c.strokeRect(10, 10, w - 20, h - 20); c.fillStyle = '#43281c'; c.textAlign = 'center'; c.font = `italic 44px ${SERIF}`; c.fillText('Вишня', w / 2, 92); c.font = `italic 30px ${SERIF}`; c.fillText('1903 г.', w / 2, 146); });
   inBox(c, AT.marble, (w, h) => { c.fillStyle = '#4b3a34'; c.fillRect(0, 0, w, h); for (let i = 0; i < 260; i++) { c.fillStyle = r.pick(['rgba(150,96,60,.5)', 'rgba(60,78,88,.5)', 'rgba(190,164,120,.5)', 'rgba(110,40,34,.5)']); c.beginPath(); c.ellipse(r() * w, r() * h, r.range(4, 18), r.range(3, 10), r() * 3, 0, TAU); c.fill(); } });
   // раскрытая детская книга: картинка и крупная печать
   paper(AT.spread, 92); inBox(c, AT.spread, (w, h) => { const g = c.createLinearGradient(w * .42, 0, w * .58, 0); g.addColorStop(0, 'rgba(80,50,20,0)'); g.addColorStop(.5, 'rgba(70,42,16,.55)'); g.addColorStop(1, 'rgba(80,50,20,0)'); c.fillStyle = g; c.fillRect(0, 0, w, h); inBox(c, [38, 44, 282, 250], (W, H_) => { c.fillStyle = '#c9d2c4'; c.fillRect(0, 0, W, H_); c.fillStyle = '#9aa66c'; c.fillRect(0, H_ * .66, W, H_); for (let i = 0; i < 160; i++) { c.fillStyle = 'rgba(248,240,232,.8)'; c.beginPath(); c.arc(W * .70 + r.gauss() * 34, H_ * .30 + r.gauss() * 26, r.range(3, 8), 0, TAU); c.fill(); } c.strokeStyle = '#5a4030'; c.lineWidth = 7; c.beginPath(); c.moveTo(W * .70, H_ * .80); c.quadraticCurveTo(W * .66, H_ * .56, W * .70, H_ * .34); c.stroke(); c.fillStyle = '#a8442e'; c.beginPath(); c.moveTo(W * .30, H_ * .46); c.lineTo(W * .42, H_ * .82); c.lineTo(W * .17, H_ * .82); c.fill(); c.fillStyle = '#e2c09a'; c.beginPath(); c.arc(W * .295, H_ * .41, 14, 0, TAU); c.fill(); c.fillStyle = '#d8cfae'; c.beginPath(); c.ellipse(W * .295, H_ * .37, 20, 9, 0, 0, TAU); c.fill(); }); c.strokeStyle = '#6a4a30'; c.lineWidth = 2; c.strokeRect(38, 44, 282, 250); c.fillStyle = 'rgba(40,28,20,.9)'; c.textAlign = 'center'; c.font = `italic 24px ${SERIF}`; c.fillText('Въ саду вишня зацвѣла.', 180, 346); c.font = `23px ${SERIF}`; c.textAlign = 'left'; 'Жили-были старикъ|со старухой. Былъ у|нихъ домъ, а подъ|окномъ росла бѣлая|вишня. Весной она|цвѣла, лѣтомъ на ней|пѣли птицы, а зимой|она спала подъ снѣ-|гомъ и ждала тепла.'.split('|').forEach((t, i) => c.fillText(t, 398, 128 + i * 34)); c.font = `bold 32px ${SERIF}`; c.textAlign = 'center'; c.fillText('СКАЗКА', 540, 76); });
   // гербарий: засушенная веточка вишни
   paper(AT.herb, 93, '#dfd2b2'); inBox(c, AT.herb, (w, h) => { c.strokeStyle = '#6b5236'; c.lineWidth = 3.4; c.beginPath(); c.moveTo(w * .44, h * .86); c.bezierCurveTo(w * .40, h * .6, w * .62, h * .45, w * .54, h * .14); c.moveTo(w * .49, h * .55); c.quadraticCurveTo(w * .3, h * .46, w * .24, h * .32); c.stroke(); c.fillStyle = 'rgba(112,112,62,.85)'; for (const [x, y, l, a] of [[.47, .74, 70, -1.1], [.48, .66, 74, 1.2], [.52, .5, 66, .9], [.28, .4, 52, -1.2], [.56, .3, 56, 1.1]]) leaf(c, w * x, h * y, l, 18, a); for (const [x, y] of [[.54, .13], [.62, .20], [.46, .20], [.24, .30], [.17, .37], [.60, .40]]) for (let i = 0; i < 5; i++) { c.save(); c.translate(w * x, h * y); c.rotate(i * TAU / 5 + x * 9); c.fillStyle = 'rgba(206,182,142,.92)'; c.beginPath(); c.ellipse(0, -12, 8, 12, 0, 0, TAU); c.fill(); c.restore(); } c.fillStyle = 'rgba(236,226,196,.95)'; c.save(); c.translate(w * .46, h * .8); c.rotate(.2); c.fillRect(-26, -5, 52, 10); c.restore(); c.fillStyle = 'rgba(56,40,28,.85)'; c.font = `italic 21px ${SERIF}`; c.fillText('Prunus cerasus', w * .36, h * .955); });
-  paper(AT.script, 94); inBox(c, AT.script, (w, h) => { lines(c, 30, 54, w - 58, 18, 23, r); });
+  paper(AT.script, 94); inBox(c, AT.script, (w, h) => {
+    c.fillStyle = 'rgba(44,34,48,.80)'; c.font = `italic 17px ${CURSIVE}`;
+    const txt = ['14 мая 1903 г.', 'Милостивый государь,', 'Довожу до Вашего свѣдѣнія,', 'что сроки уплаты процентовъ', 'по закладной на имѣніе', 'наступаютъ 22 августа.', 'Садъ нынче цвѣтётъ дивно,', 'но въ конторѣ ждутъ отвѣта', 'относительно арендныхъ бумагъ', 'и счетовъ за прошлый годъ.', 'Остаюсь съ почтеніемъ,', 'Вашъ покорный слуга.'];
+    txt.forEach((ln, i) => c.fillText(ln, i === 0 ? 175 : 24, 54 + i * 32));
+  });
   paper(AT.news, 95, '#d8ccaa'); inBox(c, AT.news, (w, h) => { c.fillStyle = 'rgba(34,26,20,.88)'; c.textAlign = 'center'; c.font = `bold 30px ${SERIF}`; c.fillText('ОБЪЯВЛЕНІЕ', w / 2, 52); c.font = `19px ${SERIF}`; c.fillText('о торгахъ на имѣніе', w / 2, 84); c.fillRect(30, 98, w - 60, 1.6); c.fillStyle = 'rgba(40,30,24,.55)'; for (let k = 0; k < 2; k++) for (let i = 0; i < 30; i++) c.fillRect(28 + k * 146, 116 + i * 11.4, i % 9 === 8 ? 70 : r.range(122, 132), 3.4); c.font = `bold 22px ${SERIF}`; c.fillStyle = 'rgba(34,26,20,.88)'; c.fillText('22-го августа', w / 2, 466); });
   inBox(c, AT.hide, (w, h) => { c.fillStyle = '#6a4024'; c.fillRect(0, 0, w, h); speck(c, [0, 0, w, h], 96, 900, '34,16,6', '176,120,74', .16); });
   // глобус: материки по старой карте, пергамент потемнел
