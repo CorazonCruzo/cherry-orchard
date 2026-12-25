@@ -23,7 +23,7 @@ const vertex = /* glsl */`
     float h = position.y, x = position.x;
     vec2 xz = root.xz + (side*x + front*position.z)*scale.x;
     vec3 wp = vec3(xz.x, root.y + h*scale.y, xz.y);
-    vNormalW = normalize(vec3(side.x*x, (h-2.45)*1.25, side.y*x) + vec3(front.x,.32,front.y)*1.45);
+    vNormalW = normalize(vec3(side.x*x, (h-2.55)*1.25, side.y*x) + vec3(front.x,.32,front.y)*1.45);
     #ifndef SHADOW
       float flex = smoothstep(.25, 2.9, length(vec2(x, h-.6)));
       float s = swayAt(wp.xz), phase = dot(wp, vec3(1.35, 1.62, 1.12));
@@ -37,12 +37,12 @@ const vertex = /* glsl */`
 function relief(map, width, height, rootU, rootV) {
   // Не поворачиваемся вслед за поворотом головы. При обходе точка опоры
   // остаётся на месте, а уступы кроны и края получают разную глубину.
-  const g = new THREE.PlaneGeometry(1, 1, 12, 8);
+  const g = new THREE.PlaneGeometry(1, 1, 16, 12);
   const { uv, position } = g.attributes;
   for (let i = 0; i < uv.count; i++) {
     const x = (uv.getX(i) - rootU) * width, y = (uv.getY(i) - rootV) * height;
-    const z = Math.max(0, 1 - (x*x + (y-2.7)**2) / 5.5);
-    position.setXYZ(i, x, y, z * (.6 + .14*Math.sin(3*x + y)*Math.cos(4*y)));
+    const z = Math.max(0, 1 - (x*x + (y-2.55)**2) / 4.5);
+    position.setXYZ(i, x, y, z * (.71 + .19*Math.sin(3*x + y)*Math.cos(4*y)));
   }
   const uniforms = { ...G, tTree: { value: map } };
   const mat = new THREE.ShaderMaterial({
@@ -82,10 +82,17 @@ function relief(map, width, height, rootU, rootV) {
 
 export function plantRows(stand, spots) {
   // Координаты пятки ствола в исходных снимках, UV от левого нижнего угла.
-  const low = relief(ASSETS.vladimirskaya, 5.58, 3.72, 858/1536, 24/1024);
-  const high = relief(ASSETS.shubinka, 4.36, 4.36, 492/1254, 12/1254);
-  const rows = [[], []];
-  for (const t of spots) rows[Number(Math.sin(t.ry*2.5) < .12)].push(t);
-  stand.plant(rows[0], low);
-  stand.plant(rows[1], high);
+  const forms = [
+    relief(ASSETS.vladimirskaya, 4.58, 4.13, .505, .011),
+    relief(ASSETS.shubinka, 4.24, 4.14, .502, .014),
+    relief(ASSETS.lyubskaya, 4.15, 4.56, .462, .003),
+  ];
+  const rows = forms.map(() => []);
+  for (const t of spots) {
+    const i = Math.floor(t.ry * 15 / (2*Math.PI)) % forms.length;
+    // Ограничиваем общий рост с учётом масштаба и вытянутости силуэта.
+    const sy = THREE.MathUtils.clamp(t.s*t.sy, .89, i === 2 ? 1.06 : 1.15) / t.s;
+    rows[i].push({...t, sy});
+  }
+  forms.forEach((form, i) => stand.plant(rows[i], form));
 }

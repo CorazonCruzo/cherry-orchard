@@ -2,6 +2,7 @@
 // на собственных цветоножках и по отдельности сложенные вдоль жилки листья.
 import * as THREE from 'three';
 import { V, rng, tube, merge, mesh, TAU, smooth, lerp } from '../core/util.js';
+import { pathX, pathHalf } from './layout.js';
 import { scaffold } from './cherry-form.js';
 
 const up = V(0, 1, 0);
@@ -21,7 +22,7 @@ function daylight(buds) {
   for (const b of buds) {
     const p = b.p.clone().sub(origin).multiplyScalar(1/step).round();
     b.cell = p.x + w*(p.y + h*p.z);
-    mass[b.cell] += b.count*.015;
+    mass[b.cell] += b.count*.0095;
   }
   const axes = [];
   for (const [stride,size] of [[1,w],[w,h],[w*h,d]]) {
@@ -52,39 +53,63 @@ function crownGeometry(buds, random, leaf) {
     ], 3));
     g.setIndex([0,1,6, 0,6,2, 6,1,3, 2,6,4, 6,3,5, 4,6,5,  0,1,5, 0,5,4]);
   } else {
-    // Чашечка с черешком от узла побега до завязи. Ось z смотрит от побега.
-    g.setAttribute('position', new THREE.Float32BufferAttribute([
-      0,0,0, -.5,-.5,.18, .5,-.5,.17, .5,.5,.23, -.5,.5,.19,
-      -.026,0,-1, .026,0,-1, 0,0,.04,
-    ], 3));
-    g.setIndex([0,1,2, 0,2,3, 0,3,4, 0,4,1, 5,6,7,  1,2,3, 1,3,4]);
+    // У пяти лепестков свои сгибы и высота. В макроснимке первый смотрит вверх.
+    const vertices = [0,0,0], indices = [];
+    for (let i=0; i<10; i++) {
+      const angle = Math.PI/2 + i*TAU/10;
+      vertices.push(.54*Math.cos(angle), .54*Math.sin(angle),
+        i%2 ? .215 : .105+.035*Math.sin(i*2));
+      indices.push(0,i+1,(i+1)%10+1);
+    }
+    // Цветоножка и расширяющееся под венчиком ложе. Последние два
+    // треугольника сохраняют тот же центр и всю текстуру при удалении.
+    vertices.push(-.022,0,-1, .022,0,-1, 0,0,-.04,
+      0,0,-.26, -.095,0,0, .095,0,0,
+      -.5,-.5,0, .5,-.5,0, .5,.5,0, -.5,.5,0);
+    indices.push(11,12,13, 14,15,16);
+    g.userData.cup = indices.length;
+    indices.push(0,17,18, 0,18,19, 0,19,20, 0,20,17, 11,12,13);
+    indices.push(17,18,19, 17,19,20);
+    g.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));
+    g.setIndex(indices);
   }
-  const sites = [], sides = [], axes = [], light = [];
+  const amount = buds.reduce((n,b) => n + (leaf ? b.leaves : b.count),0);
+  const sites = new THREE.InstancedBufferAttribute(new Float32Array(amount*4),4);
+  // Позиция остаётся точной. Для единичных векторов и длин до 5 см
+  // шаг 1/32767 (около 0,03 мм) достаточен, для рассеянного света — 1/127.
+  const sides = new THREE.InstancedBufferAttribute(new Int16Array(amount*4),4,true);
+  const axes = new THREE.InstancedBufferAttribute(new Int16Array(amount*4),4,true);
+  const light = new THREE.InstancedBufferAttribute(new Int8Array(amount*4),4,true);
+  let index = 0;
   const bounds = new THREE.Box3();
   for (const b of buds) {
     const count = leaf ? b.leaves : b.count;
     if (!count) continue;
-    bounds.expandByPoint(b.p);
+    const tip = leaf && b.tip;
+    const site = tip ? tip.p : b.p;
+    const dir = tip ? tip.dir : b.dir;
+    bounds.expandByPoint(site);
     let angle = random()*TAU;
     for (let i=0; i<count; i++) {
-      angle += 2.4 + random.range(-.5,.5);
-      const a = lateral(b.dir, angle);
-      const axis = a.addScaledVector(b.dir, random.range(-.4,1.2));
-      axis.y += random.range(-.38,.58);
-      axis.normalize();
+      angle += 2.4 + random.range(-.24,.24);
+      const h = leaf ? (tip ? random.range(.22,.96) : random.range(-.95,.24))
+        : 1 - (i+random.range(.05,.85))*1.22/count;
+      const axis = lateral(dir,angle).multiplyScalar(Math.sqrt(1-h*h)).addScaledVector(dir,h);
       const side = lateral(axis, leaf ? random.gauss()*.75 : random()*TAU);
-      const size = leaf ? random.range(.037,.078) : b.size * random.range(.77,1.16);
-      const stem = leaf ? 0 : random.range(.014,.034);
-      sites.push(b.p.x,b.p.y,b.p.z,b.flex);
-      sides.push(side.x,side.y,side.z, size);
-      axes.push(axis.x,axis.y,axis.z,stem);
-      light.push(b.normal.x,b.normal.y,b.normal.z,b.sky);
+      const size = leaf ? random.range(.031,.052) : b.size * random.range(.86,1.11);
+      const stem = leaf ? 0 : random.range(.023,.035) + .011*h;
+      sites.setXYZW(index,site.x,site.y,site.z,tip ? tip.flex : b.flex);
+      sides.setXYZW(index,side.x,side.y,side.z,size);
+      axes.setXYZW(index,axis.x,axis.y,axis.z,stem);
+      light.setXYZW(index,b.normal.x,b.normal.y,b.normal.z,b.sky);
+      index++;
     }
   }
-  for (const [name, values] of Object.entries({ aSite: sites, aSide: sides, aAxis: axes, aLight: light })) {
-    g.setAttribute(name, new THREE.InstancedBufferAttribute(new Float32Array(values), 4));
-  }
-  g.instanceCount = sites.length / 4;
+  g.setAttribute('aSite',sites);
+  g.setAttribute('aSide',sides);
+  g.setAttribute('aAxis',axes);
+  g.setAttribute('aLight',light);
+  g.instanceCount = amount;
   g.boundingSphere = bounds.getBoundingSphere(new THREE.Sphere());
   g.boundingSphere.radius += .38;
   g.boundingBox = bounds.expandByScalar(.1);
@@ -95,186 +120,192 @@ function crownGeometry(buds, random, leaf) {
 // совпадает с двумя дальними треугольниками, переключаем диапазон индексов.
 // Учитываем приближение объектива, включая отдельную камеру зеркала.
 function useCrownDetail(m) {
-  const g = m.geometry, end = g.index.count - 6;
+  const g = m.geometry, flat = g.index.count - 6, cup = g.userData.cup ?? flat;
   const eye = V();
   m.onBeforeRender = (renderer, scene, camera) => {
     eye.setFromMatrixPosition(camera.matrixWorld).sub(m.position);
-    const distance = g.boundingBox.distanceToPoint(eye);
     const zoom = camera.projectionMatrix.elements[5] * .445;
-    const detail = 1 - smooth(2.65*zoom, 4.1*zoom, distance);
-    m.material.uniforms.uDetail.value = detail;
+    const distance = g.boundingBox.distanceToPoint(eye)/zoom;
+    const detail = 1 - smooth(2.65,4.1,distance);
+    const folds = 1 - smooth(1.83,2.65,distance);
+    m.material.uniforms.uDetail.value.set(detail,folds);
     m.material.uniformsNeedUpdate = true;
-    if (detail > 0) g.setDrawRange(0, end);
-    else g.setDrawRange(end, 6);
+    if (detail === 0) g.setDrawRange(flat,6);
+    else if (folds === 0 && cup < flat) g.setDrawRange(cup,flat-cup);
+    else g.setDrawRange(0,cup);
   };
-  m.onBeforeShadow = () => g.setDrawRange(0, end);
+  m.onBeforeShadow = () => g.setDrawRange(0,cup);
 }
 
 export function plantCherry(group, tree, materials) {
-  const { seed, p, s, ry, tall } = tree;
-  const random = rng(seed), grain = rng(seed+901), wood = [], buds = [], limbs = [];
+  const { seed, p } = tree;
+  const random = rng(seed), grain = rng(seed+901), wood = [], buds = [];
+  const limbs = scaffold(tree);
 
-  // Форма ветвей задаётся в локальных координатах, ветер — в мировых.
-  // Низкие сучья огибают скамью, ступеньки и просвет к столу.
-  const shape = q => {
-    const x = q.x + p.x, z = q.z + p.z;
-    const seat = smooth(2.3, .9, Math.hypot(x+.1,z+7.3));
-    const walk = smooth(1.65, .7, Math.abs(x-3.4));
-    const lift = Math.max(seat, walk*.83);
-    q.y += lift * (.51+.44*smooth(2.6,1.2,q.y)) * smooth(.72,1.42,q.y);
-    return q;
-  };
+  // Задаём высоту прохода мягкой огибающей. Прикладываем её один раз
+  // ко всем точкам до интерполяции, чтобы ветвь не переламывалась у дорожки.
+  function clearance(q) {
+    const x = q.x+p.x, z = q.z+p.z;
+    const walk = smooth(.62, .02, Math.abs(x-pathX(z))-pathHalf(z));
+    const seat = smooth(1.65,.9,Math.hypot(x+.12,z+7.34));
+    const blanket = smooth(1.16,.38,Math.hypot(x+2.18,z+6.58));
+    return Math.max(2.23*walk, 2.1*seat, 1.46*blanket);
+  }
+
   function limb(points, radii, bends, sides, steps) {
-    const n = points.length-1, phase = random()*TAU;
+    const n = points.length-1, phase = grain()*TAU;
     const sample = (a,t) => {
       const i = Math.min(n-1, Math.floor(t*n));
       return lerp(a[i], a[i+1], t*n-i);
     };
-    const old = radii[0] > .026;
-    const knots = old ? points.map((_,i) => ({
-      t:(i+grain.range(-.32,.32))/n, angle:grain()*TAU,
-      rise:grain.range(.09,.38), width:grain.range(.12,.27)/n,
+    const trunk = radii[0] > .045;
+    const knots = trunk ? points.map((_,i) => ({
+      t: (i+grain.range(-.3,.3))/n, angle: grain()*TAU, rise: grain.range(.05,.17),
     })) : [];
-    // Продольные гребни древесины закручиваются вокруг старых глазков.
-    // На сучьях второго порядка сохраняем мелкий излом в каждом междоузлии.
-    if (old) steps = n*9;
     const g = tube(points, t => sample(radii,t), sides, {
-      steps, caps: false, uvScale: [Math.max(1,Math.round(radii[0]*TAU/.64)),1/.64],
-      rough: !old ? null : (i,j,l) => {
-        const t = i/steps;
-        const a = TAU*j/sides + .61*Math.sin(3*l+phase) + .22*Math.cos(7*l);
-        const join = t*n;
-        const flare = .205*Math.exp(-Math.pow((join-.19)/.34,2));
-        let relief = flare + .069*Math.sin(35*l + phase + 2*a) + .032*Math.cos(59*l+5*a);
+      steps, caps: false, uvScale: [1, 1/.48],
+      rough: !trunk ? null : (i,j,l) => {
+        const t = i/steps, a = TAU*j/sides + .22*Math.sin(3*l+phase);
+        let relief = .09*Math.exp(-Math.pow((t*n-.16)/.46,2));
         for (const knot of knots) {
-          const dt = (t-knot.t)/knot.width;
+          const dt = (t-knot.t)*n*6;
           if (Math.abs(dt) > 3) continue;
-          const ring = dt*dt + 3*(1-Math.cos(a-knot.angle));
+          const ring = dt*dt + 4*(1-Math.cos(a-knot.angle));
           relief += knot.rise*(Math.exp(-ring*.68)-1.14*Math.exp(-ring*5));
         }
-        return 1 + relief + .117*Math.sin(a*3+phase+l*4) + .065*Math.cos(5*a-l*3)
-          + .042*Math.sin(9*a+l*7) + .056*Math.sin(17*l+phase+a*2);
+        return 1 + relief + .036*Math.sin(a*3+phase+l*2) + .018*Math.cos(5*a-l*3)
+          + .012*Math.sin(9*a+l*7) + .012*Math.sin(24*l+phase+a*2);
       },
     });
     const uv = g.attributes.uv, flex = new Float32Array(uv.count);
     for (let i=0; i<uv.count; i++) {
       const t = Math.floor(i/(sides+1))/(steps || n);
       flex[i] = sample(bends,t);
-      uv.setY(i, uv.getY(i) + phase + .035*Math.sin(uv.getX(i)*TAU*2+phase+t*3));
+      uv.setY(i, uv.getY(i) + phase + .006*Math.sin(uv.getX(i)*TAU*2+phase+t*3));
     }
     g.setAttribute('aFlex', new THREE.BufferAttribute(flex, 1));
     wood.push(g);
   }
 
-  function bloom(q, dir, flex, tip) {
-    const count = random() < .095 ? 0 : random.int(3,6);
-    buds.push({ p:q, dir, flex, count, leaves: (tip || !count) ? random.int(3,5) : random.int(0,2),
-      size: random.range(.032,.046) });
+  // Зонтики чередуются по спирали. У каждого общий узел и своё направление,
+  // крайние цветоножки короче и расходятся шире центральных.
+  function bloom(q, tangent, roll, flex, tip) {
+    const dir = lateral(tangent,roll).addScaledVector(tangent,tip ? 1.5 : random.range(-.34,.63));
+    dir.y += random.range(-.32,.36);
+    buds.push({ p:q, dir:dir.normalize(), flex, tip, count:random.int(4,8),
+      leaves: tip ? random.int(4,6) : Number(random()<.47), size:random.range(.034,.046) });
   }
 
   function shoot(base, baseFlex, dir, length, sideShoot) {
-    const n = sideShoot ? 4 : 7, pts = [base], bends = [baseFlex], radii = [];
-    const curl = lateral(dir, random()*TAU), arch = random.range(.06,.28);
+    const n = sideShoot ? 4 : 6, pts = [base], bends = [baseFlex], radii = [];
+    const curl = lateral(dir, random()*TAU);
+    const sag = random.range(.23,.54) + .38*smooth(2.8,1.3,base.y);
+    const floor = clearance(base);
     for (let i=1; i<=n; i++) {
       const t = i/n;
-      const v = dir.clone().addScaledVector(curl, t*.55 + random.gauss()*.135);
-      v.y += arch*(1-2*t) + random.gauss()*.09;
-      const q = pts[i-1].clone().addScaledVector(v.normalize(),length/n);
-      if (Math.hypot(q.x+p.x+.16, q.z+p.z+7.45)<1.22) q.y = Math.max(q.y,2.1);
+      const v = dir.clone().addScaledVector(curl, t*.34 + random.gauss()*.095);
+      v.y += sag*(.42-1.68*t*t) + random.gauss()*.065;
+      // На краю купола верхние кончики постепенно отклоняются наружу
+      // и вниз. У оси остаются длинные побеги, тянущиеся прямо к свету.
+      const prev = pts[i-1];
+      const edge = smooth(.75,1.95,Math.hypot(prev.x,prev.z)/tree.width);
+      const high = smooth(2.75,3.65,prev.y/tree.s);
+      v.y -= .78*edge*high;
+      const q = prev.clone().addScaledVector(v.normalize(),length/n);
+      const limit = Math.max(.55, clearance(q));
+      // Сохраняем дугу над проходом и не поднимаем заново уже поднятое основание.
+      q.y = Math.max(q.y, limit - Math.max(0,floor-base.y)*(1-t));
       pts.push(q);
-      bends.push(baseFlex + (sideShoot ? .44 : .34)*t*t);
+      bends.push(baseFlex + (sideShoot ? .39 : .34)*t*t);
     }
-    for (let i=0; i<=n; i++) radii.push(lerp(sideShoot ? .0031 : .008, .0008, i/n));
+    for (let i=0; i<=n; i++) radii.push(lerp(sideShoot ? .0025 : .005, .00072, i/n));
     limb(pts,radii,bends,3,0);
-    const count = Math.round(length*random.range(21,33));
-    for (let j=0;j<count;j++) {
-      const t = (.055+.945*(j+random.range(.1,.95))/count)*n, i = Math.floor(t);
-      if (!sideShoot && t < 2.5 && random() < .8) continue;
+    const count = Math.round(length*random.range(26,34));
+    const tip = { p:pts[n], dir:pts[n].clone().sub(pts[n-1]).normalize(), flex:bends[n] };
+    let roll = random()*TAU;
+    for (let j=0; j<count; j++) {
+      const t = (.035+(.96-.017/length)*(j+random.range(.15,.86))/count)*n, i = Math.floor(t);
       const a = pts[i], b = pts[i+1];
-      bloom(a.clone().lerp(b,t-i),b.clone().sub(a).normalize(),lerp(bends[i],bends[i+1],t-i), j===count-1);
+      bloom(a.clone().lerp(b,t-i),b.clone().sub(a).normalize(),roll += 2.4 + random.gauss()*.35,
+        lerp(bends[i],bends[i+1],t-i), j===count-1 ? tip : null);
     }
     if (sideShoot) return;
     let angle = random()*TAU;
     for (let j=1; j<=n; j++) {
-      if (random()<.15) continue;
+      if (random()<.17) continue;
       const v = pts[j].clone().sub(pts[j-1]).normalize();
-      const side = lateral(v, angle += 2.4 + random.gauss()*.3);
-      v.multiplyScalar(random.range(.5,1.4)).add(side);
-      v.y += random.range(-.45,.6);
-      shoot(pts[j],bends[j],v.normalize(),random.range(.24,.54)*(1-j*.036),true);
+      const side = lateral(v, angle += 2.4 + random.gauss()*.32);
+      v.multiplyScalar(random.range(.72,1.68)).add(side);
+      v.y += random.range(-.2,.26);
+      shoot(pts[j],bends[j],v.normalize(),random.range(.22,.45)*(1-j*.025),true);
     }
   }
 
-  for (const [parent,index,...nodes] of scaffold(tall)) {
-    const pts = [], radii = [], bends = [];
-    if (parent !== null) {
-      const fork = limbs[parent];
-      pts.push(fork.pts[index]);
-      radii.push(nodes[0][3]*.011);
-      bends.push(fork.bends[index]);
-    }
-    for (const [x,y,z,r] of nodes) {
-      const a = V(x,y,z).multiplyScalar(s*.01).applyAxisAngle(up,ry);
-      if (parent !== null && pts.length === 1) {
-        // Первые сантиметры сук следует за направлением роста ствола.
-        const leader = limbs[parent].pts;
-        const dir = leader[index].clone().sub(leader[index-1]).normalize();
-        a.addScaledVector(dir,.05);
+  for (const {points, radii, leader} of limbs) {
+    const n = points.length-1;
+    const bends = radii.map(r => .24*(1-smooth(.003,.035,r)));
+    if (!leader) {
+      bends[0] = 0;
+      for (let j=1; j<=n; j++) {
+        const q = points[j];
+        q.y += Math.max(0,clearance(q)+.07-q.y)*smooth(0,.55,j/n);
       }
-      a.y += .33*smooth(1.27,3.05,a.y);
-      a.x += tree.lean * smooth(.15,2.7,a.y);
-      if (y>110) {
-        a.add(V(random.gauss()*.038, random.gauss()*.041, random.gauss()*.051));
-        shape(a);
-      }
-      pts.push(a);
-      radii.push(.01*r*(.67 + .35*smooth(2,10,r)));
-      bends.push(.28*(1-smooth(0,6,r)));
     }
-    const n = pts.length-1;
-    limbs.push({pts,bends});
-    limb(pts,radii,bends,parent===null ? 18 : 11,n*4);
+    limb(points,radii,bends,leader ? 18 : 8,leader ? n*9 : n*3);
+    if (points[0].y < 0) {
+      for (let i=0; i<4; i++) {
+        const a = i*TAU/4 + random.range(-.32,.32);
+        const root = V(Math.cos(a),0,Math.sin(a));
+        const foot = points[0].clone().lerp(points[1],.35);
+        limb([foot.clone().setY(.15), foot.clone().addScaledVector(root,.095).setY(.056),
+          foot.addScaledVector(root,.3).setY(-.055)], [.036,.029,.01],[0,0,0],8,7);
+      }
+    }
+
+    const curve = new THREE.CatmullRomCurve3(points);
+    const count = leader ? 9 : random.int(5,7);
+    const start = leader ? (points.findIndex(v => v.y>1.38)-.45)/n : .13;
     let angle = random()*TAU;
-    const curve = new THREE.CatmullRomCurve3(pts);
-    const start = parent===null ? 8 : Math.max(0,n-5);
-    const count = random.int(7,11) + (parent === null ? 6 : 0);
     for (let i=0; i<count; i++) {
-      const t = i===count-1 ? 1 : lerp(start/n,.97,(i+random())/count);
+      const t = i===count-1 ? 1 : lerp(start,.98,(i+random())/count);
       const k = Math.min(Math.floor(t*n),n-1);
       const q = curve.getPoint(t), dir = curve.getTangent(t);
-      const side = lateral(dir,angle += 2.4 + random.gauss()*.55);
-      if (i<count-1) dir.multiplyScalar(random.range(.12,1.2)).add(side);
-      dir.y += random.range(-.73,.86) + .25*smooth(2.2,1.4,q.y);
-      if (q.y > 3.2) dir.y -= .36;
-      const len = random.range(.36,.79);
-      shoot(q,lerp(bends[k],bends[k+1],t*n-k),dir.normalize(),len,false);
+      const side = lateral(dir,angle += 2.4 + random.gauss()*.36);
+      if (i<count-1) dir.multiplyScalar(random.range(.72,1.64)).add(side);
+      dir.y += random.range(-.24,.33);
+      if (q.y<1.95) dir.y -= .26;
+      const length = random.range(.4,.7) * (1-.20*smooth(2.9,3.5,q.y));
+      shoot(q,lerp(bends[k],bends[k+1],t*n-k),dir.normalize(),length,false);
+    }
+    // Короткие плодовые веточки в глубине купола.
+    for (let k=1; k<n; k++) {
+      if (points[k].y < 1.28 || random() < .18) continue;
+      const t = random.range(.14,.86), f = (k+t)/n;
+      const tangent = curve.getTangent(f);
+      const dir = lateral(tangent,random()*TAU).addScaledVector(tangent,.66);
+      shoot(curve.getPoint(f),lerp(bends[k],bends[k+1],t),dir.normalize(),random.range(.14,.32),true);
     }
   }
-  for (let i=0;i<6;i++) {
-    const a = i*TAU/6 + random.range(-.23,.23);
-    const foot = V(Math.cos(a),0,Math.sin(a));
-    limb([limbs[0].pts[1], foot.clone().multiplyScalar(.18).setY(.08), foot.multiplyScalar(.51).setY(-.094)],
-      [.07,.052,.02],[0,0,0],8,7);
-  }
-  // Короткие шпорцы вдоль старой древесины, между крупными разветвлениями.
-  for (const {pts,bends} of limbs) {
-    const curve = new THREE.CatmullRomCurve3(pts);
-    const n = pts.length-1;
-    for (let k=0; k<n; k++) {
-      if (pts[k].y < 1.52 || grain() < .34) continue;
-      const t = grain.range(.14,.86), f = (k+t)/n;
-      const at = curve.getPoint(f), tangent = curve.getTangent(f);
-      const flex = lerp(bends[k],bends[k+1],t);
-      const dir = lateral(tangent,grain()*TAU).addScaledVector(tangent,.72);
-      dir.y += grain.range(-.47,.22);
-      const size = grain.range(.19,.43);
-      shoot(at,flex,dir.normalize(),size,true);
+
+  // У концов двух длинных дуг идут вниз тонкие прошлогодние веточки.
+  for (const {points, pendant} of limbs) {
+    if (!pendant) continue;
+    const tip = points.at(-1);
+    for (let i=-1; i<=1; i++) {
+      const dir = V(i*.57, -.74, Math.sign(tip.z)*.68).normalize();
+      shoot(tip,.24,dir,pendant*random.range(.85,1.15),false);
     }
   }
   daylight(buds);
   const parts = [[merge(wood,{aFlex:1}), materials.bark,'ствол и побеги'],
-    [crownGeometry(buds,random,true), materials.leaf,'листва'],
-    [crownGeometry(buds,random,false), materials.flower,'цветки']];
+    [crownGeometry(buds,random,true), materials.leaf,'листва']];
+  // У зрителя под ветвями ближняя часть требует рельефа каждого лепестка,
+  // дальнюю часть этого же дерева можно отрисовать более коротким списком индексов.
+  const sections = Array.from({length:8}, () => []);
+  for (const b of buds) sections[(b.p.x>0) + 2*(b.p.z>0) + 4*(b.p.y>2.36)].push(b);
+  for (const section of sections) if (section.length) {
+    parts.push([crownGeometry(section,random,false),materials.flower,'цветки']);
+  }
   for (const [geometry, material, name] of parts) {
     const m = mesh(geometry,material,{name:'вишня у веранды · '+name});
     m.position.copy(p);

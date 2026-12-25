@@ -14,10 +14,10 @@ import { std } from '../render/shading.js';
 
 const at = (x, z) => V(x, groundY(x, z) - .04, z);
 export const HEROES = [
-  { x: -3.75, z: -5.7, seed: 11, s: 1.12, ry: .39, lean:.22 },
-  { x: 1.05, z: -6.5, seed: 27, s: 1.16, ry: -1.06, lean:-.37 },
-  { x: 6.5, z: -5.9, seed: 8, s: 1.13, ry: -.52, lean:-.19, tall: true },
-  { x: -8.3, z: -4.4, seed: 63, s: 1.08, ry: 1.14, lean:.08, tall: true },
+  { x: -3.47, z: -5.72, seed: 11, form: 'fork', s: 1.01, width: 1.04, ry: -.32, lean: -.04 },
+  { x: 1.30, z: -6.36, seed: 27, form: 'fan', s: .97, width: 1.02, ry: -.55, lean: .025 },
+  { x: 6.32, z: -6.15, seed: 8, form: 'fork', s: 1.08, width: .97, ry: .37, lean: .07 },
+  { x: -8.04, z: -4.65, seed: 63, form: 'pair', s: .95, width: 1.09, ry: .86, lean: -.07 },
 ];
 
 export function plan() {

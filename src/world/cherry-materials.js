@@ -18,22 +18,24 @@ const bend = /* glsl */`
   }`;
 
 function bark() {
-  const old = ASSETS.oldBark;
+  const map = ASSETS.oldBark;
   const m = std({
-    map: old, bumpMap: old, bumpScale: .023, color: 0xe6cfc1, roughness: .91,
+    map, bumpMap: map, bumpScale: .004, color: 0xd5e7d7, roughness: .58,
   }, {
     vPars: bend+'\nattribute float aFlex; varying float vAge; vec3 gSway;',
     vMain: `gSway = bendAt((modelMatrix*vec4(position,1.)).xyz, aFlex);
       transformed += gSway; vAge = 1. - smoothstep(.0,.34,aFlex);`,
     fPars: 'varying float vAge; uniform vec3 uAmbSky;',
     fColor: `{
-      vec3 flakes = texture2D(map, vMapUv*.38+vec2(.32,.18)).rgb;
-      float lichen = smoothstep(.17,.34, flakes.g)*smoothstep(.12,.24,diffuseColor.g);
-      diffuseColor.rgb = mix(vec3(.093,.039,.019), diffuseColor.rgb, .48+.52*vAge);
-      diffuseColor.rgb *= .64+flakes.g*2.65;
-      diffuseColor.rgb += vec3(.12,.15,.085)*lichen*vAge;
+      float lenticel = smoothstep(.035,.126,diffuseColor.g);
+      float mottling = texture2D(map, vMapUv*vec2(2.,.26) + .31).r;
+      diffuseColor.rgb *= mix(vec3(.63,.8,.79),vec3(1.46,1.5,1.37),lenticel);
+      diffuseColor.rgb *= .73 + 2.15*mottling;
+      diffuseColor.rgb = mix(vec3(.075,.035,.014), diffuseColor.rgb, .45+.55*vAge);
     }`,
-    fEnd: 'outgoingLight += diffuseColor.rgb * (.11+.15*vAge)*uAmbTint*min(1.,uAmbSky.g*1.5);',
+    fEnd: `vec3 worldNormal = inverseTransformDirection(normal, viewMatrix);
+      float skylight = clamp(.54 + .44*dot(worldNormal,uSunDir),0.,1.);
+      outgoingLight += diffuseColor.rgb * (.08+.45*skylight*vAge)*uAmbTint*min(1.,uAmbSky.g*1.5);`,
     soft: true, still: true, shade: false,
   });
   m.userData.depth = shadowTwin(m, {still:true});
@@ -44,7 +46,8 @@ const vertex = /* glsl */`
   ${WIND_GLSL}
   ${bend}
   attribute vec4 aSite, aAxis, aSide, aLight;
-  uniform float uBloomAmt, uDetail;
+  uniform float uBloomAmt;
+  uniform vec2 uDetail;
   varying vec2 vUv;
   varying float vSeed;
   varying vec3 vWPos, vNW;
@@ -56,9 +59,10 @@ const vertex = /* glsl */`
     vec3 x = aSide.xyz, axis = aAxis.xyz;
     float seed = fract(dot(axis,vec3(5.27,3.19,8.24)));
     float size = aSide.w;
-    float detail = 1.;
+    float detail = 1., folds = 1.;
     #ifndef STILL
-      detail = uDetail;
+      detail = uDetail.x;
+      folds = uDetail.y;
       float flutter = sin(uTime*(4.1+seed*2.3) + 23.*seed + p.x);
       axis = normalize(axis + uWind.z*flutter*.14*x);
     #endif
@@ -69,11 +73,13 @@ const vertex = /* glsl */`
       vUv = vec2(position.x*2.+.5, position.y);
     #else
       size *= smoothstep(seed*.85,seed*.85+.15,uBloomAmt);
-      bool stem = gl_VertexID >= 5;
-      float depth = mix(.18,max(0.,position.z),detail);
-      vec3 offset = (x*position.x*(stem ? detail : 1.) - n*position.y + axis*depth)*size;
+      bool stem = gl_VertexID >= 11 && gl_VertexID < 17;
+      float cup = .32*max(abs(position.x),abs(position.y));
+      float depth = mix(.09,mix(cup,max(0.,position.z),folds),detail);
+      float width = gl_VertexID >= 14 ? folds : detail;
+      vec3 offset = (x*position.x*(stem ? width : 1.) - n*position.y + axis*depth)*size;
       offset += axis * (aAxis.w*(1.+min(0.,position.z)));
-      vNW = axis - .66*(position.x*x - n*position.y);
+      vNW = axis - (.55 + 2.*depth)*(position.x*x - n*position.y);
       vUv = stem ? vec2(-1.) : position.xy+.5;
     #endif
     vLight = aLight; vSeed = seed;
@@ -95,8 +101,9 @@ const fragment = /* glsl */`
   varying vec4 vLight, vShadow;
   void main() {
     vec4 flower = texture2D(tFlower,vUv);
-    bool stem = vUv.x < 0.;
+    bool stem = vUv.x < -.5;
     float mask = stem ? 1. : smoothstep(.12, .8, flower.a);
+    if (!stem && max(abs(vUv.x-.5),abs(vUv.y-.5)) > .5) discard;
     if (mask < .03) discard;
     vec3 normal = normalize(gl_FrontFacing ? vNW : -vNW);
     float sky = vLight.w;
@@ -109,22 +116,23 @@ const fragment = /* glsl */`
     }
     // В толще кроны свет ещё проходит через несколько слоёв лепестков.
     float aperture = clamp(.56+.56*dot(macro,L),.08,1.);
-    float through = .036 + .27*aperture*sky;
+    float through = .052 + .36*aperture*sky;
     sun = mix(through, .48+.52*aperture, sun);
     #ifdef LEAF
-      vec3 albedo = flower.rgb*mix(vec3(.34,.47,.56),vec3(.89,1.05,.93),vSeed*vSeed);
+      vec3 albedo = flower.rgb*mix(vec3(.55,.61,.72),vec3(.97,1.06,.94),vSeed*vSeed);
       float direct = max(dot(normal,L),0.);
       float back = max(dot(-normal,L),0.);
       vec3 c = albedo*(mix(uAmbGnd,uAmbSky,.67)*(.26+.72*sky)
         + uSunCol*sun*.3183*(.23 + .71*direct + .96*back));
     #else
-      vec3 albedo = flower.rgb * mix(vec3(1.,.924,.92),vec3(1.07,1.06,1.035),vSeed);
+      vec3 albedo = flower.rgb * mix(vec3(.99,.98,.89),vec3(1.07,1.084,1.01),vSeed);
       if(!gl_FrontFacing) {
         float sepals = 1.-smoothstep(.045,.20,length(vUv-.5));
         albedo = mix(albedo,vec3(.29,.32,.075),sepals);
       }
       vec3 N = normalize(mix(macro,normal,.39));
-      vec3 c = cherryIndirect(albedo,macro,sky,uCherryLight.x,uCherryLight.y)*(.24+.82*sky)
+      vec3 pearl = mix(vec3(.94,1.,1.08),vec3(1.06,1.035,.94),sky);
+      vec3 c = cherryIndirect(albedo,macro,sky,uCherryLight.x,uCherryLight.y)*pearl*(.42+.93*sky)
              + cherryDirect(albedo,N,normal,L,V,uSunCol,sun,uCherryLight.z);
       if (stem) c = vec3(.17,.19,.038)*(uAmbSky*.65 + uSunCol*.26*sun);
     #endif
@@ -133,7 +141,7 @@ const fragment = /* glsl */`
 
 function flora(leaf) {
   const defines = leaf ? { LEAF: 1 } : {};
-  const uniforms = { ...G, uDetail: {value:1}, tFlower: { value: leaf ? ASSETS.leaf : ASSETS.flower } };
+  const uniforms = { ...G, uDetail: {value:new THREE.Vector2(1,1)}, tFlower: { value: leaf ? ASSETS.leaf : ASSETS.flower } };
   const mat = new THREE.ShaderMaterial({
     side: THREE.DoubleSide, uniforms, defines, vertexShader:vertex, fragmentShader:fragment, alphaToCoverage: true,
   });
