@@ -54,6 +54,16 @@ export class Soundscape {
   /** Бой: пружинный гонг внутри корпуса. */
   strike(n = 1) { if (!this.on || !this.ctx) return; const c = this.ctx; for (let i = 0; i < n; i++) [[1, 1, 1.5], [2.76, .42, .8], [5.4, .22, .4], [.5, .22, 1.8]].forEach(([k, a, d]) => { const t = c.currentTime + .03 + i * 1.35, o = c.createOscillator(), g = c.createGain(); o.frequency.value = 392 * k; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.10 * a, t + .004); g.gain.setTargetAtTime(0, t + .01, d * .55); o.connect(g).connect(this.clockPan); o.start(t); o.stop(t + d * 4); }); }
   grassStep() { if (!this.on || !this.ctx) return; this.burst(this.white, { f: 2600, f1: 1500, q: .6, a: .03, d: .12, gain: .035 }); }
+  boughShake(at) {
+    if (!this.on || !this.ctx) return;
+    const p = this.panner(2.6, .85);
+    this.place(p, at[0], at[1], at[2]);
+    this.burst(this.pink, { f: 420, f1: 980, q: .7, a: .018, d: .24, gain: .18, p, wet: .28 });
+    this.burst(this.white, { f: 2600, f1: 4200, q: .55, a: .02, d: .26, gain: .11, p, wet: .22 });
+    this.burst(this.white, { f: 3400, f1: 2100, q: .65, a: .05, d: .32, gain: .085, p, wet: .24, at: .13 });
+    this.burst(this.white, { f: 2900, f1: 1800, q: .6, a: .06, d: .28, gain: .055, p, wet: .20, at: .28 });
+    setTimeout(() => { try { p.disconnect(); } catch {} }, 1800);
+  }
   page() { if (!this.on || !this.ctx) return; this.burst(this.white, { f: 2400, f1: 5200, q: .8, a: .04, d: .16, gain: .035, p: this.samPan }); }
   /** «Отдалённый звук, точно с неба, звук лопнувшей струны, замирающий, печальный». */
   string() { const c = this.ctx, t = c.currentTime + .05, p = this.spot(34, 26), g = c.createGain(), w = c.createGain(); w.gain.value = 1.5; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.22, t + .008); g.gain.setTargetAtTime(.10, t + .02, .25); g.gain.setTargetAtTime(0, t + .8, 1.9); g.connect(p); g.connect(w).connect(this.hall); [[1, 1, 'triangle'], [2.003, .42, 'sine'], [3.01, .26, 'sine'], [4.03, .15, 'sine'], [5.07, .09, 'sine']].forEach(([k, a, type]) => { const o = c.createOscillator(), q = c.createGain(); o.type = type; o.frequency.setValueAtTime(196 * k * 1.12, t); o.frequency.exponentialRampToValueAtTime(174 * k, t + .16); o.frequency.exponentialRampToValueAtTime(139 * k, t + 6); q.gain.value = a; o.connect(q).connect(g); o.start(t); o.stop(t + 9); }); this.burst(this.white, { f: 3100, f1: 700, q: 2, a: .001, d: .05, gain: .05, p, wet: 1 }); }

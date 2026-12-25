@@ -9,7 +9,7 @@ const vertex = /* glsl */`
   uniform vec3 uSunDir;
   varying vec2 vUv;
   varying vec3 vWPos, vNormalW;
-  varying float vTone;
+  varying float vTone, vCrownH;
   void main() {
     vec3 root = instanceMatrix[3].xyz;
     vec2 scale = vec2(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz));
@@ -23,12 +23,21 @@ const vertex = /* glsl */`
     float h = position.y, x = position.x;
     vec2 xz = root.xz + (side*x + front*position.z)*scale.x;
     vec3 wp = vec3(xz.x, root.y + h*scale.y, xz.y);
-    vNormalW = normalize(vec3(side.x*x, (h-2.55)*1.25, side.y*x) + vec3(front.x,.32,front.y)*1.45);
+    // Сферическая нормаль купола без избыточного выплощения в камеру: солнце и тень лепят объём кроны.
+    vNormalW = normalize(vec3(side.x*x*1.12, (h-2.35)*1.22, side.y*x*1.12) + vec3(front.x,.26,front.y)*.95);
+    vCrownH = clamp((h - .65) / 3.25, 0., 1.);
     #ifndef SHADOW
-      float flex = smoothstep(.25, 2.9, length(vec2(x, h-.6)));
-      float s = swayAt(wp.xz), phase = dot(wp, vec3(1.35, 1.62, 1.12));
-      wp.xz += uWind.xy * flex * (.145*s + .036*uWind.z*sin(phase + uTime*1.8));
-      wp.y += flex * (.036*uWind.z*sin(phase*1.4 + uTime*2.2) - .034*s*s);
+      // Согласованный наклон целого дерева от корня (без бегущей волны по текстуре кроны).
+      float hNorm = clamp((h - .22) / 3.75, 0., 1.);
+      float lean = hNorm * hNorm;
+      float s = swayAt(root.xz);
+      float tPh = dot(root.xz, vec2(1.73, 2.91));
+      float rock = uWind.z * (.022 * sin(uTime * 1.16 + tPh) + .013 * sin(uTime * 1.91 + tPh * 1.67));
+      // Деликатное стоячее дыхание только самых крайних ветвей кроны.
+      float rim = smoothstep(.9, 2.3, length(vec2(x, h - 2.35))) * smoothstep(.85, 1.9, h);
+      float rimSway = uWind.z * rim * .014 * cos(x * .72 + tPh) * sin(uTime * 2.15 + tPh * 1.3);
+      wp.xz += uWind.xy * ((.118 * s + rock) * lean + rimSway);
+      wp.y -= .024 * lean * s * s;
     #endif
     vWPos = wp; vUv = uv;
     gl_Position = projectionMatrix * viewMatrix * vec4(wp,1.);
@@ -55,7 +64,7 @@ function relief(map, width, height, rootU, rootV) {
       uniform float uBloomAmt;
       varying vec2 vUv;
       varying vec3 vWPos, vNormalW;
-      varying float vTone;
+      varying float vTone, vCrownH;
       void main() {
         vec4 a = texture2D(tTree, vUv);
         float coverage = smoothstep(.18,.78,a.a);
@@ -63,13 +72,15 @@ function relief(map, width, height, rootU, rootV) {
         vec3 n = normalize(vNormalW);
         float petal = smoothstep(.09,.44,a.b);
         vec3 c = mix(a.rgb, vec3(.105,.178,.048), petal*(1.-uBloomAmt));
-        c *= vec3(1.,1.,1.07) * (.89 + vTone*.085);
-        vec3 sky = mix(uAmbGnd, uAmbSky, .72 + .22*n.y);
+        c *= vec3(1.,1.,1.06) * (.89 + vTone*.085);
+        float domeAO = mix(.66, 1.05, smoothstep(.05, .85, vCrownH));
+        vec3 sky = mix(uAmbGnd, uAmbSky, .56 + .34*n.y) * domeAO;
         sky = mix(sky, vec3(dot(sky, vec3(.22,.70,.08))), petal*(1.-uCherryLight.x));
-        float wrap = smoothstep(-.56,1.,dot(n,uSunDir));
-        float through = max(0.,dot(normalize(vWPos-cameraPosition),uSunDir));
-        float light = .058 + .48*wrap + .16*through*through*through;
-        vec3 lit = c*(sky + uSunCol*(.3183*light));
+        float wrap = smoothstep(-.34, 1., dot(n, uSunDir));
+        float through = max(0., dot(normalize(vWPos-cameraPosition), uSunDir));
+        float light = .035 + .62*wrap + .18*through*through*through;
+        vec3 shadowCool = mix(vec3(.86, .91, 1.06), vec3(1.04, 1.01, .95), smoothstep(.15, .8, wrap));
+        vec3 lit = c * (sky * shadowCool + uSunCol * (.3183 * light));
         gl_FragColor = vec4(squeeze(estateFog(lit, vWPos)),coverage);
       }`,
   });

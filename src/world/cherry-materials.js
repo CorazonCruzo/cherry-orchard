@@ -3,17 +3,29 @@ import { G, WIND_GLSL, FOG_FN, SQUEEZE_GLSL, std, shadowTwin } from '../render/s
 import { CHERRY_LIGHT_GLSL } from '../render/cherry-light.js';
 import { ASSETS } from './assets.js';
 
-// В покое и при порыве точка на побеге и его почка получают один сдвиг.
-// При нулевом ветре обе составляющие, включая мелкую дрожь, обнуляются.
+// В покое, при порыве и при локальном встряхивании ветки точка на побеге и его почка получают один сдвиг.
+// Ветер считается согласованно от корня дерева (без «бегущей волны» по одной кроне).
 const bend = /* glsl */`
-  vec3 bendAt(vec3 p, float flex){
+  uniform vec4 uShake0P, uShake0V, uShake1P, uShake1V;
+  vec3 shakeSlot(vec3 p, vec3 root, vec4 sp, vec4 sv, float flex){
+    float sameTree = smoothstep(3.4, 1.5, length(root.xz - sp.xz));
+    float local = smoothstep(sp.w, sp.w * .14, length(p - sp.xyz));
+    float k = sameTree * (.18 + .82 * local) * (.32 + 1.55 * flex);
+    float rustle = sv.w * sin(uTime * 28.0 + dot(p, vec3(9.3, 11.7, 8.1)));
+    return sv.xyz * k + vec3(rustle * .026, rustle * .020, -rustle * .022) * k;
+  }
+  vec3 bendAt(vec3 p, vec3 root, float flex){
     #ifdef STILL
       return vec3(0.);
     #else
-      float s = swayAt(p.xz);
-      float phase = dot(p,vec3(1.15,1.6,.85));
-      vec2 d = uWind.xy*(.163*s + .033*uWind.z*sin(uTime*1.83+phase));
-      return flex*vec3(d.x, uWind.z*.037*sin(uTime*2.14+phase*1.53)-s*s*.041,d.y);
+      float s = swayAt(root.xz);
+      float treePh = dot(root.xz, vec2(1.73, 2.91));
+      vec3 rel = p - root;
+      float limb = cos(rel.x * .65 + rel.z * .55 + treePh);
+      float sway = .152 * s + uWind.z * (.020 * sin(uTime * 1.38 + treePh) + .016 * limb * sin(uTime * 2.05 + treePh * 1.4));
+      vec3 o = flex * vec3(uWind.x * sway, uWind.z * .022 * limb * sin(uTime * 2.25 + treePh * 1.7) - s * s * .038, uWind.y * sway);
+      o += shakeSlot(p, root, uShake0P, uShake0V, flex) + shakeSlot(p, root, uShake1P, uShake1V, flex);
+      return o;
     #endif
   }`;
 
@@ -23,7 +35,7 @@ function bark() {
     map, bumpMap: map, bumpScale: .004, color: 0xd5e7d7, roughness: .58,
   }, {
     vPars: bend+'\nattribute float aFlex; varying float vAge; vec3 gSway;',
-    vMain: `gSway = bendAt((modelMatrix*vec4(position,1.)).xyz, aFlex);
+    vMain: `gSway = bendAt((modelMatrix*vec4(position,1.)).xyz, modelMatrix[3].xyz, aFlex);
       transformed += gSway; vAge = 1. - smoothstep(.0,.34,aFlex);`,
     fPars: 'varying float vAge; uniform vec3 uAmbSky;',
     fColor: `{
@@ -84,7 +96,7 @@ const vertex = /* glsl */`
     #endif
     vLight = aLight; vSeed = seed;
     vShadow = uSunWideM*vec4(p+offset,1.);
-    vWPos = p+offset+bendAt(p,aSite.w);
+    vWPos = p+offset+bendAt(p,modelMatrix[3].xyz,aSite.w);
     gl_Position = projectionMatrix * viewMatrix * vec4(vWPos,1.);
   }`;
 
@@ -114,27 +126,27 @@ const fragment = /* glsl */`
       float delta = texture2D(tSunWide,vShadow.xy).r - vShadow.z;
       sun = smoothstep(-.003,.0002,delta);
     }
-    // В толще кроны свет ещё проходит через несколько слоёв лепестков.
-    float aperture = clamp(.56+.56*dot(macro,L),.08,1.);
-    float through = .052 + .36*aperture*sky;
-    sun = mix(through, .48+.52*aperture, sun);
+    // В толще кроны свет проходит через лепестки, сохраняя ясную световую лепку и чистую жемчужную тень.
+    float aperture = clamp(.48 + .60 * dot(macro, L), .12, 1.);
+    float through = .055 + .29 * aperture * sky;
+    sun = mix(through, .38 + .62 * aperture, sun);
     #ifdef LEAF
       vec3 albedo = flower.rgb*mix(vec3(.55,.61,.72),vec3(.97,1.06,.94),vSeed*vSeed);
       float direct = max(dot(normal,L),0.);
       float back = max(dot(-normal,L),0.);
-      vec3 c = albedo*(mix(uAmbGnd,uAmbSky,.67)*(.26+.72*sky)
-        + uSunCol*sun*.3183*(.23 + .71*direct + .96*back));
+      vec3 c = albedo*(mix(uAmbGnd,uAmbSky,.67)*(.26+.74*sky)
+        + uSunCol*sun*.3183*(.22 + .72*direct + .94*back));
     #else
       vec3 albedo = flower.rgb * mix(vec3(.99,.98,.89),vec3(1.07,1.084,1.01),vSeed);
       if(!gl_FrontFacing) {
         float sepals = 1.-smoothstep(.045,.20,length(vUv-.5));
         albedo = mix(albedo,vec3(.29,.32,.075),sepals);
       }
-      vec3 N = normalize(mix(macro,normal,.39));
-      vec3 pearl = mix(vec3(.94,1.,1.08),vec3(1.06,1.035,.94),sky);
-      vec3 c = cherryIndirect(albedo,macro,sky,uCherryLight.x,uCherryLight.y)*pearl*(.42+.93*sky)
+      vec3 N = normalize(mix(macro,normal,.34));
+      vec3 pearl = mix(vec3(.88,.93,1.06),vec3(1.06,1.035,.94),smoothstep(.16,.84,sky));
+      vec3 c = cherryIndirect(albedo,macro,sky,uCherryLight.x,uCherryLight.y)*pearl*(.46+.82*sky)
              + cherryDirect(albedo,N,normal,L,V,uSunCol,sun,uCherryLight.z);
-      if (stem) c = vec3(.17,.19,.038)*(uAmbSky*.65 + uSunCol*.26*sun);
+      if (stem) c = vec3(.17,.19,.038)*(uAmbSky*.62 + uSunCol*.26*sun);
     #endif
     gl_FragColor = vec4(squeeze(estateFog(c,vWPos)),mask);
   }`;

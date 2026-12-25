@@ -28,6 +28,10 @@ export const G = {
   uSqueeze: { value: 0 },                                  // сжатие яркости на время сглаживания; вне главного кадра — ноль
   uDew: { value: 0 },                                      // роса: 0 — сухо, 1 — раннее утро
   uDewSky: { value: new THREE.Color(.7, .8, .95) },
+  uShake0P: { value: new THREE.Vector4(0, -99, 0, 1) },    // локальное встряхивание ветки (слот 0): xyz, радиус
+  uShake0V: { value: new THREE.Vector4(0, 0, 0, 0) },      // xyz смещения, w — мелкая дрожь веточек
+  uShake1P: { value: new THREE.Vector4(0, -99, 0, 1) },    // слот 1
+  uShake1V: { value: new THREE.Vector4(0, 0, 0, 0) },
 };
 
 frame.share(G).lampMap(); frame.share(ROOM);

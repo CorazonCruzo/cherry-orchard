@@ -5,8 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Вишнёвый сад</title>
 <meta name="description" content="Старая подмосковная усадьба, летний стол на веранде и цветущий вишнёвый сад.">
-<meta name="theme-color" content="#5b8075">
-<link rel="preload" as="image" href="./assets/loader-branch.webp" fetchpriority="high">
+<meta name="theme-color" content="#3d395d">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M17 4c-1 7-5 10-7 15M17 4c2 6 5 9 5 14' fill='none' stroke='%23586a34' stroke-width='1.6'/%3E%3Ccircle cx='10' cy='23' r='5.5' fill='%23701420'/%3E%3Ccircle cx='22' cy='22' r='5.5' fill='%23861a28'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="./src/ui/style.css">
 <script type="importmap">{ "imports": { "three": "./vendor/three/three.module.js", "three/addons/": "./vendor/three/addons/" } }</script>
@@ -14,14 +13,81 @@
 <body>
 <canvas id="scene" tabindex="0" aria-label="Трёхмерная сцена: веранда усадьбы и вишнёвый сад"></canvas>
 <div id="veil" role="status" aria-live="polite">
-  <div class="veil-petals" id="veil-petals" aria-hidden="true"></div>
-  <div class="veil-branch" id="veil-branch" aria-hidden="true">
-    <img class="veil-art" src="./assets/loader-branch.webp" alt="" width="1200" height="685" decoding="sync" fetchpriority="high">
-  </div>
-  <div class="veil-stage">
+  <div class="veil-center">
+    <svg class="veil-emblem" viewBox="0 0 240 240" width="220" height="220" aria-hidden="true">
+      <defs>
+        <radialGradient id="zv-couple" cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stop-color="#564d98" stop-opacity=".68"/>
+          <stop offset="56%" stop-color="#564d98" stop-opacity=".28"/>
+          <stop offset="100%" stop-color="#3d395d" stop-opacity="0"/>
+        </radialGradient>
+        <linearGradient id="zv-petal" x1="50%" y1="0%" x2="50%" y2="100%">
+          <stop offset="0%" stop-color="#f6f1e6" stop-opacity=".96"/>
+          <stop offset="100%" stop-color="#f6f1e6" stop-opacity=".36"/>
+        </linearGradient>
+      </defs>
+      <!-- Сцепляющий цвет Матюшина (#564D98) строго между средой (#3D395D) и основным белым (#F6F1E6) -->
+      <circle cx="120" cy="120" r="98" fill="url(#zv-couple)"/>
+      <g class="veil-dial">
+        <circle cx="120" cy="120" r="98" fill="none" stroke="#564d98" stroke-opacity=".55" stroke-width=".9" stroke-dasharray="2 7"/>
+        <g stroke="#f6f1e6" stroke-opacity=".38" stroke-width="1">
+          <line x1="120" y1="16" x2="120" y2="23"/>
+          <line x1="120" y1="16" x2="120" y2="23" transform="rotate(72 120 120)"/>
+          <line x1="120" y1="16" x2="120" y2="23" transform="rotate(144 120 120)"/>
+          <line x1="120" y1="16" x2="120" y2="23" transform="rotate(216 120 120)"/>
+          <line x1="120" y1="16" x2="120" y2="23" transform="rotate(288 120 120)"/>
+        </g>
+      </g>
+      <circle cx="120" cy="120" r="84" fill="none" stroke="#564d98" stroke-opacity=".62" stroke-width="1"/>
+      <circle id="veil-arc" cx="120" cy="120" r="84" fill="none" stroke="#f6f1e6" stroke-width="1.25" stroke-linecap="round" stroke-dasharray="527.79" stroke-dashoffset="512" transform="rotate(-90 120 120)"/>
+      <!-- Иконографичный пятилепестковый цветок русской вишни: округлые ботанические лепестки без лишнего -->
+      <g class="veil-blossom" id="veil-blossom">
+        <g class="v-pet" data-i="0" transform="rotate(0 120 120)">
+          <path class="v-pet-fill" d="M120 110 C105 103, 94 82, 102 64 C107 53, 116 51, 120 55 C124 51, 133 53, 138 64 C146 82, 135 103, 120 110 Z"/>
+          <path class="v-pet-vein" d="M120 107 L120 67"/>
+        </g>
+        <g class="v-pet" data-i="1" transform="rotate(72 120 120)">
+          <path class="v-pet-fill" d="M120 110 C105 103, 94 82, 102 64 C107 53, 116 51, 120 55 C124 51, 133 53, 138 64 C146 82, 135 103, 120 110 Z"/>
+          <path class="v-pet-vein" d="M120 107 L120 67"/>
+        </g>
+        <g class="v-pet" data-i="2" transform="rotate(144 120 120)">
+          <path class="v-pet-fill" d="M120 110 C105 103, 94 82, 102 64 C107 53, 116 51, 120 55 C124 51, 133 53, 138 64 C146 82, 135 103, 120 110 Z"/>
+          <path class="v-pet-vein" d="M120 107 L120 67"/>
+        </g>
+        <g class="v-pet" data-i="3" transform="rotate(216 120 120)">
+          <path class="v-pet-fill" d="M120 110 C105 103, 94 82, 102 64 C107 53, 116 51, 120 55 C124 51, 133 53, 138 64 C146 82, 135 103, 120 110 Z"/>
+          <path class="v-pet-vein" d="M120 107 L120 67"/>
+        </g>
+        <g class="v-pet" data-i="4" transform="rotate(288 120 120)">
+          <path class="v-pet-fill" d="M120 110 C105 103, 94 82, 102 64 C107 53, 116 51, 120 55 C124 51, 133 53, 138 64 C146 82, 135 103, 120 110 Z"/>
+          <path class="v-pet-vein" d="M120 107 L120 67"/>
+        </g>
+        <g class="veil-heart" id="veil-heart">
+          <g stroke="#e5c26a" stroke-opacity=".78" stroke-width=".95">
+            <line x1="120" y1="120" x2="120" y2="105"/>
+            <line x1="120" y1="120" x2="120" y2="105" transform="rotate(72 120 120)"/>
+            <line x1="120" y1="120" x2="120" y2="105" transform="rotate(144 120 120)"/>
+            <line x1="120" y1="120" x2="120" y2="105" transform="rotate(216 120 120)"/>
+            <line x1="120" y1="120" x2="120" y2="105" transform="rotate(288 120 120)"/>
+          </g>
+          <g fill="#e5c26a">
+            <circle cx="120" cy="103.5" r="2"/>
+            <circle cx="120" cy="103.5" r="2" transform="rotate(72 120 120)"/>
+            <circle cx="120" cy="103.5" r="2" transform="rotate(144 120 120)"/>
+            <circle cx="120" cy="103.5" r="2" transform="rotate(216 120 120)"/>
+            <circle cx="120" cy="103.5" r="2" transform="rotate(288 120 120)"/>
+          </g>
+          <circle cx="120" cy="120" r="3.4" fill="#3d395d" stroke="#f6f1e6" stroke-width="1.2"/>
+        </g>
+      </g>
+    </svg>
     <p class="veil-title">Вишнёвый сад</p>
-    <p class="veil-note" id="veil-note">собираем травы и цвет</p>
-    <i class="veil-line"><b id="veil-bar"></b><span class="veil-bud" id="veil-bud"></span></i>
+    <div class="veil-meta">
+      <span class="veil-note" id="veil-note">собираем травы и цвет</span>
+      <span class="veil-sep" aria-hidden="true">·</span>
+      <span class="veil-pct" id="veil-pct">03%</span>
+    </div>
+    <i class="veil-line"><b id="veil-bar"></b></i>
   </div>
 </div>
 <div id="ui"></div>

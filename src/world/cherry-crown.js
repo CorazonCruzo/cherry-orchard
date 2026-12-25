@@ -14,15 +14,17 @@ function lateral(dir, roll) {
 // Световой объём с шагом 18 см. Пропускание вдоль шести направлений
 // даёт мягкое затенение и направление к открытой части неба для каждой почки.
 function daylight(buds) {
-  const box = new THREE.Box3();
-  for (const b of buds) box.expandByPoint(b.p);
+  const box = new THREE.Box3(), center = V();
+  for (const b of buds) { box.expandByPoint(b.p); center.add(b.p); }
+  if (buds.length) center.multiplyScalar(1 / buds.length);
+  center.y -= .24;
   const step = .18, origin = box.min.clone().addScalar(-step*2);
   const [w,h,d] = box.getSize(V()).multiplyScalar(1/step).ceil().addScalar(5).toArray();
   const cells = w*h*d, mass = new Float32Array(cells);
   for (const b of buds) {
     const p = b.p.clone().sub(origin).multiplyScalar(1/step).round();
     b.cell = p.x + w*(p.y + h*p.z);
-    mass[b.cell] += b.count*.0095;
+    mass[b.cell] += b.count*.0118;
   }
   const axes = [];
   for (const [stride,size] of [[1,w],[w,h],[w*h,d]]) {
@@ -30,17 +32,23 @@ function daylight(buds) {
     // Каждый луч начинается на границе объёма с чистого неба.
     const span = stride*size;
     for (let start=0; start<cells; start+=span) {
-      for (let i=start+stride; i<start+span; i++) a[i] = .78*a[i-stride] + mass[i-stride];
-      for (let i=start+span-stride-1; i>=start; i--) b[i] = .78*b[i+stride] + mass[i+stride];
+      for (let i=start+stride; i<start+span; i++) a[i] = .80*a[i-stride] + mass[i-stride];
+      for (let i=start+span-stride-1; i>=start; i--) b[i] = .80*b[i+stride] + mass[i+stride];
     }
     axes.push(a,b);
   }
+  const radial = V();
   for (const bud of buds) {
     const i = bud.cell;
-    const [l,r,lo,hi,f,b] = axes.map(a => Math.exp(-mass[i]*.44 -
-      .25*a[i] - .125*(a[i-1]+a[i+1]+a[i-w]+a[i+w]+a[i-w*h]+a[i+w*h])));
-    bud.sky = (l+r+lo*.35+hi*2.65+f+b)/7;
-    bud.normal = V(r-l, hi-lo+.12, b-f).addScaledVector(bud.dir, .24).normalize();
+    const [l,r,lo,hi,f,b] = axes.map(a => Math.exp(-mass[i]*.46 -
+      .26*a[i] - .13*(a[i-1]+a[i+1]+a[i-w]+a[i+w]+a[i-w*h]+a[i+w*h])));
+    bud.sky = Math.min(1, Math.max(0, (l+r+lo*.30+hi*2.75+f+b)/7.05));
+    radial.copy(bud.p).sub(center);
+    if (radial.lengthSq() > 1e-4) radial.normalize(); else radial.set(0, 1, 0);
+    // Сочетание локального просвета в вокселях и макро-купола кроны даёт живую лепку объёма без провала в серый.
+    bud.normal = V(r-l, hi-lo+.10, b-f).multiplyScalar(1.05)
+      .addScaledVector(radial, .52)
+      .addScaledVector(bud.dir, .20).normalize();
   }
 }
 

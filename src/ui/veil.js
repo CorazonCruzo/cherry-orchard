@@ -1,54 +1,19 @@
-// Завеса-увертюра в стиле акварельной литографии «Мира искусства» (Сомов / Добужинский / Ривьер, 1904)
-// по триаде Матюшина (ЗОРВЕД / ВХУТЕМАС, 1932):
-// Среда — глубокий спокойный усадебный селадон #5B8075 (Таблица № 3), без рамок и угловых орнаментов;
-// Основной — нежно-розовый вишнёвый цвет #F7DFDD / #FFFBF5 (Таблица № 11) с румянцем бутонов #D58C90.
-// Минимум слоёв, только 2D GPU-композитор (transform + opacity) — плавно даже во время компиляции сцены.
+// Иконографическая завеса-эмблема по синтезу ЗОРВЕД / Матюшина (Тетрадь III «Закрытые глаза», Таблица № 17):
+// Среда B = #3D395D, Сцепляющий I = #564D98 (между фоном и знаком), Основной M = #F6F1E6 (APCA −90).
+// Чистый векторный SVG: 5 лепестков цветка вишни постепенно распускаются синхронно с орбитой прогресса.
 
-const f = n => Number(n.toFixed(2));
 const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
-
-function rng(seed) {
-  let s = seed >>> 0;
-  const r = () => ((s = (Math.imul(s ^ (s >>> 15), 0x2c1b3c6d) + 0x6d2b79f5) >>> 0) / 4294967296);
-  r.range = (a, b) => a + (b - a) * r();
-  return r;
-}
-
-/** 9 невесомых акварельных лепестков: единый 2D-спрайт (без 3D-слоёв, градиентов и фильтров). */
-function buildPetals(host) {
-  const r = rng(1904);
-  for (let i = 0; i < 9; i++) {
-    const far = i < 3, fromBranch = !far && i < 7;
-    const w = far ? r.range(11, 15) : r.range(16, 23);
-    const x0 = fromBranch ? r.range(14, 62) : r.range(4, 90);
-    const y0 = fromBranch ? r.range(18, 46) : -6;
-    const dur = far ? r.range(17, 23) : r.range(12, 17);
-    const swayDur = r.range(4.2, 6.4);
-    const delay = i < 7 ? -r.range(.6, dur) : r.range(.2, 3.5);
-    const drift = r.range(12, 26);
-    const amp = r.range(14, 34) * (r() < .5 ? 1 : -1);
-    const op = far ? r.range(.38, .58) : r.range(.72, .92);
-
-    const fall = document.createElement('span');
-    fall.className = 'vp-fall';
-    fall.style.cssText = `--x:${f(x0)}vw;--y:${f(y0)}vh;--dx:${f(drift)}vw;--dur:${f(dur)}s;--del:${f(delay)}s;--op:${f(op)}`;
-
-    const sway = document.createElement('span');
-    sway.className = `vp-sway vp-t${i % 3}`;
-    sway.style.cssText = `--w:${f(w)}px;--amp:${f(amp)}px;--sdur:${f(swayDur)}s;--sdel:${f(-r.range(0, swayDur))}s;--r0:${f(r.range(-40, 40))}deg;--r1:${f(r.range(80, 210) * (r() < .5 ? 1 : -1))}deg`;
-
-    fall.append(sway);
-    host.append(fall);
-  }
-}
+const ARC_LEN = 2 * Math.PI * 84; // r = 84 в viewBox 240×240
 
 class Veil {
   constructor() {
     this.el = document.getElementById('veil');
     this.bar = document.getElementById('veil-bar');
-    this.bud = document.getElementById('veil-bud');
+    this.arc = document.getElementById('veil-arc');
     this.note = document.getElementById('veil-note');
-    this.petalHost = document.getElementById('veil-petals');
+    this.pct = document.getElementById('veil-pct');
+    this.heart = document.getElementById('veil-heart');
+    this.petals = [...document.querySelectorAll('#veil-blossom .v-pet')];
     this.value = 0;
     this.offTimer = null;
     this.hold = null;
@@ -57,9 +22,8 @@ class Veil {
     const q = new URLSearchParams(location.search);
     if (q.has('veil')) {
       const v = parseFloat(q.get('veil'));
-      this.hold = Number.isFinite(v) ? clamp(v, 0, 1) : .72;
+      this.hold = Number.isFinite(v) ? clamp(v, 0, 1) : .68;
     }
-    if (this.petalHost && !this.petalHost.childElementCount) buildPetals(this.petalHost);
     this.progress(this.hold ?? .03, this.hold !== null ? 'накрываем на стол' : undefined, true);
   }
 
@@ -69,9 +33,28 @@ class Veil {
     const p = clamp(k, 0, 1);
     this.value = Math.max(this.value, p);
     const v = this.value;
-    // Только GPU-трансформы без layout-пересчёта left/width
+
     if (this.bar) this.bar.style.transform = `scaleX(${v.toFixed(4)})`;
-    if (this.bud) this.bud.style.transform = `translate3d(${((v - 1) * 100).toFixed(2)}%, 0, 0)`;
+    if (this.arc) this.arc.style.strokeDashoffset = (ARC_LEN * (1 - v)).toFixed(2);
+    if (this.pct) this.pct.textContent = `${String(Math.round(v * 100)).padStart(2, '0')}%`;
+
+    // Пять лепестков последовательно и мягко раскрываются из бутона в полный цветок
+    for (let i = 0; i < this.petals.length; i++) {
+      const el = this.petals[i];
+      const angle = i * 72;
+      const open = clamp((v - i * .16) / .30, 0, 1);
+      const ease = open * open * (3 - 2 * open);
+      const scale = .68 + .32 * ease;
+      const tilt = (1 - ease) * -10;
+      el.style.transform = `rotate(${(angle + tilt).toFixed(2)}deg) scale(${scale.toFixed(3)})`;
+      el.style.opacity = (.22 + .78 * ease).toFixed(3);
+      el.style.setProperty('--pf', (.06 + .82 * ease).toFixed(3));
+    }
+    if (this.heart) {
+      const h = clamp((v - .12) / .65, 0, 1);
+      this.heart.style.opacity = (.32 + .68 * h).toFixed(3);
+      this.heart.style.transform = `scale(${(.78 + .22 * h).toFixed(3)})`;
+    }
     if (text && this.note && this.note.textContent !== text) {
       this.note.textContent = text;
     }
@@ -88,7 +71,7 @@ class Veil {
     }
     this.offTimer = setTimeout(() => {
       if (this.el.classList.contains('gone')) this.el.classList.add('off');
-    }, 2400);
+    }, 1900);
   }
 
   show(text) {

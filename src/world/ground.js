@@ -35,23 +35,24 @@ export function buildGround(trees) {
     fColor: /* glsl */`
       { vec2 w = vWPos.xz, m = (w - uReg.xy)/uReg.zw; vec4 k = texture2D(tMask, m); vec2 e = smoothstep(vec2(0.), vec2(.03), m)*(1. - smoothstep(vec2(.97), vec2(1.), m)); k *= e.x*e.y;
         vec3 grass = texture2D(map, w*.44).rgb*.64 + texture2D(map, w*.083).rgb*.38; float big = gn(w*.06), mid = gn(w*.31), patch_ = gn(w*.14 + vec2(3.1, 7.4));
-        grass *= mix(vec3(.78,.90,.68), vec3(1.26,1.14,.78), big*.55 + mid*.25 + patch_*.20);
+        // Живая тёплая дернина под кустами травы: при просветах между пучками не выглядит серо-синей проплешиной
+        grass *= mix(vec3(.68,.88,.54), vec3(1.16,1.12,.68), big*.55 + mid*.25 + patch_*.20);
         // Мягкие живописные поляны и разнотравье на среднем лугу
-        grass = mix(grass, grass * vec3(1.14, 1.08, .85), smoothstep(.58, .86, patch_ * .7 + big * .3) * .50);
-        grass = mix(grass, grass * vec3(.80, .87, .76), smoothstep(.62, .88, gn(w*.19 + vec2(-5.2, 2.7))) * .38);
+        grass = mix(grass, grass * vec3(1.12, 1.08, .80), smoothstep(.58, .86, patch_ * .7 + big * .3) * .45);
+        grass = mix(grass, grass * vec3(.78, .88, .68), smoothstep(.62, .88, gn(w*.19 + vec2(-5.2, 2.7))) * .35);
         // Живая ветровая волна на лугу: бежит в такт траве переднего плана
         float sw = fSway(w), ripp = .5 + .5*sin(dot(w, uWind.xy)*2.1 - uWind.w*2.4 + mid*4.5);
         float meadowWave = sw * (.55 + .45*ripp) * smoothstep(3., 16., length(vWPos - cameraPosition));
         grass *= mix(vec3(1.), vec3(1.14, 1.13, .95), clamp(meadowWave * .36, 0., .30));
         vec3 grav = texture2D(tGravel, w*.55).rgb*(.80 + .34*gn(w*1.3)); float stone = texture2D(tGravel, w*.55).a;
-        gPath = smoothstep(.32, .68, k.r + (stone - .5)*.42 + (mid - .5)*.25); vec3 soil = grav*vec3(.62,.56,.50);
-        vec3 c = mix(grass, soil, smoothstep(.05,.45,k.r)*.8); c = mix(c, grav, gPath); c = mix(c, soil*.8, k.a*.75);
-        vec4 l1 = texture2D(tLitter, w*.72), l2 = texture2D(tLitter, w.yx*1.13 + .37); float dens = (k.b*.95 + .06)*uBloomAmt;
+        gPath = smoothstep(.36, .70, k.r + (stone - .5)*.34 + (mid - .5)*.22); vec3 soil = mix(grass * .72, grav*vec3(.60,.55,.46), .65);
+        vec3 c = mix(grass, soil, smoothstep(.22,.60,k.r)*.62); c = mix(c, grav, gPath); c = mix(c, soil*.8, k.a*.75);
+        vec4 l1 = texture2D(tLitter, w*.72), l2 = texture2D(tLitter, w.yx*1.13 + .37); float dens = (k.b*.85 + .05)*uBloomAmt;
         // Мягкая fwidth-фильтрация россыпи лепестков вместо жёсткого step() — ноль ряби вдали
         float g1 = gn(w*5.), g2 = gn(w*4. + 9.), fw1 = max(.06, fwidth(g1)*1.5), fw2 = max(.06, fwidth(g2)*1.5);
-        float la = max(l1.a * (1. - smoothstep(dens*1.5 - fw1, dens*1.5 + fw1, g1)), l2.a * (1. - smoothstep(dens*1.2 - fw2, dens*1.2 + fw2, g2)));
-        c = mix(c, mix(l1.rgb, l2.rgb, .5)*.95, la*.90*(1. - smoothstep(14., 34., length(vWPos - cameraPosition))));
-        c = mix(c, vec3(.80,.79,.77), k.b*.16*uBloomAmt); gShade = k.g; diffuseColor.rgb = c; }`,
+        float la = max(l1.a * (1. - smoothstep(dens*1.45 - fw1, dens*1.45 + fw1, g1)), l2.a * (1. - smoothstep(dens*1.15 - fw2, dens*1.15 + fw2, g2)));
+        c = mix(c, mix(l1.rgb, l2.rgb, .5)*.94, la*mix(.46, .88, gPath)*(1. - smoothstep(14., 34., length(vWPos - cameraPosition))));
+        c = mix(c, grass * vec3(1.06, 1.07, 1.04), k.b*.06*uBloomAmt*(1. - gPath)); gShade = k.g; diffuseColor.rgb = c; }`,
     fNormal: 'normal = normalize(mix(normalize(vNormal), normal, .25 + .75*gPath));',
     fEnd: '{ float far = smoothstep(10., 22., length(vWPos.xz - vec2(0., -4.))); outgoingLight *= 1. - gShade*mix(.22, .62, far); }',
   });
@@ -163,22 +164,37 @@ export function buildGrass(treesNear) {
   const mg = meadowGrassTex();
   if (mg) {
     const mat = meadowClumpMaterial(mg);
-    const nearClump = meadowClumpGeo(3, .58, .45, .058);
-    const midClump = meadowClumpGeo(2, .80, .56, .068);
-    const scatterCards = (count, x0, x1, z0, z1, geo, ws, hs, cell) => {
+    const nearClump = meadowClumpGeo(3, .66, .46, .058);
+    const midClump = meadowClumpGeo(2, .86, .56, .068);
+    const scatterCards = (count, x0, x1, z0, z1, geo, ws, hs, cell, stratified = false) => {
       const plots = new Map(), m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = V(0, 1, 0); let n = 0;
-      for (let g = 0; n < count && g < count * 6; g++) {
-        const x = r.range(x0, x1), z = lerp(z1, z0, Math.pow(r(), 1.18)); if (inHouse(x, z, .02) || onSteps(x, z)) continue; const e = pathEdge(x, z); if (e < r.range(-.10, .28)) continue;
+      const place = (x, z) => {
+        if (inHouse(x, z, .02) || onSteps(x, z)) return;
+        const e = pathEdge(x, z);
+        if (e < r.range(-.03, .09)) return;
         // Прямо под пледом в траве (-2.25, -6.55) мягкая примятая прогалина, а по её краям — высокая мягкая трава вровень со взглядом
-        const dBlanket = Math.hypot(x + 2.25, z + 6.55); if (dBlanket < .62) continue;
-        const meadow = fbm2(x * .35 + 7, z * .35, 3), edgeTaper = smooth(-.05, 1.65, e), tall = edgeTaper * (.52 + 1.08 * smooth(.32, .72, meadow));
+        const dBlanket = Math.hypot(x + 2.25, z + 6.55); if (dBlanket < .62) return;
+        const meadow = fbm2(x * .35 + 7, z * .35, 3), edgeTaper = smooth(-.04, 1.05, e), tall = (.35 + .65 * edgeTaper) * (.56 + .98 * smooth(.28, .72, meadow));
         const blanketEdge = smooth(.60, 1.05, dBlanket);
-        const sy = r.range(...hs) * (.44 + .78 * tall) * (.68 + .32 * blanketEdge), sx = r.range(...ws) * (.72 + .40 * tall), sz = sx * r.range(.80, 1.24);
+        const sy = r.range(...hs) * (.48 + .72 * tall) * (.68 + .32 * blanketEdge), sx = r.range(...ws) * (.82 + .36 * tall), sz = sx * r.range(.84, 1.20);
         q.setFromAxisAngle(up, r() * TAU);
-        m.compose(V(x, groundY(x, z) - .024, z), q, V(sx, sy, sz));
+        m.compose(V(x, groundY(x, z) - .026, z), q, V(sx, sy, sz));
         const key = `${Math.floor(x / cell)}_${Math.floor(z / cell)}`;
         if (!plots.has(key)) plots.set(key, { m: [], a: [] });
         const P = plots.get(key); P.m.push(...m.elements); P.a.push(clamp(meadow * 1.25 - .15 + r.range(-.20, .20)), r(), r(), r()); n++;
+      };
+      if (stratified) {
+        // Равномерно-случайная сетка с живым сдвигом (jittered grid): убирает случайные проплешины без роста числа кустов
+        const W = x1 - x0, D = z1 - z0, step = Math.sqrt((W * D) / (count * 1.22));
+        const nx = Math.max(1, Math.round(W / step)), nz = Math.max(1, Math.round(D / step));
+        const dx = W / nx, dz = D / nz;
+        for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
+          place(x0 + (i + r.range(.12, .88)) * dx, z0 + (j + r.range(.12, .88)) * dz);
+        }
+      } else {
+        for (let g = 0; n < count && g < count * 6; g++) {
+          place(r.range(x0, x1), lerp(z1, z0, Math.pow(r(), 1.18)));
+        }
       }
       for (const P of plots.values()) {
         const g = new THREE.BufferGeometry(); g.setIndex(geo.index); for (const k of ['position', 'normal', 'uv']) g.setAttribute(k, geo.attributes[k]);
@@ -190,11 +206,11 @@ export function buildGrass(treesNear) {
         group.add(im);
       }
     };
-    // Пышный луг вокруг веранды, вдоль дорожки, под пледом и вишнями с мелкой сеткой отсечения (4.5 м у ближнего плана)
-    scatterCards(3200, -11.8, 11.8, -13.6, 2.2, nearClump, [.84, 1.38], [.78, 1.36], 5.2);
-    scatterCards(1850, -23.5, 23.5, -26.5, -13.0, midClump, [.94, 1.50], [.86, 1.42], 12);
-    scatterCards(420, 8.2, 22.0, -11.0, 9.5, midClump, [.88, 1.38], [.82, 1.30], 11);
-    scatterCards(380, -22.0, -8.2, -5.0, 13.5, midClump, [.88, 1.38], [.82, 1.30], 11);
+    // Пышный сплошной луг без проплешин вокруг веранды, вдоль дорожки, слева у детской, у скамьи и под вишнями
+    scatterCards(3550, -11.8, 11.8, -13.6, 2.2, nearClump, [.94, 1.44], [.78, 1.34], 5.2, true);
+    scatterCards(1900, -23.5, 23.5, -26.5, -13.0, midClump, [.98, 1.52], [.86, 1.42], 12, true);
+    scatterCards(480, 11.2, 22.0, -13.5, 9.5, midClump, [.94, 1.44], [.82, 1.32], 11, true);
+    scatterCards(620, -22.5, -11.2, -13.5, 13.5, midClump, [.96, 1.48], [.82, 1.34], 10, true);
   } else {
     const mat = grassMaterial();
     const scatter = (count, x0, x1, z0, z1, geos, hs, cell) => {

@@ -8,12 +8,12 @@ import { setAniso } from './world/textures.js';
 import { preloadAssets } from './world/assets.js';
 import { Sky } from './world/sky.js';
 import { buildGround, buildGrass, buildFallen } from './world/ground.js';
-import { plan, buildOrchard, buildBench, buildMeadowBlanket, BLANKET_AT } from './world/orchard.js';
+import { plan, buildOrchard, buildBench, buildMeadowBlanket, BLANKET_AT, HEROES } from './world/orchard.js';
 import { buildHouse, supportY } from './world/house.js';
 import { buildTable } from './world/table.js';
 import { Samovar, TAP } from './world/samovar.js';
 import { buildChairs, buildCurtain, buildFarewell, Lamp } from './world/furniture.js';
-import { buildPetals, buildMotes } from './world/particles.js';
+import { buildPetals, buildPetalShower, buildMotes } from './world/particles.js';
 import { M } from './world/materials.js';
 import { HOUSE, TABLE } from './world/layout.js';
 import { Atmosphere, LAYER, castAs } from './atmosphere/atmosphere.js';
@@ -102,17 +102,17 @@ async function open() {
   await step(.78, 'стелим траву'); const trees = [...layout.heroes, ...layout.near, ...layout.mid]; scene.add(buildGround(trees)); await paintFrame();
   const grass = buildGrass(); await paintFrame();
   const fallen = buildFallen([...layout.heroes, ...layout.near], supportY), bench = buildBench(M.grey), blanket = buildMeadowBlanket(); scene.add(grass, fallen, bench, blanket); await paintFrame();
-  const stand = atmosphere.stand = rooms.stand = orchard.userData.stand, petals = buildPetals(), motes = buildMotes(); scene.add(petals, motes);
+  const stand = atmosphere.stand = rooms.stand = orchard.userData.stand, petals = buildPetals(), shower = buildPetalShower(), motes = buildMotes(); scene.add(petals, shower, motes);
   sides(scene);
-  await pacedCompile([grass, fallen, bench, blanket, petals, motes, scene.getObjectByName('земля'), table.root, house, curtain, farewell], .79, .86);
+  await pacedCompile([grass, fallen, bench, blanket, petals, shower, motes, scene.getObjectByName('земля'), table.root, house, curtain, farewell], .79, .86);
   const deferredRoomMeshes = collectMeshes([rooms.root]);
-  for (const o of table.root.children) if (!['скатерть', 'кружево', 'столешница и ножки'].includes(o.name) && o !== lamp.group) atmosphere.hideInProbe.push(o); atmosphere.hideInProbe.push(grass, petals, motes, rooms.root);
+  for (const o of table.root.children) if (!['скатерть', 'кружево', 'столешница и ножки'].includes(o.name) && o !== lamp.group) atmosphere.hideInProbe.push(o); atmosphere.hideInProbe.push(grass, petals, shower, motes, rooms.root);
 
   castAs(orchard, LAYER.crowns); castAs(orchard, LAYER.wide); castAs(bench, LAYER.wide); castAs(blanket, LAYER.wide); house.traverse(o => { if (o.isMesh && o.castShadow && !/резьба|наличник/.test(o.name)) o.layers.enable(LAYER.wide); }); for (const o of [house, table.root, chairs, bench, blanket, scene.getObjectByName('занавеска'), scene.getObjectByName('у порога')]) if (o) castAs(o, LAYER.solid);
   // комнаты: в подробную карту — всё, в общую — только стены (им хватает); кабинету нужна своя, из бокового окна
   castAs(rooms.root, LAYER.solid); castAs(rooms.annex, LAYER.solid); castAs(rooms.annex, LAYER.wide); rooms.root.traverse(o => { if (o.isMesh && o.castShadow && /damask|floral|stripes|plaster|чердак/.test(o.name)) o.layers.enable(LAYER.wide); }); castAs(rooms.groups.study, LAYER.study); house.traverse(o => { if (o.isMesh && /^(тёс|кровля)$/.test(o.name)) o.layers.enable(LAYER.study); }); castAs(rooms.annex, LAYER.study); for (const o of [rooms.attic, rooms.log]) { o.layers.enable(LAYER.wide); o.layers.enable(LAYER.study); o.layers.disable(0); } // чердак и сруб не видны, но не пускают солнце в комнаты через фронтоны и щели тёса
   rooms.outside = scene.children.filter(o => o !== rooms.root && !o.isLight && o !== sky.mesh && o.parent === scene);
-  rooms.mirrorHide = [grass, fallen, petals, motes, bench, blanket];
+  rooms.mirrorHide = [grass, fallen, petals, shower, motes, bench, blanket];
 
   // ── Сцена как целое ──
   const rig = new CameraRig(camera, canvas, { reduced }), audio = new Soundscape(), cups = table.cups, touch = { petals: .5, petalsGoal: .5, petalBurst: 0, motes: 1, motesGoal: 1 };
@@ -152,9 +152,31 @@ async function open() {
     .item({ id: 'lamp', at: tp(L[0], .25, L[2]), size: [.24, .46, .24], reach: 7, label: () => lamp.target > .5 ? 'Прикрутить фитиль' : 'Зажечь лампу', act: () => director.lamp(), hover: v => stage.hint.lamp = v ? 1 : 0 })
     .item({ id: 'book', at: tp(-.60, .02, .245), size: [.27, .06, .20], ry: .16, reach: 2.6, label: () => 'Перевернуть страницу', act: () => { table.book.flick = 1; audio.page(); director.emit('item', { id: 'book' }); } })
     .item({ id: 'blanket', at: [BLANKET_AT.x, -.62, BLANKET_AT.z], size: [1.55, .28, 1.25], ry: .42, reach: 14, label: () => director.current.zone === 'grass' ? 'Встать с травы' : 'Прилечь в траве и посмотреть на небо', act: () => director.goTo(director.current.zone === 'grass' ? 'orchard' : 'grass') })
-    .item({ id: 'bench', at: [.15, -.34, -7.75], size: [1.65, .78, .65], ry: Math.PI - .42, reach: 14, label: () => director.current.zone === 'bench' ? 'Встать со скамьи' : 'Присесть на скамью в саду', act: () => director.goTo(director.current.zone === 'bench' ? 'orchard' : 'bench') })
-    .item({ id: 'bough-1', at: [-2.95, 1.95, -5.85], size: [.95], reach: 9, label: () => 'Встряхнуть вишнёвую ветку', act: () => { touch.petalBurst = 2.6; wind.level = Math.min(1, wind.level + .36); audio.grassStep(); director.emit('item', { id: 'bough' }); } })
-    .item({ id: 'bough-2', at: [.70, 1.95, -6.35], size: [.95], reach: 9, label: () => 'Встряхнуть вишнёвую ветку', act: () => { touch.petalBurst = 2.6; wind.level = Math.min(1, wind.level + .36); audio.grassStep(); director.emit('item', { id: 'bough' }); } });
+    .item({ id: 'bench', at: [.15, -.34, -7.75], size: [1.65, .78, .65], ry: Math.PI - .42, reach: 14, label: () => director.current.zone === 'bench' ? 'Встать со скамьи' : 'Присесть на скамью в саду', act: () => director.goTo(director.current.zone === 'bench' ? 'orchard' : 'bench') });
+
+  // Локальное встряхивание конкретной вишни (2 независимых слота: упругий отскок ветви + россыпь лепестков только с этого дерева)
+  const shakes = [
+    { active: false, t: 0, dx: 1, dz: 0, pKey: 'uShake0P', vKey: 'uShake0V' },
+    { active: false, t: 0, dx: 1, dz: 0, pKey: 'uShake1P', vKey: 'uShake1V' },
+  ];
+  let shakeNext = 0;
+  const shakeBough = (at, id) => {
+    const slot = shakes.find(s => !s.active) ?? shakes[shakeNext++ % shakes.length];
+    // Направление толчка поперёк взгляда камеры — так колебание ветви читается максимально живо
+    const vx = at[0] - camera.position.x, vz = at[2] - camera.position.z, len = Math.hypot(vx, vz) || 1;
+    slot.dx = -vz / len; slot.dz = vx / len; slot.t = 0; slot.active = true;
+    G[slot.pKey].value.set(at[0], at[1], at[2], 3.4);
+    G[slot.vKey].value.set(slot.dx * .04, -.04, slot.dz * .04, 1);
+    shower.userData.burst(at, 155, wind, camera.position);
+    audio.boughShake(at);
+    director.emit('item', { id: 'bough', tree: id });
+  };
+  for (const [i, h] of HEROES.entries()) {
+    const p = layout.heroes[i].p;
+    const at = [h.x, p.y + 2.35, h.z];
+    registry.item({ id: `bough-${i + 1}`, at, size: [1.45, 1.35, 1.45], reach: 14.5, label: () => 'Встряхнуть вишнёвую ветку', act: () => shakeBough(at, i + 1) });
+  }
+  stage.shakeBough = idx => { const h = HEROES[idx] ?? HEROES[0], p = layout.heroes[idx]?.p ?? layout.heroes[0].p; shakeBough([h.x, p.y + 2.35, h.z], idx + 1); };
 
   for (const it of registry.items.values()) it.enabled = () => !rooms.area || looksOut(); // сквозь стену до самовара не дотянуться
   const inRoom = id => () => rooms.area === id, LAMP_WORDS = { dining: ['Зажечь висячую лампу', 'Прикрутить фитиль'], seni: ['Зажечь фонарь', 'Погасить фонарь'], nursery: ['Зажечь ночник', 'Погасить ночник'], study: ['Зажечь лампу на столе', 'Погасить лампу'] };
@@ -176,7 +198,7 @@ async function open() {
   // ── Начальное состояние ──
   await step(.87, 'ждём ветра'); samovar.settle(query.has('temp') ? clamp(+query.get('temp'), 22, 100) : 62, .2); if (query.has('cup')) { const lv = clamp(+query.get('cup')); cups.pour.teaAmt = lv * .32; cups.pour.waterAmt = lv * .68; cups.pour.temp = samovar.temp; } rig.set(registry.get(zone)); director.current.zone = zone; director.current.mood = mood; stage.applyMoodSide(mood, 0); atmosphere.go(mood, 0); if (query.has('wind')) { director.setWind(+query.get('wind')); wind.level = wind.target; } if (query.has('lamp')) { lamp.set(+query.get('lamp')); lamp.level = lamp.target; } wind.phase = 11.3; ui.setWind(wind.target); director.emit('zone:start', { zone }); director.emit('mood:start', { mood }); lamp.light.shadow.needsUpdate = true;
   if (zone === 'overview' && query.get('view') === 'left') {
-    rig.off.yaw = rig.goal.yaw = rig.zone.yaw[0];
+    rig.off.yaw = rig.goal.yaw = -.62;
     rig.off.pitch = rig.goal.pitch = .045;
     rig.place(0);
   }
@@ -226,6 +248,17 @@ async function open() {
     samovar.brewLen.value = Math.max(.02, samovar.spoutTipNow.y - (cupYLocal - .0025));
     const b = table.book, g = wind.sway(-1.3, .1); b.flick = Math.max(0, (b.flick ?? 0) - dt * .55); b.lift = damp(b.lift, clamp(.05 + g * .85, 0, .9) + Math.sin(Math.min(1, b.flick ?? 0) * Math.PI) * 1.6, 3.2, dt); b.uLift.value = b.lift;
     touch.petalBurst = Math.max(0, (touch.petalBurst ?? 0) - dt * .48);
+    for (const s of shakes) {
+      if (!s.active) continue;
+      s.t += dt;
+      if (s.t > 2.3) { s.active = false; G[s.vKey].value.set(0, 0, 0, 0); continue; }
+      const env = Math.exp(-s.t * 2.15);
+      const osc = Math.sin(s.t * 15.8) + .38 * Math.sin(s.t * 25.5 + .7);
+      const disp = env * osc * .34;
+      const bounceY = env * (Math.cos(s.t * 18.2) * .085 - Math.abs(osc) * .060);
+      G[s.vKey].value.set(s.dx * disp, bounceY, s.dz * disp, env * 1.40);
+    }
+    shower.userData.update(dt, wind);
     const inGrass = director.current.zone === 'grass';
     touch.petals = damp(touch.petals, touch.petalsGoal + (inGrass ? .35 : 0), .45, dt); touch.motes = damp(touch.motes, touch.motesGoal, .5, dt); petals.userData.amount.value = clamp((touch.petals * .62 + touch.petalBurst * .38) * (touch.petalsK ?? 1) * (.55 + .9 * wind.level)); motes.userData.u.uAmount.value = touch.motes; if (atmosphere.warm) { motes.userData.u.tShadow.value = G.tSunWide.value; motes.userData.u.uShadowM.value.copy(atmosphere.sun.shadow.matrix); if (stage.dustArea === 'dining' && ROOM.uLowOn.value) { motes.userData.u.tShadow.value = ROOM.tLow.value; motes.userData.u.uShadowM.value.copy(ROOM.uLowM.value); } } motes.visible = !!atmosphere.warm && touch.motes > .02;
     dustIn(looksOut() ? null : rooms.area); rooms.reflect(renderer, scene, camera, dt);

@@ -5,8 +5,8 @@ export const PARTS = [{ id: 'garden', title: 'Сад и веранда' }, { id:
 /** Путь из сада на веранду: дорожка, ступени, площадка перед столом. */
 export const PORCH = [[3.65, 1.15, -4.6], [3.5, 1.62, -2.3], [3.0, 1.68, -1.1]];
 export const ZONES = [
-  { id: 'overview', part: 'garden', tab: 'Веранда', title: 'Веранда и сад', note: 'все только что вышли из-за стола', eye: [-4.40, 1.64, 1.12], look: [.75, 1.02, -1.05], fov: 48, orbit: .12, yaw: [-.62, .52], pitch: [-.30, .30], focus: 4.6, aperture: .20 },
-  { id: 'table', part: 'garden', tab: 'Стол', title: 'За столом', note: 'чай ещё тёплый', eye: [-.86, 1.25, 1.12], look: [-.18, .90, -.52], fov: 47, orbit: .25, yaw: [-.85, .85], pitch: [-.34, .34], focus: 1.3, aperture: .42 },
+  { id: 'overview', part: 'garden', tab: 'Веранда', title: 'Веранда и сад', note: 'все только что вышли из-за стола', eye: [-4.40, 1.64, 1.12], look: [.75, 1.02, -1.05], fov: 48, orbit: 0, yaw: [-2.45, .62], pitch: [-.30, .30], focus: 4.6, aperture: .20 },
+  { id: 'table', part: 'garden', tab: 'Стол', title: 'За столом', note: 'чай ещё тёплый', eye: [-.86, 1.25, 1.12], look: [-.18, .90, -.52], fov: 47, orbit: .25, yaw: [-1.15, 1.05], pitch: [-.34, .34], focus: 1.3, aperture: .42 },
   { id: 'samovar', part: 'garden', tab: 'Самовар', title: 'У самовара', note: 'можно растопить и налить чаю', eye: [1.38, 1.17, .72], look: [.70, .985, -.09], fov: 40, orbit: 1, yaw: [-.60, .75], pitch: [-.42, .12], focus: .92, aperture: .8 },
   { id: 'orchard', part: 'garden', tab: 'Сад', title: 'Вишнёвый сад', note: 'вся, вся белая', eye: [4.5, .74, -10.5], look: [-.62, 1.74, -.6], fov: 56, orbit: 0, yaw: [-3.3, 3.3], pitch: [-.45, .55], focus: 7.5, aperture: .08 },
   { id: 'grass', part: 'garden', tab: 'В траве', title: 'Прилечь в траве', note: 'смотреть сквозь цветущие ветви в небо', eye: [-2.18, -.46, -6.58], look: [-3.10, 1.85, -5.82], fov: 56, orbit: 0, yaw: [-3.1, 3.1], pitch: [-.42, .66], focus: 1.74, aperture: .247 },

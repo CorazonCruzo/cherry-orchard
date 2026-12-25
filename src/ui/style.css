@@ -4,45 +4,35 @@ html, body { height: 100%; overflow: hidden; background: #2a2018; color: var(--i
 #scene { background: #2a2018; position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; outline: none; cursor: grab; }
 #scene:active { cursor: grabbing; } #scene.can-touch { cursor: pointer; }
 
-/* Завеса-увертюра в стиле акварельной литографии «Мира искусства» по триаде Матюшина (#5B8075, Таблица № 3):
-   без рамок и лишних слоёв, только спокойный селадон, асимметричная ветвь, типографика и 9 2D-лепестков. */
-#veil { position: fixed; inset: 0; z-index: 9; overflow: hidden; background: radial-gradient(110% 90% at 38% 36%, #62887d 0%, #5b8075 52%, #4a6a61 100%); transition: opacity 2.1s ease, visibility 0s 2.1s; }
+/* Завеса-эмблема по синтезу ЗОРВЕД / Матюшина (Тетрадь III «Закрытые глаза», Таблица № 17, APCA −90):
+   Среда B = #3D395D (сумеречный фиалково-синий), Сцепляющий I = #564D98 (ультрамариново-сиреневый строго между средой и знаком),
+   Основной M = #F6F1E6 (кремово-белый вишнёвый цвет). Чистый SVG + GPU transform/opacity без растровой загрузки. */
+#veil { position: fixed; inset: 0; z-index: 9; overflow: hidden; display: grid; place-items: center; background: radial-gradient(72% 68% at 50% 45%, #46416c 0%, #3d395d 54%, #2c2845 100%); transition: opacity 1.7s cubic-bezier(.22, 1, .36, 1), visibility 0s 1.7s; }
 #veil.gone { opacity: 0; visibility: hidden; pointer-events: none; }
-#veil.gone .veil-branch { transform: translate3d(-14px, -6px, 0); }
-#veil.gone .veil-stage { transform: translate3d(-50%, -8px, 0); }
+#veil.gone .veil-center { transform: translate3d(0, -10px, 0) scale(.985); }
 #veil.off { display: none; }
 
-/* Асимметричная акварельная ветвь вишни: спокойно входит от левого края листа, как в гравюре Анри Ривьера и «Мира искусства» */
-.veil-branch { position: absolute; left: 0; top: clamp(18px, 5vh, 56px); width: min(64vw, 960px); max-width: calc(100vw - 24px); pointer-events: none; z-index: 2; transition: transform 2.1s cubic-bezier(.22, 1, .36, 1); }
-.veil-art { display: block; width: 100%; height: auto; max-height: 62vh; object-fit: contain; object-position: left top; }
+.veil-center { display: flex; flex-direction: column; align-items: center; text-align: center; width: min(460px, 88vw); padding: 1.5rem 0; transition: transform 1.7s cubic-bezier(.22, 1, .36, 1); will-change: transform; }
+.veil-emblem { width: clamp(168px, 24vw, 224px); height: auto; overflow: visible; display: block; }
+.veil-dial { transform-box: view-box; transform-origin: 120px 120px; animation: zvDial 48s linear infinite; will-change: transform; }
+.veil-blossom { transform-box: view-box; transform-origin: 120px 120px; animation: zvBreathe 7.5s ease-in-out infinite; will-change: transform; }
+#veil-arc { transition: stroke-dashoffset .36s cubic-bezier(.22, 1, .36, 1); }
 
-/* Чистая тихая типографика в открытом воздухе нижней части листа */
-.veil-stage { position: absolute; left: 50%; bottom: clamp(36px, 10.5vh, 112px); transform: translate3d(-50%, 0, 0); z-index: 3; display: flex; flex-direction: column; align-items: center; width: min(520px, 90vw); text-align: center; transition: transform 2.1s cubic-bezier(.22, 1, .36, 1); }
-.veil-title { font-size: clamp(2.1rem, 4.1vw, 3.2rem); font-style: italic; font-weight: 400; letter-spacing: .03em; color: #fbf3e8; text-shadow: 0 2px 16px rgba(26, 42, 38, .28); }
-.veil-note { margin-top: .34rem; font-size: 1rem; font-style: italic; color: rgba(247, 223, 221, .84); min-height: 1.5em; letter-spacing: .02em; }
-.veil-line { position: relative; display: block; width: min(16.5rem, 56vw); height: 1px; background: rgba(210, 225, 161, .24); margin-top: .82rem; overflow: visible; }
-.veil-line b { position: relative; display: block; height: 1px; width: 100%; transform-origin: left center; transform: scaleX(.03); will-change: transform; background: linear-gradient(90deg, rgba(210, 225, 161, .52), #f7dfdd 74%, #d58c90 100%); transition: transform .35s cubic-bezier(.22, 1, .36, 1); }
-.veil-bud { position: absolute; inset: 0; transform: translate3d(-97%, 0, 0); will-change: transform; transition: transform .35s cubic-bezier(.22, 1, .36, 1); pointer-events: none; }
-.veil-bud::after { content: ""; position: absolute; right: -3px; top: -2.5px; width: 6px; height: 6px; border-radius: 50%; background: #d58c90; box-shadow: 0 0 0 2px rgba(247, 223, 221, .84); }
+.v-pet { transform-box: view-box; transform-origin: 120px 120px; opacity: .24; transition: opacity .45s cubic-bezier(.22, 1, .36, 1), transform .55s cubic-bezier(.22, 1, .36, 1); will-change: transform, opacity; }
+.v-pet-fill { fill: url(#zv-petal); fill-opacity: var(--pf, .14); stroke: #f6f1e6; stroke-width: 1.25; stroke-linejoin: round; transition: fill-opacity .45s ease; }
+.v-pet-vein { fill: none; stroke: #564d98; stroke-opacity: .68; stroke-width: .9; stroke-linecap: round; }
+.veil-heart { transform-box: view-box; transform-origin: 120px 120px; opacity: .35; transition: opacity .45s ease, transform .55s cubic-bezier(.22, 1, .36, 1); }
 
-/* 9 невесомых акварельных лепестков: чистые 2D GPU-трансформы без фильтров и 3D-перспективы */
-.veil-petals { position: absolute; inset: 0; z-index: 4; pointer-events: none; overflow: hidden; }
-.vp-fall { position: absolute; left: var(--x); top: var(--y); opacity: 0; will-change: transform, opacity; animation: petalFall var(--dur) linear var(--del) infinite; }
-.vp-sway { display: block; width: var(--w); height: var(--w); will-change: transform; background-size: contain; background-repeat: no-repeat; background-position: center; animation: petalSway var(--sdur) ease-in-out var(--sdel) infinite alternate; }
-.vp-t0 { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12,22.2 C6.4,18.2 2.6,11.6 4.6,6 C6,2.4 9.4,2 11.5,4.1 C12,4.6 12.6,4.6 13.1,4.1 C15.2,2 18.6,2.4 20,6 C21.8,11.6 17.6,18.2 12,22.2 Z' fill='%23fcf2ee' fill-opacity='.92'/%3E%3C/svg%3E"); }
-.vp-t1 { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12,21.8 C5.8,17.4 2.4,10.8 5.2,5.6 C7,2.4 10.6,2.4 12,4.8 C13.4,2.4 17,2.6 18.8,6.2 C20.8,11.2 17.2,17.6 12,21.8 Z' fill='%23f7dfdd' fill-opacity='.9'/%3E%3C/svg%3E"); }
-.vp-t2 { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M11.6,22 C6.4,17.8 3.6,11.6 5.6,6.2 C6.8,2.8 10.2,2.4 11.8,4.6 C13.6,2.2 17,3 18.6,7 C20,11.8 16.2,18 11.6,22 Z' fill='%23f0cbca' fill-opacity='.88'/%3E%3C/svg%3E"); }
+.veil-title { margin-top: 1.55rem; font-size: clamp(1.95rem, 3.6vw, 2.75rem); font-style: italic; font-weight: 400; letter-spacing: .04em; color: #f6f1e6; }
+.veil-meta { margin-top: .45rem; display: flex; align-items: baseline; justify-content: center; gap: .55rem; font-size: .96rem; letter-spacing: .03em; color: rgba(246, 241, 230, .74); min-height: 1.45em; }
+.veil-note { font-style: italic; }
+.veil-sep { color: #8c83c8; }
+.veil-pct { font-variant-numeric: tabular-nums; font-size: .86rem; letter-spacing: .08em; color: rgba(246, 241, 230, .62); min-width: 2.8em; text-align: left; }
+.veil-line { position: relative; display: block; width: min(13.5rem, 48vw); height: 1px; background: rgba(86, 77, 152, .65); margin-top: .85rem; overflow: hidden; }
+.veil-line b { display: block; height: 1px; width: 100%; transform-origin: left center; transform: scaleX(.03); will-change: transform; background: linear-gradient(90deg, #564d98 0%, #f6f1e6 86%, #e5c26a 100%); transition: transform .36s cubic-bezier(.22, 1, .36, 1); }
 
-@keyframes petalFall {
-  0%   { opacity: 0; transform: translate3d(0, 0, 0); }
-  10%  { opacity: var(--op); }
-  84%  { opacity: var(--op); }
-  100% { opacity: 0; transform: translate3d(var(--dx), 108vh, 0); }
-}
-@keyframes petalSway {
-  0%   { transform: translate3d(calc(var(--amp) * -1), 0, 0) rotate(var(--r0)); }
-  100% { transform: translate3d(var(--amp), 0, 0) rotate(var(--r1)); }
-}
+@keyframes zvDial { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+@keyframes zvBreathe { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.022); } }
 
 #ui { position: fixed; inset: 0; pointer-events: none; z-index: 3; transition: opacity .7s ease; }
 #ui.hidden { opacity: 0; } #ui.hidden * { pointer-events: none !important; } #ui.off { display: none; }
@@ -70,4 +60,4 @@ input[type=range] { -webkit-appearance: none; appearance: none; width: 6.4rem; h
 @media (max-width: 1080px) { .bar { flex-wrap: wrap; justify-content: center; } .group { gap: 1.05rem; padding: .66rem 1rem; } .group + .group { border-left: 0; border-top: 1px solid var(--rule); flex: 1 0 100%; justify-content: center; } .rite { bottom: 7.6rem; } .remark { bottom: 8.4rem; } }
 @media (max-width: 640px) { .title { left: 1rem; top: .9rem; } .title h1 { font-size: 1.32rem; } .title p { font-size: .9rem; } .moods { right: .75rem; top: .75rem; padding: .5rem .8rem .6rem; font-size: .94rem; } .bar { width: calc(100vw - 1.2rem); max-width: none; bottom: max(.6rem, env(safe-area-inset-bottom)); } .group.zones { flex: 1 0 100%; overflow-x: auto; justify-content: flex-start; scrollbar-width: none; } .group.zones::-webkit-scrollbar { display: none; } .wind span { display: none; } input[type=range] { width: 5rem; } .rite { left: .6rem; bottom: 7.4rem; width: 13.6rem; padding: .7rem .9rem; } .remark { bottom: 7.4rem; font-size: 1.05rem; } .rite.on ~ .remark { bottom: 17rem; } }
 @media (max-height: 520px) { .moods { flex-direction: row; gap: 1rem; } .group { padding: .45rem .9rem; } .rite { bottom: 4.4rem; } }
-@media (prefers-reduced-motion: reduce) { * { transition-duration: .01s !important; } .veil-art, .vp-fall, .vp-sway { animation: none !important; } .vp-fall { opacity: calc(var(--op) * .55); } }
+@media (prefers-reduced-motion: reduce) { * { transition-duration: .01s !important; } .veil-dial, .veil-blossom { animation: none !important; } }
