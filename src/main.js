@@ -95,7 +95,7 @@ async function open() {
   // Перед открытием веранды компилируем только видимую при старте комнату (столовую сквозь дверь или запрошенную в URL);
   // остальные комнаты мягко догреются в фоне по 1 шейдеру в паузах, не тормозя заставку!
   const startRooms = ['dining', 'seni', 'nursery', 'study'].includes(zone) ? [zone, 'dining'] : ['dining'];
-  const eagerRoomFilter = o => startRooms.length > 1 || /damask|floral|stripes|plaster|paint|seniPanel|wood|oak|buffetWood|stoveTile|upholstery|cloth|sheer|drape|parquet|boards|rugDining|rugStudy|rugNursery|estateArt|абажур|огонёк|дверца топки|угли печи|огонь печи/.test(o.name);
+  const eagerRoomFilter = o => startRooms.length > 1 || /damask|floral|stripes|plaster|paint|seniPanel|wood|oak|buffetWood|stoveTile|upholstery|cloth|sheer|drape|parquet|boards|rugDining|rugStudy|rugNursery|tableRunner|estateArt|абажур|огонёк|дверца топки|угли печи|огонь печи/.test(o.name);
   await step(.48, 'зажигаем свет в доме');
   await pacedCompile([rooms.annex, ...startRooms.map(id => rooms.groups[id])], .48, .54, eagerRoomFilter);
   await step(.55, 'сажаем сад'); const layout = plan(), orchard = await buildOrchard(layout, breathe, renderer, p => veil.progress(.55 + (p - .54) * .72)); scene.add(orchard); setTreeObstacles(orchard.userData.obstacles ?? []);

@@ -27,8 +27,19 @@ export function plainChair(kit, x, z, ry, k = 1, tone = WALNUT) { kit.at([x, 0, 
 export function table(kit, x, z, w, d, { h = .765, ry = 0, tone = OAK, r = .20, bin = 'wood', legR = .034, apron = .10 } = {}) {
   kit.at([x, 0, z], ry, () => { const s = new THREE.Shape(), X = w / 2, Z = d / 2; s.moveTo(-X + r, -Z); s.lineTo(X - r, -Z); s.quadraticCurveTo(X, -Z, X, -Z + r); s.lineTo(X, Z - r); s.quadraticCurveTo(X, Z, X - r, Z); s.lineTo(-X + r, Z); s.quadraticCurveTo(-X, Z, -X, Z - r); s.lineTo(-X, -Z + r); s.quadraticCurveTo(-X, -Z, -X + r, -Z); const g = [put(sawn(s, .030, 10, .007), [0, h - .015, 0], [-PI / 2, 0, 0])], lx = X - .12, lz = Z - .11; for (const a of [-1, 1]) for (const b of [-1, 1]) g.push(put(leg(h - .03, legR), [a * lx, 0, b * lz])); for (const a of [-1, 1]) g.push(bar(lx * 2 - .05, apron, .024, [0, h - .03 - apron / 2, a * lz]), bar(.024, apron, lz * 2 - .05, [a * lx, h - .03 - apron / 2, 0])); kit.add(bin, g, tone); });
 }
-/** Дорожка поперёк стола со свисающими концами. */
-export const tableRunner = (len, wid, drop, y, r) => { const L = len + drop * 2; return onSheet(sheet(70, 8, (u, v) => { const s = (u - .5) * L, a = Math.abs(s) - len / 2, k = s < 0 ? -1 : 1, z = (v - .5) * wid; if (a < 0) return V(s, y + .0035 + .0012 * Math.sin(s * 9 + v * 7), z + .004 * Math.sin(s * 3)); const c = .012, t = Math.min(a / c, PI / 2); if (t < PI / 2) return V(k * (len / 2 + Math.sin(t) * c), y + .0035 - (1 - Math.cos(t)) * c, z); const q = a - c * PI / 2; return V(k * (len / 2 + c + .010 * Math.sin(v * 11 + k) * Math.min(1, q * 5) + r * q), y - c - q, z * (1 - .05 * q)); }, { up: true }), CLOTH_AT.towel); };
+/** Дорожка поперёк стола со свисающими концами. raw = true — чистые UV [0..1] под собственную текстуру камчатного дамаста. */
+export const tableRunner = (len, wid, drop, y, r, { raw = false } = {}) => {
+  const L = len + drop * 2;
+  const g = sheet(76, 12, (u, v) => {
+    const s = (u - .5) * L, a = Math.abs(s) - len / 2, k = s < 0 ? -1 : 1, z = (v - .5) * wid;
+    if (a < 0) return V(s, y + .0035 + .0010 * Math.sin(s * 9 + v * 7), z + .003 * Math.sin(s * 3));
+    const c = .012, t = Math.min(a / c, PI / 2);
+    if (t < PI / 2) return V(k * (len / 2 + Math.sin(t) * c), y + .0035 - (1 - Math.cos(t)) * c, z);
+    const q = a - c * PI / 2;
+    return V(k * (len / 2 + c + .011 * Math.sin(v * 13 + k) * Math.min(1, q * 5.5) + r * q), y - c - q, z * (1 - .04 * q));
+  }, { uv: (u, v) => [u, 1 - v], up: true });
+  return raw ? g : onSheet(g, CLOTH_AT.towel);
+};
 
 // ── Шкаф с книгами: цоколь, стойки, полки, карниз ─────────────────────────────
 export function bookcase(kit, x, z, ry, { w = 1.05, h = 2.7, d = .36, shelves = 6, base = .62, tone = MAHOGANY, doors = true } = {}, fill) {
