@@ -15,6 +15,7 @@ export const ASSETS = {
   weepingBirch1: null,
   weepingBirch2: null,
   weepingWillow: null,
+  weepingWillow2: null,
   oldBark: null,
   meadowGrass: null,
   horizonForest: null,
@@ -72,6 +73,7 @@ export async function preloadAssets(onProgress) {
     weepingBirch1: './assets/weeping-birch-1.webp',
     weepingBirch2: './assets/weeping-birch-2.webp',
     weepingWillow: './assets/weeping-willow.webp',
+    weepingWillow2: './assets/weeping-willow-2.webp',
     oldBark: './assets/old-bark.webp',
     meadowGrass: './assets/meadow-grass.webp',
     horizonForest: './assets/horizon-forest.webp',
@@ -99,10 +101,11 @@ export async function preloadAssets(onProgress) {
     ['vladimirskaya', .40, [1, 1], .095],
     ['shubinka', .40, [1, 1], .108],
     ['lyubskaya', .40, [1, 1], .118],
-    ['weepingBirch1', .32, [1, 1], .130],
-    ['weepingBirch2', .32, [1, 1], .142],
-    ['weepingWillow', .32, [1, 1], .152],
-    ['meadowGrass', .30, [4, 1], .164],
+    ['weepingBirch1', .32, [1, 1], .128],
+    ['weepingBirch2', .32, [1, 1], .138],
+    ['weepingWillow', .32, [1, 1], .148],
+    ['weepingWillow2', .32, [1, 1], .156],
+    ['meadowGrass', .30, [4, 1], .166],
   ];
   for (const [key, alphaTest, tiles, p] of steps) {
     if (im[key]) ASSETS[key] = await foliageTexAsync(imgToCanvas(im[key]), { alphaTest, tiles });

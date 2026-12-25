@@ -1,6 +1,6 @@
-// Небо уровня Левитана и Поленова: глубокий релеевский градиент, ореол Ми вокруг солнца и чёткие объёмные кучевые облака
-// в азимутальной равнопромежуточной проекции (зенит в центре диска — без мыльного растяжения при взгляде вверх из травы!),
-// дополненные живой высокочастотной кромкой и мягкой адвекцией по ветру.
+// Небо уровня Левитана и Поленова: глубокий релеевский градиент, ореол Ми вокруг солнца,
+// многослойные ветром растрёпанные кучевые облака с рваными полупрозрачными краями (без «литой ваты»)
+// и тонкая вуаль высоких перистых облаков (cirrus) в азимутальной проекции без швов.
 import * as THREE from 'three';
 import { G, SQUEEZE_GLSL } from '../render/shading.js';
 
@@ -8,7 +8,9 @@ const NOISE = /* glsl */`
 float h31(vec3 p){ p = fract(p*.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y)*p.z); }
 float vn(vec3 x){ vec3 i = floor(x), f = fract(x); f = f*f*(3.-2.*f);
   return mix(mix(mix(h31(i),h31(i+vec3(1,0,0)),f.x), mix(h31(i+vec3(0,1,0)),h31(i+vec3(1,1,0)),f.x), f.y), mix(mix(h31(i+vec3(0,0,1)),h31(i+vec3(1,0,1)),f.x), mix(h31(i+vec3(0,1,1)),h31(i+vec3(1,1,1)),f.x), f.y), f.z); }
-float fb(vec3 p, int o){ float s = 0., a = .5; for (int i = 0; i < o; i++) { s += a*vn(p); p = p*2.07 + vec3(13.1,7.7,-5.3); a *= .5; } return s; }`;
+float fb(vec3 p, int o){ float s = 0., a = .5; for (int i = 0; i < o; i++) { s += a*vn(p); p = p*2.09 + vec3(13.1,7.7,-5.3); a *= .5; } return s; }
+// Турбулентный вихревой шум: даёт рваные «левитановские» кучевые гряды вместо гладких шариков ваты
+float billowFb(vec3 p, int o){ float s = 0., a = .5; for (int i = 0; i < o; i++) { float v = 1. - abs(vn(p)*2. - 1.); s += a*v*v; p = p*2.14 + vec3(-9.4, 6.2, 11.7); a *= .5; } return s; }`;
 
 // Азимутальная равнопромежуточная проекция: центр (0.5, 0.5) — зенит, край диска r=0.5 — горизонт.
 // При 1536×1536 шаг у зенита в 6× чётче старого 1024×384, без продольного шва и схлопывания над головой.
@@ -18,14 +20,27 @@ ${NOISE}
 const float BASE = 1.25;
 float dens(vec3 p, int o){
   float h = (p.y - BASE)/uShape.w; if (h < 0. || h > 1.) return 0.;
-  vec3 q = p*uShape.z + uSeed;
-  float big = fb(vec3(q.xz*.44, 3.7).xzy, 3)/.875;
-  // Сохраняем живые просветы глубокого неба (особенно в зените над вишнями в «траве»)
-  float cov = smoothstep(1.04 - uShape.x, 1.12 - uShape.x*.56, big);
-  float top = mix(.28, 1., cov), prof = smoothstep(0., .09, h) * (1. - smoothstep(top*.42, top, h));
-  vec3 w = q*4.4; w += (vn(q*3.2) - .5)*.92;
-  float n = fb(w, o)/.97, billow = 1. - abs(n*2. - 1.);
-  return clamp(cov*prof*2.25 - (1. - n)*1.38*(.40 + .92*h) - billow*.08, 0., 1.) * uShape.y;
+  // Вытягивание вдоль ветра + доменное искажение: облака ложатся живыми растрёпанными грядами, а не круглыми пузырями
+  vec3 q = p * vec3(.78, 1.0, 1.18) * uShape.z + uSeed;
+  vec2 warp = vec2(fb(vec3(q.xz*.62, 1.9).xzy, 3) - .5, fb(vec3(q.xz*.62 + 7.3, 5.1).xzy, 3) - .5);
+  vec2 wp = q.xz + warp * 1.45;
+  float big = fb(vec3(wp*.48, 3.7).xzy, 4) / .9375;
+  float streak = fb(vec3(wp.x*.28, wp.y*.95, 8.2).xzy, 3) / .875;
+  float field = big * .74 + streak * .26;
+  float cov = smoothstep(1.00 - uShape.x, 1.16 - uShape.x*.52, field);
+  if (cov < .002) return 0.;
+  // Разная высота башен внутри гряды + плоское мягкое основание кучевых облаков
+  float tower = smoothstep(.18, .92, cov) * (.55 + .45 * vn(vec3(wp*1.15, 2.4)));
+  float top = mix(.22, 1., tower);
+  float prof = smoothstep(0., .12, h) * (1. - smoothstep(top*.36, top, h));
+  // Сильная многомасштабная эрозия краёв: кучевые хлопья, рваные клочья и просветы внутри тела облака
+  vec3 w = vec3(wp*3.4, q.y*3.9);
+  w += (vec3(vn(w*.62), vn(w*.62 + 4.7), vn(w*.62 - 3.3)) - .5) * 1.18;
+  float n = fb(w, o) / .97;
+  float erode = billowFb(w * 1.65 + vec3(2.1, -3.4, 5.8), max(o - 2, 2)) / .88;
+  float wisps = vn(w * 3.8 + vec3(h * 2.2, 0., -h * 1.6));
+  float d = cov * prof * 2.05 - (1. - n) * 1.32 * (.42 + .95 * h) - (1. - erode) * .46 * (.35 + .75 * h) - (1. - wisps) * .16 * smoothstep(.2, .9, h);
+  return clamp(d, 0., 1.) * uShape.y;
 }
 void main(){
   vec2 dc = (vUv - .5) * 2.;
@@ -35,17 +50,18 @@ void main(){
   float sinT = sin(theta), cosT = cos(theta);
   vec2 dirXZ = r > 1e-5 ? dc / r : vec2(0., 1.);
   vec3 d = vec3(dirXZ.x * sinT, max(cosT, .004), dirXZ.y * sinT);
-  float t0 = BASE / max(d.y, .018), t1 = min((BASE + uShape.w) / max(d.y, .018), t0 + 13.);
-  float T = 1., lit = 0., amb = 0.; const int N = 40; float dt = (t1 - t0)/float(N);
+  float t0 = BASE / max(d.y, .018), t1 = min((BASE + uShape.w) / max(d.y, .018), t0 + 13.5);
+  float T = 1., lit = 0., amb = 0.; const int N = 44; float dt = (t1 - t0)/float(N);
   float j = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898,78.233)))*43758.5453);
-  float c = dot(d, uL), hg = mix(.32, 1.85, pow(max(c*.5 + .5, 0.), 8.));
+  float c = dot(d, uL), hg = mix(.34, 1.92, pow(max(c*.5 + .5, 0.), 7.));
   for (int i = 0; i < N; i++) {
     vec3 p = d*(t0 + (float(i) + j)*dt); float s = dens(p, 6); if (s < .004) continue;
-    float o = 0.; for (int k = 1; k <= 6; k++) o += dens(p + uL*float(k*k)*.032, 3)*(float(k)*.068);
-    float a = 1. - exp(-s*dt*14.), beer = exp(-o*15.5), powder = 1. - .64*exp(-o*28. - s*3.2);
-    lit += T*a*beer*powder*hg*1.52;
-    amb += T*a*(.28 + .72*clamp((p.y - BASE)/uShape.w*1.55, 0., 1.));
-    T *= 1. - a; if (T < .012) break;
+    float o = 0.; for (int k = 1; k <= 6; k++) o += dens(p + uL*float(k*k)*.030, 3)*(float(k)*.065);
+    // Чуть более воздушный коэффициент ослабления (9.8 вместо 14): кромки облаков остаются полупрозрачной дымкой, а не глухой ватой
+    float a = 1. - exp(-s*dt*9.8), beer = exp(-o*13.8), powder = 1. - .68*exp(-o*24. - s*2.8);
+    lit += T*a*beer*powder*hg*1.56;
+    amb += T*a*(.26 + .74*clamp((p.y - BASE)/uShape.w*1.55, 0., 1.));
+    T *= 1. - a; if (T < .014) break;
   }
   float A = 1. - T; float far = smoothstep(.008, .085, d.y);
   gl_FragColor = vec4(A > 0. ? lit/A*.5 : 0., A > 0. ? amb/A : 0., clamp(t0*.045, 0., 1.), A*far);
@@ -57,8 +73,13 @@ uniform vec4 uSkyK; uniform float uCloudMix, uDrift, uStars, uEnv;
 uniform sampler2D tCA, tCB; uniform float uTime;
 float h21(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
 float vn2(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f); return mix(mix(h21(i), h21(i+vec2(1.,0.)), f.x), mix(h21(i+vec2(0.,1.)), h21(i+vec2(1.,1.)), f.x), f.y); }
+float fbm2Sky(vec2 p){
+  float s = 0., a = .5;
+  mat2 rot = mat2(.8, -.6, .6, .8);
+  for (int i = 0; i < 4; i++) { s += a * vn2(p); p = rot * p * 2.13 + vec2(4.7, -3.1); a *= .5; }
+  return s;
+}
 vec2 cloudDiskUV(vec3 d){
-  // Медленное перетекание облаков по куполу без шва и растяжения у зенита
   float ca = cos(uDrift * 6.2831853), sa = sin(uDrift * 6.2831853);
   vec2 xz = vec2(d.x * ca - d.z * sa, d.x * sa + d.z * ca);
   float r = length(xz), th = atan(r, max(d.y, 0.));
@@ -66,13 +87,19 @@ vec2 cloudDiskUV(vec3 d){
 }
 vec4 sampleCloud(sampler2D tex, vec2 uv, vec3 d){
   vec4 k = texture2D(tex, uv);
-  // Живая трёхслойная скульптурная кромка кучевых облаков на реальном экране — чёткая живописная фактура даже при взгляде в зенит из травы
-  vec2 p = d.xz / max(d.y + .22, .22) * 3.8 + vec2(uDrift * 14., -uDrift * 9.);
-  float detail = vn2(p) * .50 + vn2(p * 2.35 + 4.1) * .32 + vn2(p * 5.4 - 2.7) * .18;
-  float edge = k.a * (1. - k.a);
-  float sculpted = clamp(k.a + (detail - .48) * .56 * edge * 3.6, 0., 1.);
-  k.a = smoothstep(.04, .92, sculpted);
-  k.r = clamp(k.r * (.88 + .26 * detail), 0., 2.2);
+  // Живая многомасштабная ветровая растрёпанность кромок и тонких просветов облаков на экране
+  vec2 proj = d.xz / max(d.y + .20, .20);
+  vec2 p = proj * vec2(2.6, 4.2) + vec2(uDrift * 12., -uDrift * 8.);
+  vec2 warp = vec2(vn2(p * .65 + 1.4), vn2(p * .65 - 5.2)) - .5;
+  float fine = fbm2Sky(p + warp * 1.35);
+  float wisp = fbm2Sky(p * 2.7 - warp * 1.1 + vec2(3.8, -6.1));
+  float rim = smoothstep(.02, .48, k.a) * (1. - smoothstep(.56, .98, k.a));
+  // Проедаем тонкие рваные языки на краях и смягчаем плотную середину
+  float carved = k.a + (fine - .52) * .72 * rim + (wisp - .54) * .36 * smoothstep(.04, .88, k.a);
+  k.a = smoothstep(.05, .94, clamp(carved, 0., 1.));
+  // Внутренний рельеф облака — мягкие клубящиеся полутона вместо гладкой ваты
+  k.r = clamp(k.r * (.78 + .44 * fine + .16 * (wisp - .5)), 0., 2.4);
+  k.g = clamp(k.g * (.84 + .30 * fine), 0., 1.2);
   return k;
 }
 vec4 clouds(vec3 d){
@@ -80,9 +107,18 @@ vec4 clouds(vec3 d){
   if (uCloudMix < .001) return sampleCloud(tCA, uv, d);
   if (uCloudMix > .999) return sampleCloud(tCB, uv, d);
   vec4 a = sampleCloud(tCA, uv, d), b = sampleCloud(tCB, uv, d);
-  // Смешивание с учётом альфы без грязной каймы на переходах настроений
   float aa = a.a * (1. - uCloudMix), ba = b.a * uCloudMix, tot = max(aa + ba, 1e-4);
   return vec4((a.rgb * aa + b.rgb * ba) / tot, mix(a.a, b.a, uCloudMix));
+}
+// Высокий полупрозрачный слой перистых облаков (cirrus): лёгкие ветровые мазки кисти в чистом небе
+float cirrusAt(vec3 d){
+  if (d.y < .03) return 0.;
+  vec2 q = d.xz / (d.y + .14) * vec2(.85, 2.35) + vec2(uDrift * 6., -uDrift * 3.5);
+  vec2 w = vec2(fbm2Sky(q * .55 + 2.1), fbm2Sky(q * .55 - 4.8)) - .5;
+  float band = fbm2Sky(q + w * 1.45);
+  float fibers = fbm2Sky(q * vec2(1.6, 5.2) + w * 2.2);
+  float veil = smoothstep(.52, .80, band) * smoothstep(.34, .76, fibers);
+  return veil * smoothstep(.03, .22, d.y) * .34;
 }
 vec3 estateSky(vec3 d){
   float y = max(d.y, 0.), c = dot(d, uSkyDir), path = 1./(y + .085);
@@ -93,8 +129,14 @@ vec3 estateSky(vec3 d){
   col += uMie*(hg*.045 + wide*.28)*(.32 + .68*exp(-y*3.4)) * min(path*.30, 1.5);
   if (uStars > .001) { vec2 q = vec2(atan(d.x, d.z)*90., d.y*140.), i = floor(q); float s = h21(i); vec2 f = fract(q) - .5 - (vec2(h21(i+3.), h21(i+7.)) - .5)*.6; col += uStars*step(.982, s)*(1. - smoothstep(.0, .09, length(f)))*(s - .98)*42.*(.7 + .3*sin(uTime*2. + s*900.))*smoothstep(.1,.5,y);
     float m = dot(d, uMoonDir); vec3 e = d - uMoonDir*m; float r = length(e)/.0085; if (m > 0. && r < 1.) { float x = dot(e, normalize(vec3(-.6,.45,.4)))/.0085, z = dot(e, normalize(vec3(.3,.9,-.1)))/.0085; float lim = sqrt(max(0., 1. - z*z)); col += uStars*vec3(1.6,1.5,1.25)*smoothstep(-.1,.12, x + lim*.52)*(1. - smoothstep(.92, 1.,r)); } col += uStars*vec3(.10,.12,.17)*exp(-r*.16)*step(0.,m); }
+  // Сначала лёгкие высокие перистые облака, поверх них — объёмные кучевые
+  float ci = cirrusAt(d) * uSkyK.z * (1. - uStars * .65);
+  if (ci > .002) {
+    vec3 ciCol = mix(uCloudAmb * 1.18, uCloudLit * .92, .45 + .55 * pow(max(c*.5 + .5, 0.), 2.));
+    col = mix(col, ciCol, ci);
+  }
   vec4 k = clouds(d);
-  float silver = pow(max(c * .5 + .5, 0.), 6.) * (1. - k.a * .55) * .38;
+  float silver = pow(max(c * .5 + .5, 0.), 6.) * (1. - k.a * .55) * .42;
   vec3 cc = uCloudLit * (k.r * 2.0 + silver) + uCloudAmb * (.30 + .70 * k.g);
   cc = mix(cc, uHor * 1.0 + uMie * wide * .26, clamp(k.b * .52 - .06, 0., .68));
   float disc = smoothstep(.99985, .99995, c)*uSkyK.y; col += disc*normalize(uMie + .001)*(1. - k.a*.97);

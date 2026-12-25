@@ -134,19 +134,24 @@ export function plantRows(stand, spots) {
   forms.forEach((form, i) => stand.plant(rows[i], form));
 }
 
-/** Чёткие фотореалистичные плакучие берёзы и ивы по периметру и позади вишнёвого сада. */
+/** Чёткие фотореалистичные живые русские берёзы и плакучие ивы по периметру и позади вишнёвого сада. */
 export function plantGrove(stand, birches, willows) {
   if (birches.length && ASSETS.weepingBirch1 && ASSETS.weepingBirch2) {
     const bForms = [
-      relief(ASSETS.weepingBirch1, 11.2, 11.2, .4844, .0144, { isCherry: false, swayAmp: .21, swayFreq: .92, tint: [.96, .99, .95], alphaCut: [.14, .72] }),
-      relief(ASSETS.weepingBirch2, 10.8, 10.8, .4455, .0144, { isCherry: false, swayAmp: .20, swayFreq: .96, tint: [.96, .99, .95], alphaCut: [.14, .72] }),
+      relief(ASSETS.weepingBirch1, 11.2, 11.2, .4848, .0144, { isCherry: false, swayAmp: .20, swayFreq: .92, tint: [.93, .98, .92], alphaCut: [.16, .74] }),
+      relief(ASSETS.weepingBirch2, 10.8, 10.8, .4455, .0144, { isCherry: false, swayAmp: .19, swayFreq: .96, tint: [.93, .98, .92], alphaCut: [.16, .74] }),
     ];
     const groups = [[], []];
     birches.forEach((t, idx) => groups[idx % 2].push(t));
     bForms.forEach((form, i) => { if (groups[i].length) stand.plant(groups[i], form); });
   }
   if (willows.length && ASSETS.weepingWillow) {
-    const wForm = relief(ASSETS.weepingWillow, 9.8, 9.8, .3670, .0136, { isCherry: false, swayAmp: .18, swayFreq: .86, tint: [.94, .98, .93], alphaCut: [.14, .72] });
-    stand.plant(willows, wForm);
+    const wForms = [
+      relief(ASSETS.weepingWillow, 9.8, 9.8, .3670, .0136, { isCherry: false, swayAmp: .18, swayFreq: .86, tint: [.94, .98, .93], alphaCut: [.14, .72] }),
+      ...(ASSETS.weepingWillow2 ? [relief(ASSETS.weepingWillow2, 10.0, 10.0, .6522, .0144, { isCherry: false, swayAmp: .18, swayFreq: .84, tint: [.94, .98, .93], alphaCut: [.14, .72] })] : []),
+    ];
+    const wGroups = wForms.map(() => []);
+    willows.forEach((t, idx) => wGroups[idx % wForms.length].push(t));
+    wForms.forEach((form, i) => { if (wGroups[i].length) stand.plant(wGroups[i], form); });
   }
 }
