@@ -1,2 +1,4 @@
 tools/*.blend
 tools/*.blend1
+tools/nursery-textures/
+tools/__pycache__/

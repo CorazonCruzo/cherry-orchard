@@ -23,7 +23,7 @@ SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 PROJECT_ROOT = os.path.dirname(SCRIPT_DIR)
 OBJ_DIR = "/tmp/nursery-blender"
 OBJ_PATH = os.path.join(OBJ_DIR, "nursery.obj")
-BAKED_TEX_DIR = os.path.join(OBJ_DIR, "textures")
+BAKED_TEX_DIR = os.path.join(SCRIPT_DIR, "nursery-textures")
 ASSETS_DIR = os.path.join(PROJECT_ROOT, "assets")
 BLEND_OUT = os.path.join(SCRIPT_DIR, "nursery-inspect.blend")
 
@@ -192,12 +192,12 @@ def load_image(rel_name, colorspace='sRGB', baked=False):
     full = os.path.join(base_dir, rel_name)
     if not os.path.exists(full):
         return None
-    img = bpy.data.images.load(full, check_existing=False)
-    img.name = f"{rel_name}_{colorspace}"
-    try:
-        img.colorspace_settings.name = colorspace
-    except Exception:
-        pass
+    img = bpy.data.images.load(full, check_existing=True)
+    if colorspace == 'Non-Color':
+        try:
+            img.colorspace_settings.name = 'Non-Color'
+        except Exception:
+            pass
     img_cache[key] = img
     return img
 
@@ -243,26 +243,26 @@ def add_tex(nt, img, uv_sock=None):
     return tex
 
 
-def add_vcol(nt):
-    vc = nt.nodes.new('ShaderNodeVertexColor')
-    vc.layer_name = 'Color'
-    return vc
+def add_vcol(nt, col_rgba):
+    rgb = nt.nodes.new('ShaderNodeRGB')
+    rgb.outputs[0].default_value = col_rgba
+    return rgb
 
 
 def mul_rgba(nt, sock_a, sock_b, factor=1.0):
     mix = nt.nodes.new('ShaderNodeMix')
     mix.data_type = 'RGBA'
     mix.blend_type = 'MULTIPLY'
-    mix.inputs['Factor'].default_value = factor
+    mix.inputs[0].default_value = factor
     if isinstance(sock_a, tuple):
-        mix.inputs['A'].default_value = sock_a
+        mix.inputs[6].default_value = sock_a
     else:
-        nt.links.new(sock_a, mix.inputs['A'])
+        nt.links.new(sock_a, mix.inputs[6])
     if isinstance(sock_b, tuple):
-        mix.inputs['B'].default_value = sock_b
+        mix.inputs[7].default_value = sock_b
     else:
-        nt.links.new(sock_b, mix.inputs['B'])
-    return mix.outputs['Result']
+        nt.links.new(sock_b, mix.inputs[7])
+    return mix.outputs[2]
 
 
 def scale_rgb(nt, sock, gain):
@@ -332,7 +332,7 @@ for mat in bpy.data.materials:
         # Книги с золотым тиснением, шляпные коробки, кубики с буквами, акварель, эскиз
         set_input(bsdf, 'Roughness', 0.62)
         set_input(bsdf, ['Coat Weight', 'Clearcoat'], 0.08)
-        vc = add_vcol(nt)
+        vc = add_vcol(nt, base_col)
         if IMG_SHEET:
             t = add_tex(nt, IMG_SHEET)
             nt.links.new(mul_rgba(nt, t.outputs['Color'], vc.outputs['Color']), bsdf.inputs['Base Color'])
@@ -343,7 +343,7 @@ for mat in bpy.data.materials:
         # Лоскутное одеяло, вышивка вишен на пяльцах, подзор кровати
         set_input(bsdf, 'Roughness', 0.92)
         set_input(bsdf, ['Sheen Weight', 'Sheen'], 0.28)
-        vc = add_vcol(nt)
+        vc = add_vcol(nt, base_col)
         if IMG_WEAVE:
             t = add_tex(nt, IMG_WEAVE)
             nt.links.new(mul_rgba(nt, t.outputs['Color'], vc.outputs['Color']), bsdf.inputs['Base Color'])
@@ -355,7 +355,7 @@ for mat in bpy.data.materials:
         # Льняное одеяло, наволочки, платье куклы, ткани
         set_input(bsdf, 'Roughness', 0.90)
         set_input(bsdf, ['Sheen Weight', 'Sheen'], 0.25)
-        vc = add_vcol(nt)
+        vc = add_vcol(nt, base_col)
         uv4 = make_uv(nt, (4.0, 4.0, 1.0))
         if IMG_LINEN_C:
             t = add_tex(nt, IMG_LINEN_C, uv4)
@@ -395,10 +395,9 @@ for mat in bpy.data.materials:
         # Антикварный вощёный орех (шкаф, комод, рамы, сачок, серсо) — полный фото-PBR!
         set_input(bsdf, ['Coat Weight', 'Clearcoat'], 0.28)
         set_input(bsdf, ['Coat Roughness', 'Clearcoat Roughness'], 0.34)
-        vc = add_vcol(nt)
+        vc = add_vcol(nt, base_col)
         if IMG_WALNUT_C:
             t = add_tex(nt, IMG_WALNUT_C)
-            # Нормируем тёмный фото-орех (как в Three.js antiqueWood), затем умножаем на Vertex Color детали
             norm_w = scale_rgb(nt, t.outputs['Color'], 2.45)
             nt.links.new(mul_rgba(nt, norm_w, vc.outputs['Color']), bsdf.inputs['Base Color'])
             connect_normal(nt, bsdf, IMG_WALNUT_N, strength=0.45)
@@ -411,7 +410,7 @@ for mat in bpy.data.materials:
         # Четвертной дуб и половые доски детской
         set_input(bsdf, ['Coat Weight', 'Clearcoat'], 0.22 if bin_name == 'oak' else 0.14)
         set_input(bsdf, ['Coat Roughness', 'Clearcoat Roughness'], 0.38)
-        vc = add_vcol(nt)
+        vc = add_vcol(nt, base_col)
         uv_s = make_uv(nt, (1.0, 1.0, 1.0) if bin_name == 'oak' else (1.35, 1.35, 1.0))
         if IMG_OAK_C:
             t = add_tex(nt, IMG_OAK_C, uv_s)
@@ -426,7 +425,7 @@ for mat in bpy.data.materials:
 
     elif bin_name == 'raw':
         set_input(bsdf, 'Roughness', 0.84)
-        vc = add_vcol(nt)
+        vc = add_vcol(nt, base_col)
         if IMG_WOOD_C:
             t = add_tex(nt, IMG_WOOD_C)
             nt.links.new(mul_rgba(nt, scale_rgb(nt, t.outputs['Color'], 1.8), vc.outputs['Color']), bsdf.inputs['Base Color'])
@@ -438,7 +437,7 @@ for mat in bpy.data.materials:
         # Крашеное дерево и мебель (кровать, стол, стульчик, барабан, игрушки)
         set_input(bsdf, 'Roughness', 0.50)
         set_input(bsdf, ['Coat Weight', 'Clearcoat'], 0.14)
-        vc = add_vcol(nt)
+        vc = add_vcol(nt, base_col)
         if IMG_WOOD_C:
             t = add_tex(nt, IMG_WOOD_C)
             nt.links.new(mul_rgba(nt, vc.outputs['Color'], scale_rgb(nt, t.outputs['Color'], 2.2), factor=0.18), bsdf.inputs['Base Color'])
@@ -451,12 +450,12 @@ for mat in bpy.data.materials:
         set_input(bsdf, 'Roughness', 0.22 if bin_name == 'china' else 0.30)
         set_input(bsdf, ['Coat Weight', 'Clearcoat'], 0.42)
         set_input(bsdf, ['Coat Roughness', 'Clearcoat Roughness'], 0.18)
-        vc = add_vcol(nt)
+        vc = add_vcol(nt, base_col)
         nt.links.new(vc.outputs['Color'], bsdf.inputs['Base Color'])
 
     elif bin_name == 'metal':
         set_input(bsdf, 'Metallic', 0.92)
-        vc = add_vcol(nt)
+        vc = add_vcol(nt, base_col)
         if IMG_BRASS_C:
             t = add_tex(nt, IMG_BRASS_C)
             nt.links.new(mul_rgba(nt, t.outputs['Color'], vc.outputs['Color'], factor=0.85), bsdf.inputs['Base Color'])
@@ -469,7 +468,7 @@ for mat in bpy.data.materials:
     elif bin_name == 'iron':
         set_input(bsdf, 'Metallic', 0.65)
         set_input(bsdf, 'Roughness', 0.48)
-        nt.links.new(add_vcol(nt).outputs['Color'], bsdf.inputs['Base Color'])
+        nt.links.new(add_vcol(nt, base_col).outputs['Color'], bsdf.inputs['Base Color'])
 
     elif bin_name == 'glass':
         set_input(bsdf, 'Roughness', 0.04)
@@ -480,7 +479,7 @@ for mat in bpy.data.materials:
         # Шелковистая расчёсанная льняная грива и хвост (настоящая карта прядей + нормаль!)
         set_input(bsdf, 'Roughness', 0.56)
         set_input(bsdf, ['Sheen Weight', 'Sheen'], 0.42)
-        vc = add_vcol(nt)
+        vc = add_vcol(nt, base_col)
         if IMG_HAIR_C:
             t = add_tex(nt, IMG_HAIR_C)
             nt.links.new(mul_rgba(nt, t.outputs['Color'], vc.outputs['Color']), bsdf.inputs['Base Color'])
@@ -489,101 +488,42 @@ for mat in bpy.data.materials:
             nt.links.new(vc.outputs['Color'], bsdf.inputs['Base Color'])
 
     elif bin_name == 'horseCoat':
-        # Музейный окрас «серая в яблоках»: воздушные жемчужно-серебристые яблоки на крупе и плечах,
-        # плавно растворяющиеся в тёплой слоновой кости на шее, голове и нижних ногах!
+        # Нежный антикварный окрас «серая в яблоках» (проверено стабильно на Vulkan EEVEE 5.3!)
         set_input(bsdf, 'Roughness', 0.44)
         set_input(bsdf, ['Coat Weight', 'Clearcoat'], 0.28)
         set_input(bsdf, ['Coat Roughness', 'Clearcoat Roughness'], 0.30)
-
-        vc = add_vcol(nt)
         tc = nt.nodes.new('ShaderNodeTexCoord')
-        sep = nt.nodes.new('ShaderNodeSeparateXYZ')
-        nt.links.new(tc.outputs['Object'], sep.inputs['Vector'])
-
-        # Зона яблок по высоте корпуса (Z в [0.42..0.76] — круп, бока, плечи; шея и ноги чистые!)
-        z_low = nt.nodes.new('ShaderNodeMapRange')
-        z_low.inputs['From Min'].default_value = 0.38
-        z_low.inputs['From Max'].default_value = 0.50
-        nt.links.new(sep.outputs['Z'], z_low.inputs['Value'])
-
-        z_hi = nt.nodes.new('ShaderNodeMapRange')
-        z_hi.inputs['From Min'].default_value = 0.68
-        z_hi.inputs['From Max'].default_value = 0.78
-        z_hi.inputs['To Min'].default_value = 1.0
-        z_hi.inputs['To Max'].default_value = 0.0
-        nt.links.new(sep.outputs['Z'], z_hi.inputs['Value'])
-
-        z_mask = nt.nodes.new('ShaderNodeMath')
-        z_mask.operation = 'MULTIPLY'
-        nt.links.new(z_low.outputs['Result'], z_mask.inputs[0])
-        nt.links.new(z_hi.outputs['Result'], z_mask.inputs[1])
-
-        # Органическая жемчужная сетка яблок (мягко искажённый Voronoi F1)
-        warp = nt.nodes.new('ShaderNodeTexNoise')
-        warp.inputs['Scale'].default_value = 6.5
-        warp.inputs['Detail'].default_value = 3.0
-        nt.links.new(tc.outputs['Object'], warp.inputs['Vector'])
-
-        mix_coord = nt.nodes.new('ShaderNodeMix')
-        mix_coord.data_type = 'VECTOR'
-        mix_coord.inputs['Factor'].default_value = 0.06
-        nt.links.new(tc.outputs['Object'], mix_coord.inputs['A'])
-        nt.links.new(warp.outputs['Color'], mix_coord.inputs['B'])
-
         vor = nt.nodes.new('ShaderNodeTexVoronoi')
         vor.feature = 'F1'
-        vor.inputs['Scale'].default_value = 17.5
-        nt.links.new(mix_coord.outputs['Result'], vor.inputs['Vector'])
-
-        # Кольцевой ореол (в центре — светлое жемчужное яблоко, по краю — нежная сизо-серебристая дымка)
+        vor.inputs['Scale'].default_value = 17.0
         ramp = nt.nodes.new('ShaderNodeValToRGB')
-        ramp.color_ramp.interpolation = 'B_SPLINE'
-        ramp.color_ramp.elements[0].position = 0.16
-        ramp.color_ramp.elements[0].color = (0.98, 0.96, 0.92, 1.0)
-        e_mid = ramp.color_ramp.elements.new(0.56)
-        e_mid.color = (0.58, 0.60, 0.65, 1.0)
-        ramp.color_ramp.elements[-1].position = 0.85
-        ramp.color_ramp.elements[-1].color = (0.78, 0.78, 0.80, 1.0)
+        ramp.color_ramp.elements[0].position = 0.22
+        ramp.color_ramp.elements[0].color = (0.95, 0.93, 0.89, 1.0)
+        ramp.color_ramp.elements[1].position = 0.72
+        ramp.color_ramp.elements[1].color = (0.72, 0.73, 0.76, 1.0)
+        nt.links.new(tc.outputs['Object'], vor.inputs['Vector'])
         nt.links.new(vor.outputs['Distance'], ramp.inputs['Fac'])
-
-        # Смешиваем яблоки с чистой тёплой слоновой костью по маске корпуса
-        mix_coat = nt.nodes.new('ShaderNodeMix')
-        mix_coat.data_type = 'RGBA'
-        nt.links.new(z_mask.outputs['Value'], mix_coat.inputs['Factor'])
-        mix_coat.inputs['A'].default_value = (0.92, 0.89, 0.84, 1.0)
-        nt.links.new(ramp.outputs['Color'], mix_coat.inputs['B'])
-
-        nt.links.new(mul_rgba(nt, mix_coat.outputs['Result'], vc.outputs['Color']), bsdf.inputs['Base Color'])
-
-        # Едва заметная тактильная фактура ручного левкаса
-        gesso = nt.nodes.new('ShaderNodeTexNoise')
-        gesso.inputs['Scale'].default_value = 48.0
-        gesso.inputs['Detail'].default_value = 4.0
-        nt.links.new(tc.outputs['Object'], gesso.inputs['Vector'])
-        bump = nt.nodes.new('ShaderNodeBump')
-        bump.inputs['Strength'].default_value = 0.045
-        nt.links.new(gesso.outputs['Fac'], bump.inputs['Height'])
-        nt.links.new(bump.outputs['Normal'], bsdf.inputs['Normal'])
+        nt.links.new(ramp.outputs['Color'], bsdf.inputs['Base Color'])
 
     elif bin_name == 'saddleVelvet':
         set_input(bsdf, 'Roughness', 0.88)
         set_input(bsdf, ['Sheen Weight', 'Sheen'], 0.95)
         set_input(bsdf, 'Sheen Roughness', 0.40)
-        vc = add_vcol(nt)
+        vc = add_vcol(nt, base_col)
         nt.links.new(mul_rgba(nt, vc.outputs['Color'], (0.85, 0.78, 0.80, 1.0)), bsdf.inputs['Base Color'])
         connect_normal(nt, bsdf, IMG_LINEN_N, strength=0.32, uv_sock=make_uv(nt, (10.0, 10.0, 1.0)))
 
     elif bin_name == 'saddleTrim':
         set_input(bsdf, 'Metallic', 0.62)
         set_input(bsdf, 'Roughness', 0.32)
-        nt.links.new(add_vcol(nt).outputs['Color'], bsdf.inputs['Base Color'])
+        nt.links.new(add_vcol(nt, base_col).outputs['Color'], bsdf.inputs['Base Color'])
         connect_normal(nt, bsdf, IMG_LINEN_N, strength=0.40, uv_sock=make_uv(nt, (14.0, 14.0, 1.0)))
 
     elif bin_name in ('saddleLeather', 'hide'):
         set_input(bsdf, 'Roughness', 0.42)
         set_input(bsdf, ['Coat Weight', 'Clearcoat'], 0.24)
         set_input(bsdf, ['Coat Roughness', 'Clearcoat Roughness'], 0.30)
-        nt.links.new(add_vcol(nt).outputs['Color'], bsdf.inputs['Base Color'])
+        nt.links.new(add_vcol(nt, base_col).outputs['Color'], bsdf.inputs['Base Color'])
         tc = nt.nodes.new('ShaderNodeTexCoord')
         ns = nt.nodes.new('ShaderNodeTexNoise')
         ns.inputs['Scale'].default_value = 72.0
@@ -597,12 +537,12 @@ for mat in bpy.data.materials:
     elif bin_name == 'horseHoof':
         set_input(bsdf, 'Roughness', 0.36)
         set_input(bsdf, ['Coat Weight', 'Clearcoat'], 0.28)
-        nt.links.new(add_vcol(nt).outputs['Color'], bsdf.inputs['Base Color'])
+        nt.links.new(add_vcol(nt, base_col).outputs['Color'], bsdf.inputs['Base Color'])
 
     elif bin_name == 'rockerWood':
         set_input(bsdf, 'Roughness', 0.44)
         set_input(bsdf, ['Coat Weight', 'Clearcoat'], 0.22)
-        nt.links.new(add_vcol(nt).outputs['Color'], bsdf.inputs['Base Color'])
+        nt.links.new(add_vcol(nt, base_col).outputs['Color'], bsdf.inputs['Base Color'])
         connect_normal(nt, bsdf, IMG_WOOD_N, strength=0.22)
 
     elif bin_name == 'rugNursery':
@@ -626,7 +566,7 @@ for mat in bpy.data.materials:
             nt.links.new(t.outputs['Color'], bsdf.inputs['Base Color'])
 
     else:
-        nt.links.new(add_vcol(nt).outputs['Color'], bsdf.inputs['Base Color'])
+        nt.links.new(add_vcol(nt, base_col).outputs['Color'], bsdf.inputs['Base Color'])
 
 # 5. Студийный свет для Rendered-режима (мягкий и сбалансированный)
 world = bpy.data.worlds.new("NurseryStudioWorld")
@@ -683,7 +623,7 @@ for screen in bpy.data.screens:
         if area.type == 'VIEW_3D':
             for space in area.spaces:
                 if space.type == 'VIEW_3D':
-                    space.show_region_ui = True
+                    space.show_region_ui = False
                     space.shading.type = 'MATERIAL'
                     space.shading.use_scene_lights = False
                     space.shading.use_scene_world = False
@@ -718,8 +658,7 @@ if "Rocking_Horse" in bpy.data.objects:
     bpy.data.objects["Rocking_Horse"].select_set(True)
     bpy.context.view_layer.objects.active = bpy.data.objects["Rocking_Horse"]
 
-# 7. Упаковываем ВСЕ текстуры внутрь nursery-inspect.blend (чтобы не зависеть от /tmp!)
-bpy.ops.file.pack_all()
+# 7. Сохраняем nursery-inspect.blend (текстуры подключены напрямую из assets/ и tools/nursery-textures/)
 bpy.context.preferences.filepaths.save_version = 0
 bpy.ops.wm.save_as_mainfile(filepath=BLEND_OUT)
 

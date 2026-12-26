@@ -267,12 +267,9 @@ for (const obj of exportedObjects) {
     const hasUv = !!uv;
 
     for (let i = 0; i < nV; i++) {
-      // Three.js (x, y, z) -> Blender Z-up (x, -z, y) + sRGB vertex color (Blender конвертирует в linear 1:1!)
+      // Three.js (x, y, z) -> Blender Z-up (x, -z, y)
       const bx = pos.getX(i), by = -pos.getZ(i), bz = pos.getY(i);
-      const sr = col ? linToSrgb(col.getX(i)) : 1.0;
-      const sg = col ? linToSrgb(col.getY(i)) : 1.0;
-      const sb = col ? linToSrgb(col.getZ(i)) : 1.0;
-      objLines.push(`v ${fmt(bx)} ${fmt(by)} ${fmt(bz)} ${sr.toFixed(4)} ${sg.toFixed(4)} ${sb.toFixed(4)}`);
+      objLines.push(`v ${fmt(bx)} ${fmt(by)} ${fmt(bz)}`);
       if (bx < minX) minX = bx; if (bx > maxX) maxX = bx;
       if (by < minY) minY = by; if (by > maxY) maxY = by;
       if (bz < minZ) minZ = bz; if (bz > maxZ) maxZ = bz;
