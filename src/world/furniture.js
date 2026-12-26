@@ -5,7 +5,7 @@ import { HOUSE as H, TABLE as T } from './layout.js';
 import { std, phys, enliven, shadowTwin, G, SQUEEZE_GLSL } from '../render/shading.js';
 import { M } from './materials.js';
 import { ASSETS } from './assets.js';
-import { curtainLace, canvas, tex } from './textures.js';
+import { curtainLace, canvas, tex, dataTex, normalFrom } from './textures.js';
 
 /** Поворачивает UV трубки/токарной детали так, чтобы волокна дерева (ось U) шли строго вдоль длины детали, а V бесшовно обнимало сечение. */
 function alongGrain(g, uScale = 1, vScale = 1, uOff = 0, vOff = 0) {
@@ -86,50 +86,147 @@ function shawl() {
     const pz = baseZ + back * (clear + k * .014 * fold) + (back > 0 ? .016 * k : -.014 * k);
     return V(px, py, pz);
   };
-  const geo = sheet(46, 36, cloth, { uv: (u, v) => [u, v] });
-  // Тончайшая антикварная кремово-экрю кашемировая шаль с шёлковым переплетением и приглушённым золотисто-розовым каймовым узором XIX века
-  const [cv, c] = canvas(1024, 1024);
-  c.fillStyle = '#ebe2cf'; c.fillRect(0, 0, 1024, 1024);
-  // Мягкое диагональное кашемировое саржевое переплетение
+  const geo = sheet(52, 42, cloth, { uv: (u, v) => [u, v] });
+  // Чёткая, тактильная антикварная усадебная кашемировая шаль XIX века (кремовый саржевый кашемир, классическая кайма с пейсли-«огурцами», золотом, терракотой и шалфеем + рельефная карта нормалей)
+  const N = 1024, [cv, c] = canvas(N, N), [hcv, hc] = canvas(N, N);
+  c.fillStyle = '#efe5cf'; c.fillRect(0, 0, N, N);
+  hc.fillStyle = '#747474'; hc.fillRect(0, 0, N, N);
   const R = rng(29);
-  for (let i = 0; i < 4200; i++) {
-    c.fillStyle = R() < .5 ? 'rgba(182,164,136,.07)' : 'rgba(255,252,244,.10)';
-    c.fillRect(R() * 1024, R() * 1024, R.range(4, 24), R.range(1, 3));
+  // Мягкое тактильное саржевое переплетение кашемира (без 1px-ряби: штрихи 3–4 px чисто фильтруются мипами и анизотропией)
+  for (let i = 0; i < 3600; i++) {
+    const x = R() * N, y = R() * N, w = R.range(6, 28), h = R.range(2.2, 4.2);
+    c.fillStyle = R() < .5 ? 'rgba(176,154,122,.085)' : 'rgba(255,252,244,.11)';
+    c.fillRect(x, y, w, h);
+    hc.fillStyle = R() < .5 ? 'rgba(150,150,150,.18)' : 'rgba(92,92,92,.18)';
+    hc.fillRect(x, y, w, h);
   }
-  c.strokeStyle = 'rgba(188,172,144,.12)'; c.lineWidth = 1.5;
-  for (let i = -1024; i < 2048; i += 8) { c.beginPath(); c.moveTo(i, 0); c.lineTo(i + 1024, 1024); c.stroke(); }
-  // Деликатная классическая кайма вдоль обоих краёв (песочно-золотистая, пыльно-оливковая и тёплая роза XIX века)
-  for (const by of [38, 986]) {
-    const dir = by < 512 ? 1 : -1;
-    c.fillStyle = 'rgba(174,148,110,.36)'; c.fillRect(0, by, 1024, 12 * dir);
-    c.fillStyle = 'rgba(156,126,106,.28)'; c.fillRect(0, by + 20 * dir, 1024, 4 * dir);
-    c.fillStyle = 'rgba(136,148,124,.24)'; c.fillRect(0, by + 30 * dir, 1024, 3 * dir);
-    for (let x = 24; x < 1024; x += 48) {
-      c.save(); c.translate(x, by + 56 * dir); c.scale(1, dir);
-      c.strokeStyle = 'rgba(164,132,106,.34)'; c.lineWidth = 2.0;
-      c.beginPath(); c.moveTo(0, -15); c.bezierCurveTo(12, -10, 10, 10, 0, 14); c.bezierCurveTo(-10, 10, -8, -5, 0, -15); c.stroke();
-      c.fillStyle = 'rgba(192,150,136,.28)'; c.beginPath(); c.arc(0, 2, 4.5, 0, TAU); c.fill();
-      c.restore();
+  c.strokeStyle = 'rgba(182,162,130,.14)'; c.lineWidth = 3.0;
+  hc.strokeStyle = 'rgba(156,156,156,.24)'; hc.lineWidth = 3.0;
+  for (let i = -N; i < N * 2; i += 10) {
+    c.beginPath(); c.moveTo(i, 0); c.lineTo(i + N, N); c.stroke();
+    hc.beginPath(); hc.moveTo(i, 0); hc.lineTo(i + N, N); hc.stroke();
+  }
+  // Благородная тканая кайма XIX века вдоль обоих краёв (приглушённая терракота, старое золото, шалфейный лист и глубокий индиго в ладу с верандой)
+  const drawBorder = (ctx, isH) => {
+    const col = (hex, hHex) => isH ? hHex : hex;
+    for (const by of [24, N - 24]) {
+      const dir = by < N / 2 ? 1 : -1;
+      // Внешняя плотная кромка и охранные полосы каймы (мягкие антикварные натуральные красители XIX века)
+      ctx.fillStyle = col('#96564b', '#a8a8a8'); ctx.fillRect(0, by, N, 15 * dir);
+      ctx.fillStyle = col('#c8a464', '#c4c4c4'); ctx.fillRect(0, by + 17 * dir, N, 6 * dir);
+      ctx.fillStyle = col('#57657a', '#9c9c9c'); ctx.fillRect(0, by + 26 * dir, N, 4.5 * dir);
+      ctx.fillStyle = col('rgba(176,144,102,.17)', '#848484'); ctx.fillRect(0, by + 31 * dir, N, 108 * dir);
+      ctx.fillStyle = col('#68785b', '#b0b0b0'); ctx.fillRect(0, by + 139 * dir, N, 6.5 * dir);
+      ctx.fillStyle = col('#be9758', '#c0c0c0'); ctx.fillRect(0, by + 149 * dir, N, 4.5 * dir);
+      ctx.fillStyle = col('#96564b', '#a6a6a6'); ctx.fillRect(0, by + 157 * dir, N, 3.8 * dir);
+      // Пояс тканых пейсли-«бута» и цветочных медальонов (шаг 64px = 16 чётких орнаментов без мельтешения)
+      for (let x = 32; x < N; x += 64) {
+        ctx.save(); ctx.translate(x, by + 85 * dir); ctx.scale(1, dir);
+        // Чёткая каплевидная форма пейсли с плавным верхним завитком
+        ctx.fillStyle = col('#a25e52', '#c8c8c8');
+        ctx.strokeStyle = col('rgba(104,56,48,.76)', '#e0e0e0'); ctx.lineWidth = 3.0;
+        ctx.beginPath();
+        ctx.moveTo(4, -36);
+        ctx.bezierCurveTo(22, -26, 22, 18, 0, 32);
+        ctx.bezierCurveTo(-22, 18, -18, -12, -2, -26);
+        ctx.bezierCurveTo(4, -31, 10, -34, 4, -36);
+        ctx.closePath(); ctx.fill(); ctx.stroke();
+        // Внутренняя золотисто-кремовая сердцевина и розетка
+        ctx.fillStyle = col('#d8bc82', '#dcdcdc');
+        ctx.beginPath(); ctx.ellipse(-1, 6, 8.5, 13, -.12, 0, TAU); ctx.fill();
+        ctx.fillStyle = col('#627456', '#b6b6b6');
+        ctx.beginPath(); ctx.arc(-1, 8, 4.8, 0, TAU); ctx.fill();
+        // Между пейсли — изящный шалфейный листок и золотистый бутон
+        ctx.fillStyle = col('#687a5b', '#b8b8b8');
+        ctx.beginPath(); ctx.ellipse(32, -8, 5.2, 14, .28, 0, TAU); ctx.fill();
+        ctx.beginPath(); ctx.ellipse(32, 14, 4.6, 11, -.25, 0, TAU); ctx.fill();
+        ctx.fillStyle = col('#c89f5c', '#cccccc');
+        ctx.beginPath(); ctx.arc(32, -24, 5.2, 0, TAU); ctx.fill();
+        // Фестонная внутренняя кружевная кайма-переход к кремовому полю
+        ctx.strokeStyle = col('rgba(156,112,84,.72)', '#b4b4b4'); ctx.lineWidth = 2.8;
+        ctx.beginPath(); ctx.arc(0, 82, 22, 0, Math.PI); ctx.stroke();
+        ctx.fillStyle = col('#bf9456', '#c6c6c6');
+        ctx.beginPath(); ctx.arc(0, 104, 4.2, 0, TAU); ctx.fill();
+        ctx.restore();
+      }
     }
-  }
-  // Едва заметные тканые цветочки по кремовому полю
-  for (let j = 0; j < 7; j++) for (let i = 0; i < 7; i++) {
-    c.save(); c.translate(72 + i * 146 + (j % 2) * 73, 180 + j * 108); c.rotate(R.range(-.35, .35));
-    c.fillStyle = 'rgba(176,160,134,.14)';
-    for (let k = 0; k < 5; k++) { c.rotate(TAU / 5); c.beginPath(); c.ellipse(0, -8, 2.8, 6.5, 0, 0, TAU); c.fill(); }
-    c.restore();
-  }
+    // Деликатные тканые цветочные букетики по кремовому полю
+    for (let j = 0; j < 5; j++) for (let i = 0; i < 6; i++) {
+      const fx = 86 + i * 170 + (j % 2) * 85, fy = 266 + j * 124;
+      ctx.save(); ctx.translate(fx, fy); ctx.rotate(((i * 7 + j * 5) % 9 - 4) * .08);
+      ctx.fillStyle = col('rgba(102,120,88,.42)', '#9a9a9a');
+      ctx.beginPath(); ctx.ellipse(-12, 9, 4.5, 11, -.75, 0, TAU); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(12, 9, 4.5, 11, .75, 0, TAU); ctx.fill();
+      ctx.fillStyle = col('rgba(160,92,80,.40)', '#aeaeae');
+      for (let k = 0; k < 5; k++) { ctx.rotate(TAU / 5); ctx.beginPath(); ctx.ellipse(0, -10, 4.2, 7.6, 0, 0, TAU); ctx.fill(); }
+      ctx.fillStyle = col('rgba(198,158,88,.60)', '#c8c8c8');
+      ctx.beginPath(); ctx.arc(0, 0, 4.5, 0, TAU); ctx.fill();
+      ctx.restore();
+    }
+  };
+  drawBorder(c, false); drawBorder(hc, true);
+  // Тонкая диагональная нить кашемира поверх всего узора — рисунок смотрится вплетенным в ткань, а не напечатанным!
+  c.strokeStyle = 'rgba(244,234,212,.16)'; c.lineWidth = 2.2;
+  for (let i = -N; i < N * 2; i += 8) { c.beginPath(); c.moveTo(i, 0); c.lineTo(i + N, N); c.stroke(); }
+  const hd = hc.getImageData(0, 0, N, N).data, H = new Float32Array(N * N);
+  for (let i = 0; i < N * N; i++) H[i] = hd[i * 4] / 255;
+  const shawlNorm = normalFrom(H, N, N, .72);
   const sway = { vPars: '', vMain: '{ vec3 wp = (modelMatrix*vec4(position,1.)).xyz; float k = (1. - smoothstep(.52, .88, position.y)), s = swayAt(wp.xz); transformed.z += k*(s*.042*sin(uTime*1.5 + position.x*8.) + s*.014); transformed.x += k*s*.014*sin(uTime*1.2 + position.y*6.); }' };
-  const m = std({ map: tex(cv), roughness: .94, side: THREE.DoubleSide }, { ...sway, glow: { back: .58, fwd: .65, pow: 3 } });
+  const m = std({ map: tex(cv), normalMap: shawlNorm, normalScale: new THREE.Vector2(.34, .34), roughness: .92, side: THREE.DoubleSide }, { ...sway, glow: { back: .52, fwd: .58, pow: 3 } });
   const a = mesh(geo, m, { name: 'шаль' }); a.customDepthMaterial = shadowTwin(m); g.add(a);
-  // Тонкая мягкая шёлковая бахрома цвета слоновой кости вдоль обоих скруглённых краёв
-  const fr = [];
-  for (const v of [0, 1]) for (let i = 1; i < 46; i++) {
-    const u = i / 46, p = cloth(u, v), l = .056 * (.75 + .25 * Math.sin(u * Math.PI));
-    fr.push(tube([[p.x, p.y + .002, p.z], [p.x + .0025 * Math.sin(i * 3), p.y - l * .5, p.z + .0025 * Math.cos(i * 5)], [p.x + .004 * Math.sin(i * 7), p.y - l, p.z]], .0010, 3, { caps: false }));
+
+  // Мягкая антиалиасная шёлковая бахрома-лента с узелковой сеткой макраме и шелковистыми кистями (0 субпиксельных проволочек и 0 ряби при вращении!)
+  const [fcv, fc] = canvas(1024, 256);
+  fc.clearRect(0, 0, 1024, 256);
+  // Лёгкая мягкая вуаль-подложка у верхнего края для естественной густоты шёлковой бахромы
+  const topG = fc.createLinearGradient(0, 0, 0, 170);
+  topG.addColorStop(0, 'rgba(238,228,204,.55)'); topG.addColorStop(.35, 'rgba(232,221,196,.24)'); topG.addColorStop(1, 'rgba(228,216,190,0)');
+  fc.fillStyle = topG; fc.fillRect(0, 0, 1024, 170);
+  // Узелковый пояс крепления к кромке шали и 38 мягких перекрывающихся витых шёлковых кисточек
+  fc.strokeStyle = 'rgba(238,228,204,.94)'; fc.lineWidth = 4.5; fc.lineCap = 'round';
+  const clumps = 38, step = 1024 / clumps;
+  for (let i = 0; i < clumps; i++) {
+    const cx = (i + .5) * step;
+    fc.beginPath(); fc.moveTo(cx - step * .52, 2); fc.lineTo(cx, 24); fc.lineTo(cx + step * .52, 2); fc.stroke();
+    fc.fillStyle = 'rgba(226,214,188,.96)';
+    fc.beginPath(); fc.ellipse(cx, 26, 6.2, 4.8, 0, 0, TAU); fc.fill();
+    const len = 208 + ((i * 19) % 34);
+    const lean = Math.sin(i * 1.9) * 5.0;
+    const gr = fc.createLinearGradient(cx, 26, cx + lean, 26 + len);
+    gr.addColorStop(0, 'rgba(240,230,206,.95)');
+    gr.addColorStop(.55, 'rgba(232,221,196,.88)');
+    gr.addColorStop(.86, 'rgba(224,212,186,.52)');
+    gr.addColorStop(1, 'rgba(220,208,182,0)');
+    fc.strokeStyle = gr; fc.lineWidth = 13.5;
+    fc.beginPath(); fc.moveTo(cx, 26); fc.quadraticCurveTo(cx + lean * .5, 26 + len * .55, cx + lean, 26 + len); fc.stroke();
+    fc.strokeStyle = 'rgba(250,244,226,.48)'; fc.lineWidth = 5.0;
+    fc.beginPath(); fc.moveTo(cx - 1.8, 28); fc.quadraticCurveTo(cx + lean * .5 - 1.4, 26 + len * .55, cx + lean - 1, 26 + len * .90); fc.stroke();
+    fc.strokeStyle = 'rgba(176,160,132,.26)'; fc.lineWidth = 3.2;
+    fc.beginPath(); fc.moveTo(cx + 2.6, 28); fc.quadraticCurveTo(cx + lean * .5 + 2.2, 26 + len * .55, cx + lean + 1.8, 26 + len * .88); fc.stroke();
   }
-  const fm = std({ color: 0xe2d8c0, roughness: .95 }, { ...sway, glow: { back: .5, fwd: .5 } });
-  g.add(mesh(merge(fr), fm, { name: 'кисти' }));
+  // Без чёрной каймы предумноженной альфы на всех мип-уровнях (переносим в dataTex с переворачиванием по Y)
+  const fim = fc.getImageData(0, 0, 1024, 256).data, fData = new Uint8Array(1024 * 256 * 4);
+  for (let y = 0; y < 256; y++) for (let x = 0; x < 1024; x++) {
+    const s = (y * 1024 + x) * 4, o = ((255 - y) * 1024 + x) * 4, a = fim[s + 3];
+    if (a < 6) { fData[o] = 234; fData[o + 1] = 223; fData[o + 2] = 198; fData[o + 3] = 0; }
+    else { fData[o] = fim[s]; fData[o + 1] = fim[s + 1]; fData[o + 2] = fim[s + 2]; fData[o + 3] = a; }
+  }
+  const fTex = dataTex(fData, 1024, 256, { srgb: true, repeat: [1.2, 1] });
+  fTex.wrapS = THREE.RepeatWrapping; fTex.wrapT = THREE.ClampToEdgeWrapping;
+  const frRibbons = [];
+  for (const vEdge of [0, 1]) {
+    const sideDir = vEdge ? 1 : -1;
+    frRibbons.push(sheet(52, 6, (u, t) => {
+      const p = cloth(u, vEdge);
+      const l = .060 * (.76 + .24 * Math.sin(u * Math.PI));
+      const curl = Math.sin(u * 19 + vEdge * 2.1) * .0035 * t + sideDir * .0045 * t * t;
+      return V(p.x + .003 * Math.sin(u * 13 + t * 2) * t, p.y + .002 - l * t, p.z + curl);
+    }, { uv: (u, t) => [u, 1 - t] }));
+  }
+  const fm = std({ map: fTex, transparent: true, depthWrite: false, alphaTest: .015, roughness: .94, side: THREE.DoubleSide }, { ...sway, glow: { back: .48, fwd: .52, pow: 3 } });
+  const frMesh = mesh(merge(frRibbons), fm, { cast: false, name: 'кисти' });
+  frMesh.renderOrder = 4;
+  g.add(frMesh);
   return g;
 }
 function hat() {

@@ -2,12 +2,13 @@
 // Высоты в метрах от подноса; ось самовара — начало координат, краник смотрит в +z.
 import * as THREE from 'three';
 import { rng, V, merge, put, beam, lathe, latheHard, tube, sawn, mesh, smooth, clamp, lerp, damp, easeInOut, TAU } from '../core/util.js';
-import { std, enliven } from '../render/shading.js';
-import { M } from './materials.js';
+import { std, phys, enliven } from '../render/shading.js';
+import { M, specAA } from './materials.js';
 import { stamp, medal } from './textures.js';
 import { Steam } from './steam.js';
 
-const flutes = (n, from, to, k) => (a, t, p) => 1 + k * smooth(from, from + .02, p.y) * smooth(to, to - .05, p.y) * (Math.pow(Math.abs(Math.sin(a * n / 2)), .7) - .35);
+// Сглаженные C¹ тульские ложки-грани (без острого C⁰-излома |sin|^0.7, дающего рябь блика при вращении)
+const flutes = (n, from, to, k) => (a, t, p) => 1 + k * smooth(from, from + .02, p.y) * smooth(to, to - .05, p.y) * (Math.pow(Math.sin(a * n / 2) ** 2 + .024, .38) - .40);
 export const TAP = { y: .166, z: .197, out: .121 };
 const POT_HOME = { x: 0, y: .451, z: 0, ry: -.62, rz: 0 };
 // Контрольные точки кубического Безье: сначала подъём строго вверх над зубцами короны, затем широкий дуговой обход тулова и ручки,
@@ -28,12 +29,12 @@ export class Samovar {
     const base = [put(beam(.172, .015, .172, .005), [0, .030, 0])]; for (const [x, z] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) base.push(put(lathe([[0, 0], [.010, .001], [.0145, .009], [.011, .018], [.006, .023]], 14), [x * .068, 0, z * .068]));
     base.push(latheHard([[.080, .037], [.081, .043, 1], [.078, .047], [.068, .053], [.060, .062], [.058, .070, 1], [.0605, .072], [.0605, .077, 1], [.050, .078]], S));
     base.push(latheHard([[.050, .108], [.0605, .109, 1], [.0605, .114, 1], [.056, .116], [.054, .121], [.057, .126]], S));
-    const bars = 18; for (let i = 0; i < bars; i++) { const a = i / bars * TAU; base.push(put(tube([[0, .076, .0545], [.0035, .085, .0565], [0, .093, .0575], [-.0035, .101, .0565], [0, .110, .0545]], .0023, 5, { steps: 8, caps: false }), [0, 0, 0], [0, a, 0]), put(tube([[0, .076, .0545], [-.0035, .085, .0565], [0, .093, .0575], [.0035, .101, .0565], [0, .110, .0545]], .0023, 5, { steps: 8, caps: false }), [0, 0, 0], [0, a, 0])); }
+    const bars = 18; for (let i = 0; i < bars; i++) { const a = i / bars * TAU; base.push(put(tube([[0, .076, .0545], [.0035, .085, .0565], [0, .093, .0575], [-.0035, .101, .0565], [0, .110, .0545]], .0024, 7, { steps: 8, caps: false }), [0, 0, 0], [0, a, 0]), put(tube([[0, .076, .0545], [-.0035, .085, .0565], [0, .093, .0575], [.0035, .101, .0565], [0, .110, .0545]], .0024, 7, { steps: 8, caps: false }), [0, 0, 0], [0, a, 0])); }
     // стенка, круг, крышка, кувшин: цельный гладкий пояс без пересекающих стенку тор-колец (исправляет тёмную поперечную полосу)
-    const wall = lathe([[.056, .125], [.062, .130], [.078, .143], [.101, .169], [.120, .202], [.1335, .238], [.1395, .268], [.1375, .295], [.129, .317], [.119, .330], [.115, .336]], S * 2, { smoothPts: 42, shape: flutes(30, .132, .244, .040), uvScale: [2, 1] });
+    const wall = lathe([[.056, .125], [.062, .130], [.078, .143], [.101, .169], [.120, .202], [.1335, .238], [.1395, .268], [.1375, .295], [.129, .317], [.119, .330], [.115, .336]], S * 2, { smoothPts: 42, shape: flutes(30, .132, .244, .038), uvScale: [2, 1] });
     base.push(wall, latheHard([[.115, .336], [.1235, .338, 1], [.1265, .341], [.1265, .347], [.1235, .350, 1], [.117, .352]], S), lathe([[.1175, .3512], [.114, .356], [.107, .363], [.092, .372], [.074, .379], [.060, .385], [.053, .392], [.0505, .398]], S, { smoothPts: 18 }), latheHard([[.0505, .398], [.0535, .400, 1], [.0535, .405, 1], [.047, .407], [.0455, .424], [.050, .431], [.0615, .435, 1], [.0635, .437], [.0635, .441, 1], [.044, .441], [.040, .400]], S));
     // конфорка-корона
-    const crown = []; for (let i = 0; i < 16; i++) { const a = i / 16 * TAU; crown.push(put(tube([[-.0105, .441, 0], [-.0075, .452, .0015], [0, .457, .002], [.0075, .452, .0015], [.0105, .441, 0]], .0018, 5, { steps: 10, caps: false }), [Math.sin(a) * .0615, 0, Math.cos(a) * .0615], [0, a, 0])); } crown.push(put(new THREE.TorusGeometry(.0500, .0022, 6, 64), [0, .449, 0], [Math.PI / 2, 0, 0])); for (let i = 0; i < 6; i++) { const a = i / 6 * TAU; crown.push(put(beam(.0022, .009, .013, .0004), [Math.sin(a) * .0555, .445, Math.cos(a) * .0555], [0, a, 0])); }
+    const crown = []; for (let i = 0; i < 16; i++) { const a = i / 16 * TAU; crown.push(put(tube([[-.0105, .441, 0], [-.0075, .452, .0015], [0, .457, .002], [.0075, .452, .0015], [.0105, .441, 0]], .0021, 7, { steps: 10, caps: false }), [Math.sin(a) * .0615, 0, Math.cos(a) * .0615], [0, a, 0])); } crown.push(put(new THREE.TorusGeometry(.0500, .0023, 8, 64), [0, .449, 0], [Math.PI / 2, 0, 0])); for (let i = 0; i < 6; i++) { const a = i / 6 * TAU; crown.push(put(beam(.0024, .009, .013, .0004), [Math.sin(a) * .0555, .445, Math.cos(a) * .0555], [0, a, 0])); }
     // ручки
     const wood = []; for (const s of [-1, 1]) { base.push(put(lathe([[0, .004], [.015, .003], [.017, 0], [.017, -.004]], 20), [s * .1365, .284, 0], [0, 0, -s * Math.PI / 2])); for (const z of [-.031, .031]) base.push(tube([[s * .128, .272, z * .35], [s * .150, .272, z * .9], [s * .171, .281, z * 1.12], [s * .178, .298, z * 1.12], [s * .173, .309, z * 1.1]], t => .0046 - .001 * t, 9, { steps: 14 }), put(new THREE.SphereGeometry(.0068, 12, 9), [s * .1735, .306, z * 1.12])); wood.push(put(lathe([[.0055, -.036], [.0085, -.033], [.0098, -.024], [.0082, -.014], [.0112, 0], [.0082, .014], [.0098, .024], [.0085, .033], [.0055, .036]], 18, { smoothPts: 30 }), [s * .1735, .306, 0], [Math.PI / 2, 0, 0])); }
     for (const s of [-1, 1]) { base.push(put(lathe([[.0065, 0], [.004, .004], [.003, .010]], 12), [s * .083, .374, 0])); wood.push(put(lathe([[.003, 0], [.0062, .002], [.0085, .009], [.0092, .015], [.006, .022], [.0065, .026], [.003, .031], [0, .032]], 16), [s * .083, .382, 0])); }
@@ -49,25 +50,53 @@ export class Samovar {
     // клеймо и медали (чистая гравировка без краёв-полосок)
     const patch = lathe([[.1386, .254], [.1405, .268], [.1402, .282], [.1380, .296], [.1342, .307]], 40, { arc: 1.10, start: -.55 }), st = stamp();
     g.add(mesh(patch, std({ map: st, transparent: true, alphaTest: .02, roughness: .58, metalness: .65, polygonOffset: true, polygonOffsetFactor: -2, depthWrite: false }, { shade: false }), { cast: false, name: 'клеймо' }));
-    const med = []; for (const a of [-.98, -.76, .76, .98]) { const p = put(latheHard([[.0116, 0], [.0116, .0012, 1], [.0105, .0018, 1], [0, .0018]], 28), [0, 0, 0], [Math.PI / 2, 0, 0]); const u = p.attributes.uv, q = p.attributes.position; for (let i = 0; i < u.count; i++) u.setXY(i, q.getX(i) / .0232 + .5, q.getY(i) / .0232 + .5); med.push(put(p, [Math.sin(a) * .1385, .286, Math.cos(a) * .1385], [-.10, a, 0])); } const mm = std({ color: B.color, metalness: 1, roughness: .26, normalMap: medal(), normalScale: new THREE.Vector2(1.2, 1.2) }, { shade: false }); this.medals = mm; g.add(mesh(merge(med), mm, { cast: false, name: 'медали' }));
+    const med = []; for (const a of [-.98, -.76, .76, .98]) { const p = put(latheHard([[.0116, 0], [.0116, .0012, 1], [.0105, .0018, 1], [0, .0018]], 28), [0, 0, 0], [Math.PI / 2, 0, 0]); const u = p.attributes.uv, q = p.attributes.position; for (let i = 0; i < u.count; i++) u.setXY(i, q.getX(i) / .0232 + .5, q.getY(i) / .0232 + .5); med.push(put(p, [Math.sin(a) * .1385, .286, Math.cos(a) * .1385], [-.10, a, 0])); } const mm = specAA(std({ color: B.color, metalness: 1, roughness: .34, normalMap: medal(), normalScale: new THREE.Vector2(.46, .46) }, { shade: false }), { scale: 2.25, maxVar: .58 }); this.medals = mm; g.add(mesh(merge(med), mm, { cast: false, name: 'медали' }));
     // угли за решёткой и заслонка
     this.uHeat = { value: 0 }; const coal = enliven(new THREE.MeshStandardMaterial({ color: 0x0c0908, roughness: 1 }), { shade: false, uniforms: { uHeat: this.uHeat }, fPars: 'uniform float uHeat; varying vec3 vLP; float ch(vec3 p){ p = fract(p*.3183099 + .1); p *= 17.; return fract(p.x*p.y*p.z*(p.x+p.y+p.z)); } float cn(vec3 x){ vec3 i=floor(x), f=fract(x); f=f*f*(3.-2.*f); return mix(mix(mix(ch(i),ch(i+vec3(1,0,0)),f.x),mix(ch(i+vec3(0,1,0)),ch(i+vec3(1,1,0)),f.x),f.y),mix(mix(ch(i+vec3(0,0,1)),ch(i+vec3(1,0,1)),f.x),mix(ch(i+vec3(0,1,1)),ch(i+vec3(1,1,1)),f.x),f.y),f.z); }', vPars: 'varying vec3 vLP;', vMain: 'vLP = position;', fEmissive: '{ float n = cn(vLP*170. + vec3(0.,-uTime*.12,0.)), b = cn(vLP*60. + uTime*.35); float h = uHeat*(.55 + .65*b); vec3 c = mix(vec3(.9,.06,.008), vec3(1.7,.52,.09), smoothstep(.35,.95,n*h*1.4)); totalEmissiveRadiance += c*smoothstep(.30,.75,n*.75 + h*.42)*h*7.; }' });
     const r = rng(4), lumps = [put(new THREE.CylinderGeometry(.046, .046, .03, 24), [0, .092, 0])]; for (let i = 0; i < 46; i++) { const a = r() * TAU, d = .044 + r() * .005; lumps.push(put(new THREE.IcosahedronGeometry(r.range(.005, .009), 0), [Math.sin(a) * d, r.range(.080, .106), Math.cos(a) * d], [r() * 6, r() * 6, 0])); } g.add(mesh(merge(lumps), coal, { cast: false, name: 'угли' }));
-    this.door = new THREE.Group(); const dg = [lathe([[.0600, .079], [.0610, .083], [.0610, .103], [.0600, .107]], 22, { arc: 1.15, start: -.575 }), put(lathe([[.003, 0], [.0026, .005], [.0052, .008], [.0045, .012], [0, .013]], 12), [0, .093, .0605], [Math.PI / 2, 0, 0])]; for (const y of [.0775, .1085]) dg.push(put(new THREE.TorusGeometry(.0615, .0014, 5, 18, 1.15), [0, y, 0], [Math.PI / 2, 0, Math.PI / 2 - .575])); const dm = M.brass.clone(); enliven(dm, { shade: false }); dm.side = THREE.DoubleSide; this.doorMat = dm; this.door.add(mesh(merge(dg), dm, { name: 'заслонка поддувала' })); this.door.rotation.y = .42; g.add(this.door);
+    this.door = new THREE.Group(); const dg = [lathe([[.0600, .079], [.0610, .083], [.0610, .103], [.0600, .107]], 22, { arc: 1.15, start: -.575 }), put(lathe([[.003, 0], [.0026, .005], [.0052, .008], [.0045, .012], [0, .013]], 12), [0, .093, .0605], [Math.PI / 2, 0, 0])]; for (const y of [.0775, .1085]) dg.push(put(new THREE.TorusGeometry(.0615, .0014, 6, 20, 1.15), [0, y, 0], [Math.PI / 2, 0, Math.PI / 2 - .575])); const dm = specAA(enliven(M.brass.clone(), { shade: false }), { scale: 1.9, maxVar: .52 }); dm.side = THREE.DoubleSide; this.doorMat = dm; this.door.add(mesh(merge(dg), dm, { name: 'заслонка поддувала' })); this.door.rotation.y = .42; g.add(this.door);
     this.ember = new THREE.PointLight(0xff7a30, 0, 1.3, 2); this.ember.position.set(0, .075, .10); g.add(this.ember);
     this.buildTeapot();
-    // струя прозрачного кипятка из краника самовара
-    this.uPour = { value: 0 }; this.streamLen = { value: .06 }; const sg = tube([[0, 0, 0], [0, -.25, 0], [0, -.5, 0], [0, -.75, 0], [0, -1, 0]], 1, 10, { steps: 26, caps: false });
-    const sm = std({ color: 0xecf4f6, roughness: .02, metalness: 0, transparent: true, envMapIntensity: 2.3 }, { shade: false, glass: { min: .18, max: .88, pow: 1.8, spec: 1.1 }, uniforms: { uPour: this.uPour, uLen: this.streamLen }, vPars: 'uniform float uPour, uLen;', vMain: '{ float t = clamp(-position.y, 0., 1.), w = mix(.0038, .0021, sqrt(max(t, 1e-4))); w *= 1. + .16*sin(t*34. - uTime*46.) + .08*sin(t*71. - uTime*61.); transformed.xz = normalize(position.xz)*w*smoothstep(0., .25, uPour) + vec2(.0009*sin(t*9. - uTime*15.), .0009*cos(t*7. - uTime*12.))*t; transformed.y = -t*uLen; }' });
-    this.stream = mesh(sg, sm, { cast: false, name: 'струя кипятка' }); this.stream.position.set(0, TAP.out + .005, TAP.z); this.stream.frustumCulled = false; this.stream.visible = false; g.add(this.stream);
-    // тонкая рубиново-янтарная струйка крепкой заварки — каждый кадр строго привязана к реальному носику заварника
-    this.uBrew = { value: 0 }; this.brewLen = { value: .08 }; const bg = tube([[0, 0, 0], [0, -.25, 0], [0, -.5, 0], [0, -.75, 0], [0, -1, 0]], 1, 10, { steps: 24, caps: false });
-    const bm = std({ color: new THREE.Color(.28, .048, .006), roughness: .04, metalness: 0, transparent: true, envMapIntensity: 1.6 }, { shade: false, glow: { back: .55, fwd: .95, pow: 3 }, glowTint: [.72, .18, .018], glass: { min: .62, max: .96, pow: 1.5, spec: .9 }, uniforms: { uBrew: this.uBrew, uLen: this.brewLen }, vPars: 'uniform float uBrew, uLen;', vMain: '{ float t = clamp(-position.y, 0., 1.), w = mix(.0030, .0018, sqrt(max(t, 1e-4))); w *= 1. + .12*sin(t*36. - uTime*42.); transformed.xz = normalize(position.xz)*w*smoothstep(0., .25, uBrew) + vec2(-.014*t*t, -.008*t*t); transformed.y = -t*uLen; }' });
-    this.brewStream = mesh(bg, bm, { cast: false, name: 'струя заварки' }); this.brewStream.position.copy(this.spoutTipNow); this.brewStream.frustumCulled = false; this.brewStream.visible = false; g.add(this.brewStream);
+    // Живая искрящаяся струя кипятка из краника самовара (без флага glass: диффуз и преломление воды не гасятся в 0.08×!)
+    this.uPour = { value: 0 }; this.streamLen = { value: .06 }; const sg = tube([[0, 0, 0], [0, -.25, 0], [0, -.5, 0], [0, -.75, 0], [0, -1, 0]], 1, 14, { steps: 28, caps: false });
+    const sm = phys({ color: 0xf0f5f6, roughness: .025, metalness: 0, clearcoat: 1.0, clearcoatRoughness: .02, transparent: true, depthWrite: false, envMapIntensity: 2.4, side: THREE.FrontSide }, {
+      shade: false, glow: { back: .55, fwd: .92, pow: 2.6 }, glowTint: [.96, .95, .90],
+      uniforms: { uPour: this.uPour, uLen: this.streamLen },
+      vPars: 'uniform float uPour, uLen; varying float vStT; varying vec3 vStN;',
+      vMain: '{ float t = clamp(-position.y, 0., 1.), w = mix(.0046, .0027, sqrt(max(t, 1e-4))); w *= 1. + .14*sin(t*32. - uTime*42.) + .07*sin(t*67. - uTime*58.); transformed.xz = normalize(position.xz)*w*smoothstep(0., .25, uPour) + vec2(.0008*sin(t*9. - uTime*15.), .0008*cos(t*7. - uTime*12.))*t; transformed.y = -t*uLen; vStT = t; vStN = normalize(vec3(position.x, 0., position.z)); }',
+      fPars: 'varying float vStT; varying vec3 vStN;',
+      fColor: /* glsl */`{
+        float fr = pow(1. - saturate(abs(dot(normalize(vViewPosition), normalize(vNormal)))), 1.75);
+        float ribbon = .5 + .5 * sin(vStT * 42. - uTime * 38. + atan(vStN.x, vStN.z) * 3.);
+        float splash = smoothstep(.70, 1., vStT);
+        vec3 col = mix(vec3(.82, .88, .89), vec3(.99, .98, .95), clamp(fr * .80 + ribbon * .30 + splash * .42, 0., 1.));
+        float a = clamp(.30 + fr * .56 + ribbon * .14 + splash * .22, .26, .92);
+        diffuseColor = vec4(col, a);
+      }`,
+    });
+    this.stream = mesh(sg, sm, { cast: false, name: 'струя кипятка' }); this.stream.position.set(0, TAP.out + .005, TAP.z); this.stream.renderOrder = 12; this.stream.frustumCulled = false; this.stream.visible = false; g.add(this.stream);
+    // Густая глянцевая рубиново-янтарная струя крепкой заварки — каждый кадр строго привязана к реальному носику заварника
+    this.uBrew = { value: 0 }; this.brewLen = { value: .08 }; const bg = tube([[0, 0, 0], [0, -.25, 0], [0, -.5, 0], [0, -.75, 0], [0, -1, 0]], 1, 14, { steps: 26, caps: false });
+    const bm = phys({ color: 0xffffff, roughness: .03, metalness: 0, clearcoat: 1.0, clearcoatRoughness: .022, transparent: true, depthWrite: false, envMapIntensity: 1.85, side: THREE.FrontSide }, {
+      shade: false, glow: { back: .55, fwd: .92, pow: 2.8 }, glowTint: [.64, .14, .012],
+      uniforms: { uBrew: this.uBrew, uLen: this.brewLen },
+      vPars: 'uniform float uBrew, uLen; varying float vBrT;',
+      vMain: '{ float t = clamp(-position.y, 0., 1.), w = mix(.0038, .0023, sqrt(max(t, 1e-4))); w *= 1. + .11*sin(t*34. - uTime*39.); transformed.xz = normalize(position.xz)*w*smoothstep(0., .25, uBrew) + vec2(-.014*t*t, -.008*t*t); transformed.y = -t*uLen; vBrT = t; }',
+      fPars: 'varying float vBrT;',
+      fColor: /* glsl */`{
+        float fr = pow(1. - saturate(abs(dot(normalize(vViewPosition), normalize(vNormal)))), 1.6);
+        float sheen = .5 + .5 * sin(vBrT * 36. - uTime * 34.);
+        // Плотный рубиново-коньячный сердечник струи крепкой русской заварки с тёплым янтарным просветом
+        vec3 core = vec3(.14, .018, .0016), rim = vec3(.56, .125, .010);
+        vec3 col = mix(core, rim, clamp(fr * .68 + sheen * .16 + vBrT * .14, 0., 1.));
+        diffuseColor = vec4(col, clamp(.90 + fr * .08, .88, .98));
+      }`,
+    });
+    this.brewStream = mesh(bg, bm, { cast: false, name: 'струя заварки' }); this.brewStream.position.copy(this.spoutTipNow); this.brewStream.renderOrder = 12; this.brewStream.frustumCulled = false; this.brewStream.visible = false; g.add(this.brewStream);
     // живой многослойный пар и лёгкий дымок
-    this.steamLid = new Steam({ w: .18, h: .44, seed: 1 }); this.steamLid.position.set(0, .388, .086);
-    this.steamPot = new Steam({ w: .13, h: .30, seed: 2, soft: true }); this.steamPot.position.copy(this.spoutTip);
-    this.smoke = new Steam({ w: .22, h: .68, seed: 3, smoke: true }); this.smoke.position.set(-.03, .455, -.03);
+    this.steamLid = new Steam({ w: .18, h: .48, seed: 1, strands: 5 }); this.steamLid.position.set(0, .386, .086);
+    this.steamPot = new Steam({ w: .12, h: .28, seed: 2, soft: true, strands: 4 }); this.steamPot.position.copy(this.spoutTip);
+    this.smoke = new Steam({ w: .22, h: .72, seed: 3, smoke: true, strands: 5 }); this.smoke.position.set(-.03, .455, -.03);
     g.add(this.steamLid, this.steamPot, this.smoke);
   }
   buildTeapot() {
@@ -195,10 +224,10 @@ export class Samovar {
     this.uBrew.value = damp(this.uBrew.value, b.flow, b.flow > .5 ? 14 : 26, dt);
     this.brewStream.visible = this.uBrew.value > .02;
     this.smokeAmt = damp(this.smokeAmt, this.draft * this.fire * (this.temp < 72 ? 1 : .35), .8, dt);
-    const s = smooth(58, 99, this.temp);
-    this.steamLid.amount = s * .85 + this.boiling * .55;
-    this.steamPot.amount = b.phase === 'idle' ? smooth(66, 98, this.temp) * .72 : 0;
-    this.smoke.amount = this.smokeAmt * .75;
+    const s = smooth(42, 94, this.temp);
+    this.steamLid.amount = s * .95 + this.boiling * .58;
+    this.steamPot.amount = b.phase === 'idle' ? smooth(50, 94, this.temp) * .78 : 0;
+    this.smoke.amount = this.smokeAmt * .82;
     void camera;
   }
   /** Мгновенно поставить состояние (для снимков и глав): температура и жар. */

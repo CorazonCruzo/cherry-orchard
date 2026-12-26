@@ -5,6 +5,41 @@ import { wood, bentwood, linen, brass, porcelain, applyRep, cane, straw } from '
 import { ASSETS } from './assets.js';
 
 const memo = {}; const once = (k, f) => memo[k] ??= f();
+
+/**
+ * Честный экранный Kaplanyan/Toksvig-фильтр шероховатости (r' = (r⁴ + c·σ_n²)^(1/4)) для основного блеска И лака clearcoat.
+ * Вставляется строго ПОСЛЕ `#include <lights_physical_fragment>` (когда Three.js уже инициализировал `material.clearcoatRoughness`):
+ * сохраняет звонкий глянец на гладких участках и полностью убирает субпиксельную HDR-рябь на тонких кромках, ложках самовара,
+ * ажурных подстаканниках, ложечках и ободках фарфора.
+ */
+export function specAA(mat, { scale = 1.9, ccScale = 2.3, maxVar = .55, minR = 0 } = {}) {
+  const prev = mat.onBeforeCompile;
+  const prevKey = mat.customProgramCacheKey;
+  mat.onBeforeCompile = (shader, renderer) => {
+    prev?.call(mat, shader, renderer);
+    const aa = /* glsl */`
+      {
+        vec3 _nx = dFdx( normal ), _ny = dFdy( normal );
+        float _v = dot( _nx, _nx ) + dot( _ny, _ny );
+        vec3 _gnx = dFdx( nonPerturbedNormal ), _gny = dFdy( nonPerturbedNormal );
+        float _gv = dot( _gnx, _gnx ) + dot( _gny, _gny );
+        float _var = min( max( _v, _gv ) * ${scale.toFixed(2)}, ${maxVar.toFixed(2)} );
+        float _r = max( material.roughness, ${minR.toFixed(3)} );
+        float _a2 = _r * _r;
+        material.roughness = clamp( pow( _a2 * _a2 + _var, 0.25 ), 0.0525, 1.0 );
+        #ifdef USE_CLEARCOAT
+          vec3 _cnx = dFdx( clearcoatNormal ), _cny = dFdy( clearcoatNormal );
+          float _cv = min( max( dot( _cnx, _cnx ) + dot( _cny, _cny ), _gv ) * ${ccScale.toFixed(2)}, ${maxVar.toFixed(2)} );
+          float _ca2 = material.clearcoatRoughness * material.clearcoatRoughness;
+          material.clearcoatRoughness = clamp( pow( _ca2 * _ca2 + _cv, 0.25 ), 0.0525, 1.0 );
+        #endif
+      }`;
+    shader.fragmentShader = shader.fragmentShader.replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>\n${aa}`);
+  };
+  mat.customProgramCacheKey = () => (prevKey ? prevKey.call(mat) : '') + `|saa:${scale}:${ccScale}:${maxVar}:${minR}`;
+  mat.userData.plain = false;
+  return mat;
+}
 /** Старая краска поверх сосны: wear — насколько стёрта, tone — цвет слоя. Единый шейдер для всех крашеных досок дома (uTraffic через uniform). */
 export function painted(tone, { wear = .3, rough = .62, bare = [1, 1, 1], traffic = false, env = 1, dew = null, taps = null, nScale = .55 } = {}) {
   const w = applyRep(wood());
@@ -90,13 +125,13 @@ export const M = {
     });
   },
   get handle() { return once('handle', () => phys({ color: 0x24110a, roughness: .38, clearcoat: .7, clearcoatRoughness: .2 }, { shade: false })); },
-  get brass() { return once('brass', () => { const b = brass(); return std({ map: b.map, roughnessMap: b.roughnessMap, normalMap: b.normalMap, normalScale: new THREE.Vector2(.18, .18), color: new THREE.Color(.83, .58, .235), metalness: 1, roughness: 1.04 }, { shade: false }); }); },
-  get brassDull() { return once('brassDull', () => { const b = brass(); return std({ map: b.map, roughnessMap: b.roughnessMap, normalMap: b.normalMap, normalScale: new THREE.Vector2(.14, .14), color: new THREE.Color(.62, .42, .18), metalness: 1, roughness: 1.45 }, { shade: false }); }); },
-  get silver() { return once('silver', () => std({ color: new THREE.Color(.90, .88, .85), metalness: .82, roughness: .35, envMapIntensity: .88 }, { shade: false })); },
+  get brass() { return once('brass', () => { const b = brass(); return specAA(std({ map: b.map, roughnessMap: b.roughnessMap, normalMap: b.normalMap, normalScale: new THREE.Vector2(.10, .10), color: new THREE.Color(.84, .59, .24), metalness: 1, roughness: 1.05 }, { shade: false }), { scale: 1.9, maxVar: .52 }); }); },
+  get brassDull() { return once('brassDull', () => { const b = brass(); return specAA(std({ map: b.map, roughnessMap: b.roughnessMap, normalMap: b.normalMap, normalScale: new THREE.Vector2(.08, .08), color: new THREE.Color(.62, .42, .18), metalness: 1, roughness: 1.42 }, { shade: false }), { scale: 1.7, maxVar: .52 }); }); },
+  get silver() { return once('silver', () => specAA(std({ color: new THREE.Color(.93, .92, .89), metalness: .88, roughness: .27, envMapIntensity: 1.04 }, { shade: false }), { scale: 2.25, maxVar: .58 })); },
   get iron() { return once('iron', () => std({ color: 0x1c1a19, metalness: .6, roughness: .62 }, { shade: false })); },
-  // Твёрдый глазурованный кузнецовский костяной фарфор: звонкий глянец, чистый блик, без «рыхлой» размытой тени!
-  china(kind) { return once('china' + kind, () => phys({ map: porcelain(kind), roughness: .09, clearcoat: .95, clearcoatRoughness: .045, envMapIntensity: 1.32, side: THREE.DoubleSide }, { shade: false, glow: { back: .16, fwd: .12, pow: 3.2 }, glowTint: [.96, .78, .60] })); },
-  get white() { return once('white', () => phys({ color: 0xfbf9f3, roughness: .09, clearcoat: .95, clearcoatRoughness: .045, envMapIntensity: 1.32, side: THREE.DoubleSide }, { shade: false, glow: { back: .16, fwd: .12, pow: 3.2 }, glowTint: [.96, .78, .60] })); },
+  // Твёрдый глазурованный кузнецовский костяной фарфор: звонкий глянец на гладких стенках + честный Kaplanyan-фильтр clearcoat против ряби кромок тарелок
+  china(kind) { return once('china' + kind, () => specAA(phys({ map: porcelain(kind), roughness: .105, clearcoat: .88, clearcoatRoughness: .062, envMapIntensity: 1.18, side: THREE.DoubleSide }, { shade: false, glow: { back: .16, fwd: .12, pow: 3.2 }, glowTint: [.96, .78, .60] }), { scale: 2.1, ccScale: 2.6, maxVar: .58 })); },
+  get white() { return once('white', () => specAA(phys({ color: 0xfbf9f3, roughness: .105, clearcoat: .88, clearcoatRoughness: .062, envMapIntensity: 1.18, side: THREE.DoubleSide }, { shade: false, glow: { back: .16, fwd: .12, pow: 3.2 }, glowTint: [.96, .78, .60] }), { scale: 2.1, ccScale: 2.6, maxVar: .58 })); },
   glass(o = {}) { return once('glass' + JSON.stringify(o), () => { const m = std({ color: o.color ?? 0xf4f4f0, roughness: o.rough ?? .04, metalness: 0, transparent: true, side: o.side ?? THREE.DoubleSide, envMapIntensity: o.env ?? 1.0, depthWrite: o.depth ?? true }, { shade: o.shade ?? true, glass: { min: o.min ?? .04, max: o.max ?? .58, pow: o.pow ?? 2.6, spec: o.spec ?? .65 } }); return m; }); },
   cloth(color = 0xffffff, o = {}) { return once('cloth' + color + JSON.stringify(o), () => { const l = applyRep(linen()); return std({ map: l.map, normalMap: l.normalMap, normalScale: new THREE.Vector2(.5, .5), roughness: .94, color, side: THREE.DoubleSide }, { shade: o.shade ?? true, taps: [9, 18], glow: { back: o.back ?? .22, fwd: .2, pow: 3 } }); }); },
   get cane() { return once('cane', () => { const c = cane(); return std({ map: c.map, normalMap: c.normalMap, normalScale: new THREE.Vector2(.18, .18), roughness: .74, side: THREE.DoubleSide }, { glow: { back: .16, fwd: .10 } }); }); },

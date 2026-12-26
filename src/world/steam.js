@@ -1,27 +1,29 @@
-// Живой конвективный пар от чашки, самовара и чайника + лёгкий угольный дымок.
-// Тонкие пространственные нити в мировом пространстве: верхняя часть струи хранит историю нижней (t_emit = t - age),
-// камера поворачивает только поперечное сечение тонкой ленты, а оптика Beer-Lambert (3–7% плотности) и контровой блеск
-// дают деликатные вьющиеся пряди настоящего горячего чая — без мутного белого конуса и 80 хешей на пиксель.
+// Живой многослойный конвективный пар от чашки, самовара и чайника + лёгкий угольный дымок.
+// Объёмный пучок вьющихся 3D-лент в мировом пространстве (верх помнит историю низа: t_emit = t - age)
+// с 2-октавной вихревой турбулентностью, мягким вуальным ядром и контровым солнечным свечением:
+// заметен и на 62°C, пышно вьётся при 85–100°C, никогда не выглядит плотным конусом или невидимыми ниточками.
 import * as THREE from 'three';
 import { G, WIND_GLSL, SQUEEZE_GLSL } from '../render/shading.js';
 
-/** Геометрия пучка из N пространственных конвективных лент (по 24 продольных сегмента, всего 48*N треугольников). */
-function filamentGeo(strands = 3) {
+/** Геометрия пучка из N пространственных конвективных лент (по 24 сегмента высоты; часть — тонкие вьющиеся пряди, часть — мягкая вуаль). */
+function filamentGeo(strands = 5) {
   const segY = 24, P = [], U = [], A = [], I = [];
   for (let s = 0; s < strands; s++) {
     const base = P.length / 3;
-    // Каждая нить стартует из своей точки поверхности жидкости и имеет собственную фазу/высоту/скорость
-    const ang = s * 2.399963 + .45;
-    const rad = strands === 1 ? 0 : (.32 + .46 * ((s + .5) / strands));
+    const isVeil = s >= strands - 2 && strands >= 4;
+    const ang = s * 2.399963 + .42;
+    const rad = strands === 1 ? 0 : isVeil ? (.14 + .20 * (s - (strands - 2))) : (.34 + .52 * ((s + .5) / Math.max(1, strands - 2)));
     const ox = Math.cos(ang) * rad, oz = Math.sin(ang) * rad;
-    const phase = s * 2.17 + .31;
-    const hK = strands === 1 ? 1.0 : (.82 + .34 * ((s * 7 % 5) / 4));
+    const phase = s * 2.31 + .47;
+    const hK = strands === 1 ? 1.0 : isVeil ? (.86 + .12 * (s & 1)) : (.82 + .32 * (((s * 7) % 5) / 4));
+    // aStrand.z: [0..0.75) — вьющаяся прядь, >= 0.8 — мягкая внутренняя вуаль
+    const role = isVeil ? (.88 + .08 * (s & 1)) : ((s / Math.max(1, strands - 2)) * .70);
     for (let j = 0; j <= segY; j++) {
       const v = j / segY;
       for (const side of [-1, 1]) {
         P.push(ox, v, oz);
         U.push(side, v);
-        A.push(phase, hK, s / Math.max(1, strands));
+        A.push(phase, hK, role);
       }
     }
     for (let j = 0; j < segY; j++) {
@@ -44,91 +46,111 @@ const VERT = /* glsl */`${WIND_GLSL}
   attribute vec3 aStrand;
   uniform vec4 uSpec; // x: радиус старта (м), y: высота (м), z: скорость подъёма (м/с), w: базовая полуширина (м)
   uniform float uSeed, uSmoke;
-  varying vec2 vUv; varying vec3 vWPos; varying float vEmit, vPhase, vRank;
+  varying vec2 vUv; varying vec3 vWPos; varying float vEmit, vPhase, vRole;
 
-  vec3 steamCenter(vec3 origin, float s, float t, float H, float speed, float ph, float windS) {
-    float age = H * s / max(speed, .04);
+  vec3 steamCenter(vec3 origin, float s, float t, float H, float speed, float ph, float windS, float isVeil) {
+    float age = H * s / max(speed, .05);
     float te = t - age;
-    float k = smoothstep(.02, .86, s);
-    float k2 = smoothstep(.18, 1., s);
+    float k = smoothstep(.02, .82, s);
+    float k2 = smoothstep(.16, 1., s);
     vec2 curl = vec2(
-      sin(te * 2.85 + ph) + .42 * sin(te * 6.1 + ph * 1.9 + s * 2.2) + .18 * cos(te * 9.4 - ph),
-      cos(te * 2.35 + ph * 1.4) + .36 * sin(te * 5.2 - ph * 1.3 + s * 1.8) + .15 * sin(te * 8.7 + ph)
+      sin(te * 2.35 + ph) + .46 * sin(te * 5.2 + ph * 1.85 + s * 2.4) + .18 * cos(te * 8.1 - ph),
+      cos(te * 2.05 + ph * 1.35) + .40 * sin(te * 4.6 - ph * 1.25 + s * 2.0) + .15 * sin(te * 7.6 + ph)
     );
-    float amp = mix(.0016 + .0145 * k + .010 * k2 * k2, .004 + .032 * k, uSmoke);
+    float amp = mix(.0045 + .030 * k + .022 * k2 * k2, .009 + .050 * k, uSmoke) * mix(1., .66, isVeil);
     vec2 off = curl * amp;
-    // Мягкий снос усадебным ветерком по квадрату возраста порции пара
-    off += uWind.xy * (windS * .38 + uWind.z * .26) * age * age * mix(.65, 1.15, uSmoke);
+    // Мягкий снос усадебным ветерком по мере подъёма струи
+    off += uWind.xy * (windS * .38 + uWind.z * .26 + .042) * age * age * mix(.68, 1.15, uSmoke);
     return origin + vec3(off.x, H * s, off.y);
   }
 
   void main() {
     float side = uv.x, s = uv.y;
-    float ph = uSeed + aStrand.x * 5.7, hK = aStrand.y;
-    float H = uSpec.y * hK, speed = uSpec.z * (.88 + .24 * aStrand.z);
+    float ph = uSeed + aStrand.x * 5.7, hK = aStrand.y, role = aStrand.z;
+    float isVeil = step(.8, role);
+    float H = uSpec.y * hK, speed = uSpec.z * (.88 + .24 * fract(role * 2.7));
     vec3 baseW = (modelMatrix * vec4(0., 0., 0., 1.)).xyz;
     vec3 origin = baseW + vec3(position.x * uSpec.x, 0., position.z * uSpec.x);
     float windS = swayAt(baseW.xz);
     float ds = .035;
-    vec3 P = steamCenter(origin, s, uTime, H, speed, ph, windS);
-    vec3 P0 = steamCenter(origin, max(0., s - ds), uTime, H, speed, ph, windS);
-    vec3 P1 = steamCenter(origin, min(1., s + ds), uTime, H, speed, ph, windS);
+    vec3 P = steamCenter(origin, s, uTime, H, speed, ph, windS, isVeil);
+    vec3 P0 = steamCenter(origin, max(0., s - ds), uTime, H, speed, ph, windS, isVeil);
+    vec3 P1 = steamCenter(origin, min(1., s + ds), uTime, H, speed, ph, windS, isVeil);
     vec3 T = normalize(P1 - P0 + vec3(0., 1e-4, 0.));
     vec3 V = normalize(cameraPosition - P + vec3(1e-5, 0., 0.));
     vec3 B = cross(T, V);
     if (dot(B, B) < 1e-5) B = cross(T, vec3(1., 0., 0.));
     B = normalize(B);
-    // Тонкая изящная нить у самой поверхности чая (1.5–2 мм) плавно распушается вверх (до 6–9 мм) и тает
-    float breathe = .84 + .26 * sin((uTime - H * s / max(speed, .04)) * 3.7 + ph * 1.6);
-    float halfW = uSpec.w * (.38 + 1.85 * pow(max(s, 1e-4), .82)) * breathe;
+    float emit = uTime - H * s / max(speed, .05);
+    // Плавное конвективное распушение: плотнее у истока, мягко расходится кверху в невесомые завитки
+    float breathe = .86 + .24 * sin(emit * 3.1 + ph * 1.6);
+    float grow = mix(.56 + 2.45 * pow(max(s, 1e-4), .78), .95 + 3.05 * pow(max(s, 1e-4), .82), isVeil);
+    float halfW = uSpec.w * grow * breathe;
     vec3 wp = P + B * (side * halfW);
     vUv = vec2(side, s);
     vWPos = wp;
-    vEmit = uTime - H * s / max(speed, .04);
+    vEmit = emit;
     vPhase = ph;
-    vRank = aStrand.z;
+    vRole = role;
     gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.);
   }`;
 
 const FRAG = /* glsl */`
-  varying vec2 vUv; varying vec3 vWPos; varying float vEmit, vPhase, vRank;
+  varying vec2 vUv; varying vec3 vWPos; varying float vEmit, vPhase, vRole;
   uniform float uAmt, uSmoke, uPeak;
   uniform vec3 uSunCol, uSunDir, uAmbSky;
   ${SQUEEZE_GLSL}
+
+  float sh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+  float sn(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    f = f * f * (3. - 2. * f);
+    return mix(mix(sh(i), sh(i + vec2(1., 0.)), f.x), mix(sh(i + vec2(0., 1.)), sh(i + vec2(1., 1.)), f.x), f.y);
+  }
+  float sfbm(vec2 p) { return sn(p) * .64 + sn(p * 2.13 + vec2(3.7, 1.9)) * .36; }
+
   void main() {
     float x = vUv.x, s = vUv.y;
-    // Мягкий изгиб волокна поперёк ленты (создаёт живой тонкий двойной завиток без тяжёлого FBM)
-    float shift = .26 * sin(vEmit * 5.4 + s * 7.5 + vPhase) * smoothstep(.08, .75, s);
-    float core = exp(-4.2 * (x - shift) * (x - shift));
-    float wisp = .72 + .28 * sin(vEmit * 4.1 + s * 6.2 + vPhase * 1.7) * cos(vEmit * 2.7 - s * 4.8 + vPhase);
-    float rise = smoothstep(.01, .11, s);
-    float fade = pow(max(1e-4, 1. - smoothstep(.32, 1., s)), 1.55);
-    float pulse = .64 + .36 * sin(vEmit * 3.1 + vPhase * 2.3);
-    // Субпиксельная компенсация: тонкая нить не рябит и не исчезает с дистанции
-    float fw = fwidth(x);
-    float aa = 1. / max(1., fw * 1.4);
-    float tau = core * wisp * rise * fade * pulse * uAmt * uPeak * aa;
+    float isVeil = step(.8, vRole);
+    // Вихревое закручивание поперёк струи + лёгкий двухслойный турбулентный рисунок настоящего пара
+    float swirl = .34 * sin(vEmit * 3.8 + s * 7.2 + vPhase) * smoothstep(.03, .72, s);
+    float dx = x - swirl;
+    float lat = pow(clamp(1. - dx * dx, 0., 1.), mix(1.95, 2.35, isVeil));
+    vec2 q = vec2(dx * mix(2.35, 1.55, isVeil) + vPhase * .37, s * mix(3.6, 2.5, isVeil) - vEmit * mix(.96, .68, uSmoke));
+    vec2 warp = vec2(sfbm(q + vec2(1.4, vPhase * .23)), sfbm(q * 1.18 + vec2(-2.1, vPhase * .51))) - .5;
+    float n1 = sfbm(q + warp * 1.55);
+    float n2 = sn(q * 2.55 - warp * 1.25 + vec2(0., -vEmit * .58));
+    float wisps = smoothstep(mix(.28, .22, isVeil), .82, n1 * .66 + n2 * .34);
+    // Нежная тонкая сердцевина на прядях + мягкая вуаль на фоновых слоях
+    float core = exp(-mix(2.8, 1.55, isVeil) * dx * dx);
+    float rise = smoothstep(.02, .14, s);
+    float fade = pow(max(1e-4, 1. - smoothstep(.18, 1., s)), mix(1.45, 1.65, isVeil));
+    float pulse = .72 + .28 * sin(vEmit * 2.5 + vPhase * 2.1);
+    float amt = clamp(pow(max(uAmt, 0.), .78), 0., 1.55);
+    float layerK = mix(1.0, .48, isVeil);
+    float tau = core * lat * mix(.28, 1.0, wisps) * rise * fade * pulse * amt * uPeak * layerK;
     float a = 1. - exp(-tau);
-    if (a < .0025) discard;
+    if (a < .0015) discard;
     vec3 viewRay = normalize(vWPos - cameraPosition);
-    float back = pow(max(dot(viewRay, uSunDir), 0.), 4.5);
-    float sideLit = pow(max(dot(viewRay, uSunDir) * .5 + .5, 0.), 2.);
-    vec3 steamBase = uAmbSky * .78 + vec3(.055, .052, .048);
-    vec3 smokeBase = uAmbSky * .30 + vec3(.032, .028, .026);
+    float back = pow(max(dot(viewRay, uSunDir), 0.), 3.4);
+    float sideLit = pow(max(dot(viewRay, uSunDir) * .5 + .5, 0.), 1.8);
+    // Живой тёпло-жемчужный свет пара: нежно светится и против солнца, и на фоне тени веранды/самовара
+    vec3 steamBase = uAmbSky * .92 + vec3(.14, .135, .128);
+    vec3 smokeBase = uAmbSky * .38 + vec3(.052, .050, .054);
     vec3 col = mix(steamBase, smokeBase, uSmoke)
-             + uSunCol * (mix(.038, .022, uSmoke) * sideLit + mix(.34, .14, uSmoke) * back);
+             + uSunCol * (mix(.14, .05, uSmoke) * sideLit + mix(.52, .22, uSmoke) * back);
     gl_FragColor = vec4(veil(col, a), a);
   }`;
 
 export class Steam extends THREE.Mesh {
-  constructor({ w = .095, h = .19, seed = 0, smoke = false, soft = false, strands = null } = {}) {
-    const count = strands ?? (smoke ? 3 : soft ? 3 : 2);
-    // Для чашки (soft): радиус старта 16 мм внутри мениска, 3 тонкие нити полушириной 3.2 мм, высота ~18 см
-    // Для самовара: 2 живые нити, полуширина 4.8 мм, подъём быстрее
-    const rad = smoke ? w * .12 : soft ? Math.min(.017, w * .18) : Math.min(.012, w * .08);
-    const speed = smoke ? .14 : soft ? .16 : .26;
-    const halfW = smoke ? .012 : soft ? .0044 : .0056;
-    const peak = smoke ? .11 : soft ? .135 : .132;
+  constructor({ w = .095, h = .24, seed = 0, smoke = false, soft = false, strands = null } = {}) {
+    const count = strands ?? (smoke ? 5 : soft ? 5 : 5);
+    // Чашка (soft): 3 вьющиеся пряди + 2 нежные вуали шириной от ~11 мм у мениска до ~42 мм наверху
+    // Самовар: живой упругий поток из душничка шириной от ~13 мм до ~66 мм, хорошо читаемый уже при 62°C
+    const rad = smoke ? Math.max(.022, w * .14) : soft ? Math.min(.022, w * .24) : Math.min(.012, w * .08);
+    const speed = smoke ? .14 : soft ? .145 : .235;
+    const halfW = smoke ? .024 : soft ? .0135 : .0145;
+    const peak = smoke ? .24 : soft ? .42 : .39;
     const u = {
       uAmt: { value: 0 },
       uSpec: { value: new THREE.Vector4(rad, h, speed, halfW) },
@@ -143,6 +165,6 @@ export class Steam extends THREE.Mesh {
     this.frustumCulled = false; this.renderOrder = 20; this.castShadow = false;
     this.name = smoke ? 'дымок' : 'пар'; this.u = u; this.visible = false;
   }
-  set amount(v) { this.u.uAmt.value = v; this.visible = v > .004; }
+  set amount(v) { this.u.uAmt.value = v; this.visible = v > .003; }
   get amount() { return this.u.uAmt.value; }
 }

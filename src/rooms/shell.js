@@ -28,8 +28,14 @@ function paper(kit, r, bin, color) {
 function openings(kit, r, tone, { sill = 'paint', arch = ARCH } = {}) { // откосы, подоконники, наличники, коробки дверей
   for (const w of walls(r)) kit.at(w.o, w.ry, () => { for (const c of w.cut) {
     const h = c.y1 - c.y0, cy = (c.y0 + c.y1) / 2; kit.add('paint', frame(arch, c.w, h, { x: c.x, y: cy, open: !c.win }), tone);
-    if (c.o) { const D = c.D - .055, k = c.k; if (c.win) { kit.add('plaster', frame([[-k, -D], [0, 0]], c.w, h, { x: c.x, y: cy }), LIME); kit.add(sill, bar(c.w + .20, .034, D + .11, [c.x, c.y0 + .004, -D / 2 + .055], [0, 0, 0], .010), tone); kit.add('paint', bar(c.w + .12, .07, .022, [c.x, c.y0 - .050, .013]), tone); }
+    if (c.o) { const porch = c.o.id === 'porch', D = porch ? .112 : c.D - .055, k = porch ? .004 : c.k; if (c.win) { kit.add('plaster', frame([[-k, -D], [0, 0]], c.w, h, { x: c.x, y: cy }), LIME); kit.add(sill, bar(c.w + .20, .034, D + .11, [c.x, c.y0 + .004, -D / 2 + .055], [0, 0, 0], .010), tone); kit.add('paint', bar(c.w + .12, .07, .022, [c.x, c.y0 - .050, .013]), tone); }
       else for (const s of [-1, 1]) { const g = sheet(1, 1, (u, v) => V(c.x + s * (c.w / 2 - k * u), c.y0 + v * h, -D * u), { uv: (u, v) => [v * h, u * D] }); kit.add('plaster', s < 0 ? flipIf(g) : g, LIME); } if (!c.win) kit.add('plaster', put(plane(c.w, D, 0, 0, 0), [c.x, c.y1, -D / 2], [PI / 2, 0, 0]), LIME); }
+    else if (c.d && (c.d.a === 'seni' || c.d.b === 'seni')) { // дверь сеней в столовую: каждая комната закрывает строго свою половину перегородки (0 z-fighting между зелёной и кремовой коробками!)
+      const jd = T / 2 + .006, jz = -(T / 2 - .006) / 2;
+      for (const s of [-1, 1]) kit.add('paint', bar(.030, h, jd, [c.x + s * (c.w / 2 - .013), h / 2, jz], [0, 0, 0], .0015), tone);
+      kit.add('paint', bar(c.w - .056, .030, jd, [c.x, h - .013, jz], [0, 0, 0], .0015), tone);
+      kit.add('paint', bar(c.w + .30, .045, .055, [c.x, h + .135, .026], [0, 0, 0], .008), tone);
+    }
     else { // коробка в перегородке: половину толщины закрывает каждая комната
       for (const s of [-1, 1]) kit.add('paint', bar(.030, h, T + .01, [c.x + s * (c.w / 2 - .013), h / 2, -T / 2]), tone); kit.add('paint', bar(c.w, .030, T + .01, [c.x, h - .013, -T / 2]), tone); kit.add('paint', bar(c.w + .30, .045, .055, [c.x, h + .135, .026], [0, 0, 0], .008), tone); } } });
 }
@@ -97,8 +103,47 @@ export function buildShell(kits) {
   floor(B, rb, 'parquetDark', herring); paper(B, rb, 'stripes'); dado(B, rb, .96, 'paint', IVORY, { cell: .60, rows: 1 }); openings(B, rb, IVORY); cornice(B, rb, WHITE); ceiling(B, rb, WHITE);
   // Двери
   const d = (a, b) => DOORS.find(q => q.a === a && q.b === b), g = w => w * PI / 180; { const q = d('dining', 'nursery'); leafAt(D, -1.305, q.c + q.w / 2, g(-84), q.w, IVORY); threshold(D, q, C('#6b4526')); } { const q = d('dining', 'study'); leafAt(B, -1.535, q.c + q.w / 2, g(-96), q.w, IVORY); threshold(D, q, C('#6b4526')); } { const q = d('dining', 'seni'); leafAt(D, 4.865, q.c - q.w / 2, g(97), q.w, IVORY); threshold(D, q, C('#6b4526')); } { const q = d('dining', 'kitchen'); leafAt(D, q.c - q.w / 2, 7.865, g(113), q.w, IVORY); threshold(D, q, C('#6b4526')); occupy(1.40, 7.42, .10, .86, { ry: g(23), y1: 2, walk: false, ao: false }); } { const q = d('nursery', 'study'); leafAt(B, q.c - q.w / 2, 6.755, g(186), q.w, IVORY); threshold(N, q, C('#6b4526')); }
-  // Дверь на боковое крыльцо: низ глухой, верх остеклён; приоткрыта + широкий сплошной порог вплотную до самого настила крыльца (0 дыр!)
-  { const q = opening('porch'), w = q.w - .03, h = 2.09, t = .044, tone = SENI_TRIM; S.at([7.40, .008, q.c + q.w / 2 - .012], g(-145), () => { const X = [bar(.10, h, t, [.05, h / 2, 0]), bar(.10, h, t, [w - .05, h / 2, 0]), bar(w, .20, t, [w / 2, .10, 0]), bar(w, .11, t, [w / 2, h - .055, 0]), bar(w, .12, t, [w / 2, .90, 0]), bar(.024, 1.02, .034, [w / 2, 1.47, 0]), bar(w - .18, .024, .034, [w / 2, 1.30, 0]), bar(w - .18, .024, .034, [w / 2, 1.66, 0])]; for (const f of [1, -1]) for (const p of fielded(w - .18, .66, 0, 0, 0)) X.push(put(p, [w / 2, .52, f * .010], [0, f > 0 ? 0 : PI, 0])); S.add('paint', X, tone); S.add('glass', plane(w - .20, 1.02, w / 2, 1.47, 0)); S.add('iron', [...knob(w - .05, 1.02, .022, 1), ...knob(w - .05, 1.02, -.022, -1), bar(.34, .035, .006, [.17, .38, -.026]), bar(.34, .035, .006, [.17, 1.86, -.026])]); }); S.add('wood', bar(.28, .042, q.w + .10, [7.49, .004, q.c], [0, 0, 0], .008), C('#745c44')); }
+  // Дверь на боковое крыльцо: низ глухой с цельной филёнкой на сплошном сердечнике, верх остеклён; все стойки, поперечины и переплёты строго разведены по глубине/стыкам (0 z-fighting, 0 щелей, 0 ряби!)
+  {
+    const q = opening('porch'), w = q.w - .03, h = 2.085, t = .044, sW = .10, pw = w - sW * 2, ph = .64, tone = SENI_TRIM;
+    S.at([7.40, .016, q.c + q.w / 2 - .012], g(-145), () => {
+      const segW = (pw - .024) / 2;
+      const X = [
+        // Вертикальные стойки и поперечины обвязки строго между стойками (ноль перекрытия лицевых плоскостей в углах!)
+        bar(sW, h, t, [sW / 2, h / 2, 0], [0, 0, 0], .0025),
+        bar(sW, h, t, [w - sW / 2, h / 2, 0], [0, 0, 0], .0025),
+        bar(pw, .20, t, [w / 2, .10, 0], [0, 0, 0], .0025),
+        bar(pw, .12, t, [w / 2, .90, 0], [0, 0, 0], .0025),
+        bar(pw, .11, t, [w / 2, h - .055, 0], [0, 0, 0], .0025),
+        // Переплёты остекления: вертикальный (.032) и разбитые горизонтальные (.028) разнесены по глубине — 0 z-fighting в крестах и стойках
+        bar(.024, 1.028, .032, [w / 2, 1.47, 0], [0, 0, 0], .002),
+        ...[1.30, 1.66].flatMap(my => [-1, 1].map(side => bar(segW + .004, .024, .028, [w / 2 + side * (.012 + segW / 2), my, 0], [0, 0, 0], .002))),
+        // Сплошной сердечник нижней филёнки (z = ±0.008) — закрывает полотно наглухо без единой щели!
+        bar(pw + .016, ph + .016, .016, [w / 2, .52, 0], [0, 0, 0], .001),
+      ];
+      // Рельефная классическая филёнка с обеих сторон строго внутри просвета pw × ph (не наползает на обвязку и разнесена на 10 мм от сердечника)
+      for (const f of [1, -1]) {
+        const rot = [0, f > 0 ? 0 : PI, 0];
+        X.push(
+          put(frame([[.032, .019], [.022, .020], [.010, .015], [0, .0085]], pw - .064, ph - .064, {}), [w / 2, .52, 0], rot),
+          put(frame([[.034, .0085], [0, .018]], pw - .176, ph - .176, {}), [w / 2, .52, 0], rot),
+          put(plane(pw - .176, ph - .176, 0, 0, .018), [w / 2, .52, 0], rot),
+        );
+      }
+      S.add('paint', X, tone);
+      S.add('glass', plane(pw + .006, 1.026, w / 2, 1.47, 0));
+      // Ручки и аккуратные карточные петли строго в пределах петлевой стойки (не залезают на стекло и филёнку!)
+      const iron = [...knob(w - .05, 1.02, .022, 1), ...knob(w - .05, 1.02, -.022, -1)];
+      for (const py of [.26, 1.86]) {
+        iron.push(
+          put(new THREE.CylinderGeometry(.0085, .0085, .095, 10), [0, py, -.023]),
+          bar(.064, .034, .006, [.036, py, -.023], [0, 0, 0], .0015),
+        );
+      }
+      S.add('iron', iron);
+    });
+    S.add('wood', bar(.28, .030, q.w + .06, [7.49, -.001, q.c], [0, 0, 0], .006), C('#745c44'));
+  }
   // Рамы новых окон и латунные оконные шпингалеты внутри откосов (без двойного стекла и неестественно торчащих «ставней»)
   const sash = (kit, o, ry, at, tone) => kit.at(at, ry, () => { const w = o.w, h = o.y1 - o.y0, cy = (o.y0 + o.y1) / 2, X = []; for (const s of [-1, 1]) X.push(bar(.055, h, .045, [s * (w / 2 - .027), cy, 0])); X.push(bar(.06, h, .045, [0, cy, 0]), bar(w, .055, .045, [0, o.y0 + .027, 0]), bar(w, .055, .045, [0, o.y1 - .027, 0]), bar(w, .035, .04, [0, o.y0 + h * .70, 0])); for (const s of [-1, 1]) X.push(bar(w / 2, .022, .03, [s * w / 4, o.y0 + h * .36, 0])); kit.add('paint', X, tone); });
   const cremone = (kit, p, ry, h) => kit.at(p, ry, () => {

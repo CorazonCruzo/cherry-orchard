@@ -270,18 +270,40 @@ export const R = {
     return once('sheer', () => std({ map: curtainLace(), transparent: true, side: THREE.DoubleSide, roughness: .94, color: 0xfbf7ef, depthWrite: false }, { room: true, vMain: breeze, glow: { back: 1.75, fwd: 1.65, pow: 2.3 }, fEnd: 'diffuseColor.a = min(1., diffuseColor.a*(.84 + .32*pow(1. - abs(dot(normalize(vViewPosition), normal)), 2.2)));' }));
   },
   get drape() {
-    // Лёгкие льняные гардины (столовая, кабинет): стоят на переднем плане и колышутся синхронно с ветром, никогда не проваливаясь за кисею
+    // Тяжёлые льняные усадебные портьеры (столовая, кабинет): естественный вес ткани, мягкое дыхание в порыве ветра;
+    // в столовой полотнище закреплено шнуровым подхватом у uv.y ≈ .43 — у подхвата ткань удерживается ровно, а свободный низ дышит у паркета.
     const breeze = /* glsl */`{
-      float hang = smoothstep(.04, 1., clamp(1. - uv.y, 0., 1.)), b = hang * hang;
+      float hang = smoothstep(.03, 1., clamp(1. - uv.y, 0., 1.)), b = hang * hang;
       float isWest = step(position.x, -6.8) * step(6.6, position.z);
+      float isDiningTie = step(2.5, position.x) * step(position.x, 4.8) * step(position.z, 3.2) * (1. - isWest);
       vec3 inDir = mix(vec3(0., 0., 1.), vec3(1., 0., 0.), isWest);
       vec3 alongDir = mix(vec3(1., 0., 0.), vec3(0., 0., 1.), isWest);
       float along = dot(position, alongDir), s = swayAt(position.xz), w = uWind.z, t = uTime;
-      float bill = (s * .068 + .010 * w) * b * (.68 + .32 * sin(along * 2.4 - t * .95)) + .006 * (w + .14) * sin(hang * 5.0 - t * 1.8 + along * 2.0) * hang;
-      transformed += inDir * max(bill, -.005 * hang) + alongDir * (.008 * (s + .08 * w) * b * sin(t * .9 + along * 1.5));
+      // В столовой мягко фиксируем узел подхвата (uv.y ≈ .43), оставляя живое дыхание напуску сверху и свободному низу в пол
+      float tiePin = 1. - .92 * exp(-pow((uv.y - .43) / .13, 2.));
+      float lowerFree = smoothstep(.46, .04, uv.y);
+      float dampTie = mix(1., .22 * tiePin + .42 * lowerFree, isDiningTie);
+      float bill = ((s * .066 + .010 * w) * b * (.68 + .32 * sin(along * 2.4 - t * .92))
+                  + .006 * (w + .14) * sin(hang * 5.0 - t * 1.75 + along * 2.0) * hang) * dampTie;
+      float drift = .008 * (s + .08 * w) * b * sin(t * .88 + along * 1.5) * dampTie;
+      transformed += inDir * max(bill, -.004 * hang * dampTie) + alongDir * drift;
     }`;
     const l = linen();
-    return once('drape', () => std({ map: l.map, normalMap: l.normalMap, normalScale: v2(.40, .40), roughness: .94, side: THREE.DoubleSide, vertexColors: true }, { room: true, vMain: breeze, vUv: 'vec2(uv.x, uv.y * 2.4)', glow: { back: .34, fwd: .30, pow: 2.8 }, fColor: 'diffuseColor.rgb *= 1.18;' }));
+    return once('drape', () => std({ map: l.map, normalMap: l.normalMap, normalScale: v2(.22, .22), roughness: .94, side: THREE.DoubleSide, vertexColors: true }, {
+      room: true, vMain: breeze, vUv: 'vec2(uv.x * 1.15, uv.y * 2.8)',
+      vPars: 'varying vec2 vDrUv;', vNormal: 'vDrUv = uv;',
+      fPars: 'varying vec2 vDrUv;',
+      glow: { back: .42, fwd: .24, pow: 2.6 },
+      fColor: /* glsl */`{
+        // Натуральный неотбелённый тяжёлый лён: мягкая продольная слаб-фактура, тёплая глубина нитей и деликатный подшитый край с тканой каймой внизу
+        float slub = rn(vec2(vDrUv.x * 26., vDrUv.y * 5.5)) * .55 + rn(vec2(vDrUv.x * 8., vDrUv.y * 22.)) * .45;
+        float fwY = max(fwidth(vDrUv.y), .002);
+        float hemBand = smoothstep(.018 - fwY, .018 + fwY, vDrUv.y) * (1. - smoothstep(.046 - fwY, .046 + fwY, vDrUv.y));
+        float hemLine = (1. - smoothstep(.0, max(.0035, fwY * 1.6), abs(vDrUv.y - .054))) * smoothstep(.03, .005, fwY);
+        float hemShadow = smoothstep(.06, .0, vDrUv.y) * .06;
+        diffuseColor.rgb *= (1.14 + .09 * slub) * (1. - .055 * hemBand - .09 * hemLine - hemShadow);
+      }`,
+    }));
   },
   milk: (u, y) => std({ color: 0xefece2, roughness: .26, side: THREE.DoubleSide }, { room: true, gloss: true, ...lit(u, [1.9, 1.06, .42], y) }),
   green: (u, y) => std({ color: 0x0e4a26, roughness: .10, side: THREE.DoubleSide }, { room: true, gloss: true, ...lit(u, [.030, .185, .045], y) }),
@@ -330,6 +352,45 @@ export const R = {
       }`,
     }));
   },
-  mirror: (tex, mat4) => std({ color: 0xffffff, metalness: 1, roughness: .02 }, { room: true, uniforms: { tMirror: tex, tFox: { value: foxing() }, uMirrorM: mat4 }, vPars: 'varying vec2 vMu; varying vec4 vMClip; uniform mat4 uMirrorM;', vMain: 'vMu = uv; vMClip = uMirrorM * modelMatrix * vec4(position, 1.);', fPars: 'uniform sampler2D tMirror; uniform sampler2D tFox; varying vec2 vMu; varying vec4 vMClip;',
-    fEnd: '{ vec4 k = texture2D(tFox, vMu); vec3 wn = normalize(inverseTransformDirection(normal, viewMatrix)); vec2 muv = clamp(vMClip.xy / max(vMClip.w, 1e-4) * .5 + .5, vec2(.002), vec2(.998)); vec3 c = min(texture2D(tMirror, muv).rgb, vec3(7.)); float fres = .025 + .055 * pow(1. - abs(dot(normalize(vViewPosition), normal)), 3.); outgoingLight = mix(vec3(.07,.062,.052)*roomE(wn), c * vec3(.97, .96, .94), k.r) + roomE(wn) * (.005 * k.g + fres * .035); }' }),
+  mirror: (tex, mat4) => std({ color: 0xffffff, metalness: 1, roughness: .02 }, {
+    room: true,
+    uniforms: { tMirror: tex, tFox: { value: foxing() }, uMirrorM: mat4 },
+    vPars: 'varying vec2 vMu; varying vec4 vMClip; uniform mat4 uMirrorM;',
+    vMain: 'vMu = uv; vMClip = uMirrorM * modelMatrix * vec4(position, 1.);',
+    fPars: /* glsl */`uniform sampler2D tMirror; uniform sampler2D tFox; varying vec2 vMu; varying vec4 vMClip;
+      vec3 mirrorTap(vec2 uv) {
+        vec3 s = min(texture2D(tMirror, clamp(uv, vec2(.003), vec2(.997))).rgb, vec3(7.));
+        float l = dot(s, vec3(.2126, .7152, .0722));
+        return s / (1. + l * .32);
+      }`,
+    fEnd: /* glsl */`{
+      vec4 k = texture2D(tFox, vMu);
+      vec3 wn = normalize(inverseTransformDirection(normal, viewMatrix));
+      vec2 muv = clamp(vMClip.xy / max(vMClip.w, 1e-4) * .5 + .5, vec2(.003), vec2(.997));
+      // Анизотропный 13-точечный повёрнутый гауссовский фильтр по экранному следу (dFdx/dFdy) в сжатой области Рейнхарда:
+      // полностью убирает минификационную рябь и HDR-искры при повороте камеры, сохраняя хрустальную резкость вблизи!
+      vec2 mdx = dFdx(muv), mdy = dFdy(muv);
+      float lx = length(mdx), ly = length(mdy), maxD = .022;
+      if (lx > maxD) mdx *= maxD / lx;
+      if (ly > maxD) mdy *= maxD / ly;
+      float foot = max(lx, ly);
+      float rad = mix(.68, 1.0, smoothstep(.0016, .0038, foot));
+      vec2 ex = mdx * rad, ey = mdy * rad;
+      vec3 acc = mirrorTap(muv) * .16;
+      acc += (mirrorTap(muv + ex * .25 + ey * .10) + mirrorTap(muv - ex * .10 + ey * .25)
+            + mirrorTap(muv - ex * .25 - ey * .10) + mirrorTap(muv + ex * .10 - ey * .25)) * .11;
+      acc += (mirrorTap(muv + ex * .53 + ey * .11) + mirrorTap(muv + ex * .30 + ey * .45)
+            + mirrorTap(muv - ex * .11 + ey * .53) + mirrorTap(muv - ex * .45 + ey * .30)
+            + mirrorTap(muv - ex * .53 - ey * .11) + mirrorTap(muv - ex * .30 - ey * .45)
+            + mirrorTap(muv + ex * .11 - ey * .53) + mirrorTap(muv + ex * .45 - ey * .30)) * .05;
+      float al = dot(acc, vec3(.2126, .7152, .0722));
+      vec3 c = acc / max(1. - al * .32, .12);
+      // Мягкая фильтрация краевой патины по fwidth, чтобы рамка амальгамы не рябила под косыми углами
+      float fwM = max(fwidth(vMu.x), fwidth(vMu.y));
+      float edgeD = min(min(vMu.x, 1. - vMu.x), min(vMu.y, 1. - vMu.y));
+      float patina = mix(k.r, .74 + .26 * smoothstep(.008, .055, edgeD), smoothstep(.006, .030, fwM) * .60);
+      float fres = .025 + .055 * pow(1. - abs(dot(normalize(vViewPosition), normal)), 3.);
+      outgoingLight = mix(vec3(.07, .062, .052) * roomE(wn), c * vec3(.97, .96, .94), patina) + roomE(wn) * (.005 * k.g + fres * .035);
+    }`,
+  }),
 };

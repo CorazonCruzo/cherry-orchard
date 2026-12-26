@@ -37,12 +37,12 @@ export class Rooms {
     const kits = Object.fromEntries(ROOMS.map(r => [r.id, new Kit()])); buildShell(kits); await breathe(); buildDining(kits.dining); await breathe(); buildKitchen(kits.kitchen); buildSeni(kits.seni); await breathe(); buildNursery(kits.nursery); await breathe(); buildStudy(kits.study); await breathe();
     const glow = LAMPS.map(() => ({ shade: [], flame: [], pane: [] })); diningLamp(kits.dining, glow[0]); buildLantern(kits.seni, glow[1]); nightLight(glow[2]); deskLamp(glow[3]);
     // Хрустально-чёткое плоское отражение с 4× MSAA и прицельной внеосевой проекцией ровно по 4 углам зеркала (без замыливания и ряби)
-    this.mirrorRT = new THREE.WebGLRenderTarget(1024, 1536, { type: THREE.HalfFloatType, samples: 4, generateMipmaps: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
-    this.mirrorCam = new THREE.PerspectiveCamera(46, 1024 / 1536, .06, 800);
+    this.mirrorRT = new THREE.WebGLRenderTarget(768, 1152, { type: THREE.HalfFloatType, samples: 4, generateMipmaps: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
+    this.mirrorCam = new THREE.PerspectiveCamera(46, 768 / 1152, .06, 800);
     this.mirrorMat = new THREE.Matrix4();
     const mirror = R.mirror({ value: this.mirrorRT.texture }, { value: this.mirrorMat });
     const mats = new Proxy({ mirror }, { get: (t, k) => t[k] ?? R[k] }); let tris = 0;
-    for (const r of ROOMS) { const g = this.groups[r.id] = kits[r.id].build(r.id, mats, { quiet: QUIET, order: { rugShadow: 1, rugNursery: 2, tableRunner: 2, sheer: 3, pillowLace: 3, gauze: 3, glass: 4, crystal: 5 } }); tris += g.userData.tris; this.root.add(g); await breathe(); }
+    for (const r of ROOMS) { const g = this.groups[r.id] = kits[r.id].build(r.id, mats, { quiet: QUIET, order: { rugShadow: 1, rugNursery: 2, tableRunner: 2, sheer: 3, pillowLace: 3, gauze: 3, glass: 4, crystal: 5 } }); g.traverse(m => { if (m.isMesh && /sheer|drape/.test(m.name)) m.frustumCulled = false; }); tris += g.userData.tris; this.root.add(g); await breathe(); }
     LAMPS.forEach((l, i) => { const g = this.groups[l.room], u = this.lit[i], q = glow[i]; if (q.shade.length) g.add(mesh(merge(q.shade), l.shade === 2 ? R.green(u, span(q.shade)) : R.milk(u, span(q.shade)), { name: 'абажур', cast: false })); if (q.pane.length) { const m = mesh(merge(q.pane), R.pane(u, span(q.pane)), { name: 'стекло фонаря', cast: false }); m.renderOrder = 6; g.add(m); } const f = mesh(merge(q.flame), R.flame(u), { name: 'огонёк', cast: false, receive: false }); f.renderOrder = 7; g.add(f); q.fire = f;
       const n = index(l.room); U.uLampP.value[n].set(...l.p, 0); U.uLampC.value[n].set(...FLAME.map(c => c * l.power), l.shade); U.uLampO.value[n].set(...l.top.slice(0, 4)); U.uLampY.value[n] = l.top[4]; }); this.glow = glow;
     this.stove = diningStoveLive(R); this.groups.dining.add(this.stove.group);
@@ -65,6 +65,7 @@ export class Rooms {
       for (let i = 0; i < pa.count; i++) this.mirrorCorners.push(new THREE.Vector3(pa.getX(i), pa.getY(i), pa.getZ(i)));
       this.mirrorUp = new THREE.Vector3(0, 1, 0).addScaledVector(this.mirrorN, -this.mirrorN.y).normalize();
       this.mirrorFrame = 0;
+      this.mirrorSettle = 0;
     }
     // Предрасчитываем таблицы рассеянного света всех 5 настроений под завесой (~150 мс разово): смена часа в кадре проходит без единой паузы.
     for (const k of Object.keys(MOODS)) { this.light.get(k, MOODS[k]); await breathe(); }
@@ -99,11 +100,13 @@ export class Rooms {
     _mf.setFromProjectionMatrix(_m.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
     if (!this.mirror.geometry.boundingSphere) this.mirror.geometry.computeBoundingSphere();
     if (!_mf.intersectsSphere(this.mirror.geometry.boundingSphere)) return;
-    // Когда камера неподвижна, обновляем отражение раз в 4 кадра (живое дыхание занавесок и огня без лишней нагрузки на GPU); при любом движении — мгновенно!
+    // При малейшем движении или плавном торможении камеры обновляем отражение каждый кадр (0 подёргиваний); в покое — раз в 4 кадра
     let camDelta = 0;
     for (let i = 0; i < 16; i++) camDelta = Math.max(camDelta, Math.abs(camera.matrixWorld.elements[i] - _mCamLast.elements[i]));
-    const moved = camDelta > 1e-4;
-    if (!moved && !this.wantMirror && (++this.mirrorFrame & 3)) return;
+    const moved = camDelta > 1e-6;
+    if (moved) this.mirrorSettle = 4;
+    if (!moved && !this.wantMirror && !(this.mirrorSettle > 0) && (++this.mirrorFrame & 3)) return;
+    if (!moved && this.mirrorSettle > 0) this.mirrorSettle--;
     _mCamLast.copy(camera.matrixWorld); this.wantMirror = false;
     // Строим зеркальную виртуальную камеру с точной внеосевой проекцией прямо на 4 угла зеркала (100% пикселей RT работают на стекло!)
     const vc = this.mirrorCam;
@@ -159,12 +162,17 @@ export class Rooms {
   /** Порталы: взгляд проходит через проём, только если тот попал в кадр; за ним — следующая комната со своим, более узким кадром. */
   see(camera) {
     const M = _m.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), eye = camera.position;
-    if (this.seenFrom === this.area) { let d = 0; for (let i = 0; i < 16; i++) d = Math.max(d, Math.abs(M.elements[i] - _seen.elements[i])); if (d < .006) return; } this.seenFrom = this.area; _seen.copy(M);   // взгляд почти не сдвинулся (запас в .03 кадра это покрывает)
-    const seen = {}; let out = !this.inside; const E = .03;
-    const through = (o, rect) => {
-      const h = o.w / 2 + .02, y0 = o.y0 ?? 0, y1 = o.y1 ?? o.h, planes = o.b ? [o.at] : [o.at, inner(o)];
+    if (this.seenFrom === this.area) { let d = 0; for (let i = 0; i < 16; i++) d = Math.max(d, Math.abs(M.elements[i] - _seen.elements[i])); if (d < .0025) return; } this.seenFrom = this.area; _seen.copy(M);
+    const seen = {}; let out = !this.inside;
+    // Для взгляда снаружи внутрь проверяем именно наружный проём o.at с широким запасом на наличники, откосы и шторы:
+    // так комната и её откосы/шторы никогда не отсекаются на косом углу, пока стекло окна ещё в кадре!
+    const through = (o, rect, outsideIn = false) => {
+      const E = outsideIn ? .14 : .10;
+      const h = o.w / 2 + (outsideIn ? .28 : .14);
+      const y0 = Math.max(0, (o.y0 ?? 0) - (outsideIn ? .14 : .08)), y1 = (o.y1 ?? o.h) + (outsideIn ? .22 : .14);
+      const planes = o.b ? [o.at] : outsideIn ? [o.at] : [inner(o)];
       const dist = o.axis === 'x' ? Math.abs(eye.x - planes[0]) : Math.abs(eye.z - planes[0]), along = Math.abs((o.axis === 'x' ? eye.z : eye.x) - o.c);
-      if (dist < .45 && along < h + .3) return rect;
+      if (dist < .65 && along < h + .45) return rect;
       let q = rect;
       for (const at of planes) {
         // Отсекаем многоугольник проёма по ближней плоскости w >= 0.05 в однородных координатах, чтобы проём за спиной не открывал невидимые комнаты
@@ -187,8 +195,24 @@ export class Rooms {
       }
       return q;
     };
-    const walk = (id, rect, came, depth) => { seen[id] = true; if (depth > 4) return; for (const o of OPENINGS) if (o.room === id && o !== came && through(o, rect)) out = true; for (const d of DOORS) if ((d.a === id || d.b === id) && d !== came) { const q = through(d, rect); if (q) walk(d.a === id ? d.b : d.a, q, d, depth + 1); } };
-    if (this.inside) walk(this.area, [-1, -1, 1, 1], null, 0); else if (eye.z > -16) for (const o of OPENINGS) { const front = o.axis === 'z' ? (eye.z - inner(o)) * o.dir < .08 : (eye.x - inner(o)) * o.dir < .08; if (front) { const q = through(o, [-1, -1, 1, 1]); if (q) walk(o.room, q, o, eye.z < -5 ? 4 : 1); } }
+    const walk = (id, rect, came, depth) => { seen[id] = true; if (depth > 4) return; for (const o of OPENINGS) if (o.room === id && o !== came && through(o, rect, false)) out = true; for (const d of DOORS) if ((d.a === id || d.b === id) && d !== came) { const q = through(d, rect, false); if (q) walk(d.a === id ? d.b : d.a, q, d, depth + 1); } };
+    if (this.inside) walk(this.area, [-1, -1, 1, 1], null, 0);
+    else if (eye.z > -18) {
+      for (const o of OPENINGS) {
+        const front = o.axis === 'z' ? (eye.z - inner(o)) * o.dir < .12 : (eye.x - inner(o)) * o.dir < .12;
+        if (front) {
+          const q = through(o, [-1, -1, 1, 1], true);
+          if (q) walk(o.room, q, o, eye.z < -5 ? 4 : 1);
+        }
+      }
+      // На веранде и рядом с фасадом держим фасадные комнаты стабильно видимыми при взгляде в сторону дома — ноль мигания штор и откосов!
+      const fwdZ = -camera.matrixWorld.elements[10], fwdX = -camera.matrixWorld.elements[8];
+      if (eye.z > -3.4 && eye.z < 2.8 && eye.x > -7.8 && eye.x < 7.8 && fwdZ > -.68) {
+        seen.dining = true;
+        seen.nursery = true;
+        if (eye.x > .5 || fwdX > .25) seen.seni = true;
+      }
+    }
     // Снаружи на веранде и в саду (если не у самого порога столовой) достаточно крупного убранства комнат — мелочи книг и посуды в буфете издали не видны
     const far = !this.inside && (eye.z < -1.2 || Math.hypot(eye.x - 1.1, eye.z - 2.4) > 2.5); for (const r of ROOMS) this.show(r.id, !!seen[r.id], far); this.shown = seen; this.setOutdoors(out);
   }

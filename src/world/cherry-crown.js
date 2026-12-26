@@ -134,8 +134,8 @@ function useCrownDetail(m) {
     eye.setFromMatrixPosition(camera.matrixWorld).sub(m.position);
     const zoom = camera.projectionMatrix.elements[5] * .445;
     const distance = g.boundingBox.distanceToPoint(eye)/zoom;
-    const detail = 1 - smooth(2.65,4.1,distance);
-    const folds = 1 - smooth(1.83,2.65,distance);
+    const detail = 1 - smooth(2.3, 3.6, distance);
+    const folds = 1 - smooth(1.65, 2.3, distance);
     m.material.uniforms.uDetail.value.set(detail,folds);
     m.material.uniformsNeedUpdate = true;
     if (detail === 0) g.setDrawRange(flat,6);
@@ -145,7 +145,60 @@ function useCrownDetail(m) {
   m.onBeforeShadow = () => g.setDrawRange(0,cup);
 }
 
+/**
+ * Экранно-адаптивная защита вишнёвых крон от ряби на дистанции веранды (4–14 м):
+ * вблизи (< 3.6 м, в траве под ветвями) сохраняет всю ювелирную резкость лепестков и тычинок,
+ * а с веранды мягко усредняет высокочастотную контрастность, mip-смещение и дрожание нормалей лепестков.
+ */
+function calmCherryMaterial(mat, isLeaf) {
+  if (!mat || mat.userData._verandaCalm || typeof mat.fragmentShader !== 'string') return;
+  mat.userData._verandaCalm = true;
+  let fs = mat.fragmentShader;
+  fs = fs.replace(
+    'vec4 flower = texture2D(tFlower,vUv);',
+    `float _cDist = length(cameraPosition - vWPos);
+    float _cCalm = smoothstep(3.6, 9.5, _cDist);
+    vec4 flower = texture2D(tFlower, vUv, .68 * _cCalm);`
+  );
+  fs = fs.replace(
+    'float mask = stem ? 1. : smoothstep(.12, .8, flower.a);',
+    `float _fwA = clamp(fwidth(flower.a), .05, .32);
+    float mask = stem ? (1. - _cCalm * .85) : smoothstep(max(.10, .14 - _fwA * .30), min(.88, .78 + _fwA * .30), flower.a);`
+  );
+  fs = fs.replace(
+    'sun = mix(through, .38 + .62 * aperture, sun);',
+    'sun = mix(through, .38 + .62 * aperture, mix(sun, .52 + .48 * aperture, _cCalm * .22));'
+  );
+  if (isLeaf) {
+    fs = fs.replace(
+      'float direct = max(dot(normal,L),0.);',
+      'vec3 _ln = normalize(mix(normal, macro, _cCalm * .68)); float direct = max(dot(_ln, L), 0.);'
+    ).replace(
+      'float back = max(dot(-normal,L),0.);',
+      'float back = max(dot(-_ln, L), 0.);'
+    );
+  } else {
+    fs = fs.replace(
+      'vec3 albedo = flower.rgb * mix(vec3(.99,.98,.89),vec3(1.07,1.084,1.01),vSeed);',
+      'vec3 _seedTint = mix(vec3(.99,.98,.89), vec3(1.07,1.084,1.01), vSeed); vec3 albedo = flower.rgb * mix(_seedTint, vec3(1.03, 1.03, .96), _cCalm * .62);'
+    ).replace(
+      'albedo = mix(albedo,vec3(.29,.32,.075),sepals);',
+      'albedo = mix(albedo, vec3(.29,.32,.075), sepals * (1. - .68 * _cCalm));'
+    ).replace(
+      'vec3 N = normalize(mix(macro,normal,.34));',
+      'vec3 N = normalize(mix(macro, normal, mix(.34, .09, _cCalm)));'
+    ).replace(
+      'cherryDirect(albedo,N,normal,L,V,uSunCol,sun,uCherryLight.z)',
+      'cherryDirect(albedo, N, normalize(mix(normal, N, _cCalm * .74)), L, V, uSunCol, sun, uCherryLight.z)'
+    );
+  }
+  mat.fragmentShader = fs;
+  mat.needsUpdate = true;
+}
+
 export function plantCherry(group, tree, materials) {
+  calmCherryMaterial(materials.flower, false);
+  calmCherryMaterial(materials.leaf, true);
   const { seed, p } = tree;
   const random = rng(seed), grain = rng(seed+901), wood = [], buds = [];
   const limbs = scaffold(tree);

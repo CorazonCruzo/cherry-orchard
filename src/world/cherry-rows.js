@@ -92,8 +92,23 @@ function relief(map, width, height, rootU, rootV, { isCherry = true, swayAmp = .
       varying vec3 vWPos, vNormalW;
       varying float vTone, vCrownH;
       void main() {
-        vec4 a = texture2D(tTree, vUv);
-        float coverage = smoothstep(uCut.x, uCut.y, a.a);
+        vec2 uvDx = dFdx(vUv), uvDy = dFdy(vUv);
+        float fw = max(length(uvDx), length(uvDy));
+        float dist = length(vWPos - cameraPosition);
+        // Мягкая экранно-адаптивная фильтрация: убирает субпиксельную рябь мелких лепестков и просветов на средней дистанции, сохраняя всю пышность кроны
+        vec4 a = texture2D(tTree, vUv, .32);
+        vec4 aSoft = texture2D(tTree, vUv, 1.55);
+        float calm = clamp(smoothstep(6.5, 24., dist) * .36 + smoothstep(.0008, .0028, fw) * .38, 0., .56);
+        float hi = length(a.rgb - aSoft.rgb);
+        #ifdef IS_CHERRY
+          a.rgb = mix(a.rgb, aSoft.rgb, calm * smoothstep(.05, .30, hi));
+          float alphaM = mix(a.a, aSoft.a, calm * .42);
+        #else
+          a.rgb = mix(a.rgb, aSoft.rgb, calm * .62 * smoothstep(.07, .34, hi));
+          float alphaM = mix(a.a, aSoft.a, calm * .28);
+        #endif
+        float fwA = clamp(fwidth(a.a), .04, .26);
+        float coverage = smoothstep(max(.14, uCut.x - fwA * .35), min(.90, uCut.y + fwA * .35), alphaM);
         if (coverage < .04) discard;
         vec3 n = normalize(vNormalW);
         #ifdef IS_CHERRY
@@ -105,7 +120,7 @@ function relief(map, width, height, rootU, rootV, { isCherry = true, swayAmp = .
           sky = mix(sky, vec3(dot(sky, vec3(.22, .70, .08))), petal*(1. - uCherryLight.x));
           float wrap = smoothstep(-.34, 1., dot(n, uSunDir));
           float through = max(0., dot(normalize(vWPos - cameraPosition), uSunDir));
-          float light = .035 + .62*wrap + .18*through*through*through;
+          float light = .035 + .62*wrap + .14*pow(through, 3.3);
           vec3 shadowCool = mix(vec3(.86, .91, 1.06), vec3(1.04, 1.01, .95), smoothstep(.15, .8, wrap));
           float rootAO = mix(.54, 1., smoothstep(.01, .11, vUv.y));
           vec3 lit = c * rootAO * (sky * shadowCool + uSunCol * (.3183 * light));

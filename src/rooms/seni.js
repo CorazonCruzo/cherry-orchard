@@ -2,7 +2,7 @@
 // Ореховая консоль с овальным зеркалом, кувшином с цветущей вишней и подносиком для визиток; кованый дорожный сундук
 // с шерстяным клетчатым пледом и соломенной шляпой под окном; дубовая вешалка с льняным пыльником, кружевным зонтиком,
 // ивовой корзинкой и шляпой-канотье; настенный барометр, латунная зонтовница, кожаный саквояж с дороги,
-// аккуратные кожаные полуботинки и светлая плетёная циновка у крыльца.
+// старинные русские резиновые калоши с бордовой подкладкой и светлая плетёная циновка у крыльца.
 import * as THREE from 'three';
 import { occupy, room, opening } from './plan.js';
 import { C, bar, plane, onSheet, leg, V, put, lathe, tube, sheet, sawn, lerp, TAU } from './kit.js';
@@ -24,31 +24,53 @@ const hatGeo = (crown, dent, brim) => {
   g.computeVertexNormals(); return g;
 };
 
+// Ориентация волокон натурального дерева для консоли: U — вдоль оси древесины, V — бесшовный оборот (repeat = 1.15)
+const V_WOOD = 1 / 1.15;
+function alongUV(g, uScale = 1, vSpan = V_WOOD, uOff = 0, vOff = 0) {
+  const uv = g.attributes.uv;
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getY(i) * uScale + uOff, uv.getX(i) * vSpan + vOff);
+  return g;
+}
+function boardUV(g, uScale = .84, vScale = .88, uOff = 0, vOff = 0) {
+  const uv = g.attributes.uv, pos = g.attributes.position, nor = g.attributes.normal;
+  for (let i = 0; i < uv.count; i++) {
+    // На левом/правом торцах горизонтальной доски направляем волокна вдоль глубины Z (без вертикальных полос на торцах!)
+    if (Math.abs(nor.getX(i)) > .65) uv.setXY(i, pos.getZ(i) * uScale + uOff, pos.getY(i) * vScale + vOff);
+    else uv.setXY(i, uv.getX(i) * uScale + uOff, uv.getY(i) * vScale + vOff);
+  }
+  return g;
+}
+
 /** ── 1. Мелиховская ореховая консоль у левой стены (с выдвижным ящиком, кувшином с вишней, подносиком и перчатками) ── */
 function walnutConsole(kit, x, z) {
   // Консоль отстоит от вагонки (x0 + .038) и оставляет просторный проход к столовой
   occupy(x + .17, z, .34, .82, { y0: 0, y1: .78, walk: false });
   kit.at([x, 0, z], PI / 2, () => {
-    const w = .82, d = .33, h = .78, tone = WALNUT, darkTone = C('#563520');
+    const w = .82, d = .33, h = .78;
+    // Живой, тёплый, натуральный антикварный орех в гармонии с шалфейной вагонкой и овальным зеркалом
+    const tone = C('#966842'), drawerTone = C('#a3734a'), trimTone = C('#744b2d');
     const wood = [];
-    // Столешница с мягкой двойной калёвкой
+    // Столешница с мягкой двойной калёвкой (волокна строго вдоль длины столешницы и глубины торцов)
     wood.push(
-      bar(w + .032, .024, d + .026, [0, h - .012, d / 2], [0, 0, 0], .006),
-      bar(w + .008, .014, d + .006, [0, h - .030, d / 2], [0, 0, 0], .004),
-      // Подстолье и боковые стенки ящика
-      bar(w - .05, .105, .022, [0, h - .084, .028], [0, 0, 0], .003),
-      ...[-1, 1].map(s => bar(.022, .105, d - .05, [s * (w / 2 - .036), h - .084, d / 2], [0, 0, 0], .003)),
-      // Лицевая рама с утопленным выдвижным ящиком
-      bar(w - .05, .105, .020, [0, h - .084, d - .028], [0, 0, 0], .003),
-      bar(w - .14, .078, .016, [0, h - .084, d - .018], [0, 0, 0], .004),
+      boardUV(bar(w + .032, .024, d + .026, [0, h - .012, d / 2], [0, 0, 0], .006), .78, .86, .13, .21),
+      boardUV(bar(w + .008, .014, d + .006, [0, h - .030, d / 2], [0, 0, 0], .004), .80, .86, .47, .38),
+      // Подстолье и боковые царги (горизонтальные волокна вдоль каждой стенки)
+      boardUV(bar(w - .05, .105, .022, [0, h - .084, .028], [0, 0, 0], .003), .84, .88, .22, .64),
+      ...[-1, 1].map((s, i) => boardUV(bar(.022, .105, d - .05, [s * (w / 2 - .036), h - .084, d / 2], [0, 0, 0], .003), .84, .88, .31 + i * .37, .19 + i * .28)),
+      // Лицевая рама подстолья
+      boardUV(bar(w - .05, .105, .020, [0, h - .084, d - .028], [0, 0, 0], .003), .82, .88, .58, .12),
     );
-    // 4 стройные точёные конические ножки в стиле мелиховской мебели
+    // 4 стройные точёные конические ножки (22 сегмента, волокна строго ВЕРТИКАЛЬНО вдоль ножки и бесшовно 1/1.15 по окружности!)
+    let legIdx = 0;
     for (const sx of [-1, 1]) for (const sz of [.044, d - .044]) {
-      wood.push(put(leg(h - .032, .022, 16), [sx * (w / 2 - .048), 0, sz]));
+      const lGeo = alongUV(leg(h - .032, .022, 22), (h - .032) * .88, V_WOOD, legIdx * .23, legIdx * .19);
+      wood.push(put(lGeo, [sx * (w / 2 - .048), 0, sz]));
+      legIdx++;
     }
     kit.add('wood', wood, tone);
-    // Деликатный тёмный кант вокруг ящика и точёная латунная ручка-кнопка
-    kit.add('wood', bar(w - .13, .084, .006, [0, h - .084, d - .022], [0, 0, 0], .002), darkTone);
+    // Утопленный выдвижной ящик с тёплым подобранным рисунком ореха и деликатным чуть более глубоким кантом
+    kit.add('wood', boardUV(bar(w - .14, .078, .016, [0, h - .084, d - .018], [0, 0, 0], .004), .80, .86, .74, .45), drawerTone);
+    kit.add('wood', boardUV(bar(w - .13, .084, .006, [0, h - .084, d - .022], [0, 0, 0], .002), .86, .88, .15, .82), trimTone);
     kit.add('metal', [
       put(new THREE.CylinderGeometry(.014, .014, .004, 16), [0, h - .084, d - .009], [PI / 2, 0, 0]),
       put(lathe([[.004, 0], [.005, .008], [.012, .014], [.011, .022], [0, .025]], 16), [0, h - .084, d - .007], [PI / 2, 0, 0]),
@@ -314,47 +336,134 @@ function yasnayaTrunk(kit, x, z) {
   });
 }
 
-/** ── 4. Классические цельные кожаные усадебные полуботинки XIX века (единый бесшовный 3D-силуэт без разрывов и стыков!) ── */
-function leatherBoots(kit, pairs) {
+/** ── 4. Старинные русские резиновые калоши «Треугольник» конца XIX века: миндалевидный носок, рант, каблучок, пяточная «шпорка» и бордовая фланелевая подкладка ── */
+function galoshes(kit, pairs) {
+  const flannel = C('#7c222a'), insoleCol = C('#6a1b22');
   for (const [x, z, ry, side] of pairs) {
+    // side: +1 — правая калоша (внутренняя сторона свода +x), -1 — левая калоша (-x)
     kit.at([x, 0, z], ry, () => {
-      const bootCol = C('#482b1c'), soleCol = C('#27170f');
-      // Непрерывный профиль стопы и голенища от самой подошвы (v=0) до верха щиколотки (v=1):
-      // при росте высоты v мысок плавно уходит к подъёму стопы и переходит в цельное голенище без единого шва!
-      const bootRing = (a, v) => {
-        const sa = Math.sin(a), ca = Math.cos(a);
-        // z0 (пятка) идёт от -0.118 до -0.094; z1 (передний край сечения) плавно отступает от мыска +0.128 до переднего края голенища +0.008!
-        const zBack = lerp(-.118, -.092, smooth(.10, 1.0, v)) - .006 * Math.sin(smooth(0, .35, v) * PI);
-        const toeCurve = smooth(.04, .42, v);
-        const zFront = lerp(.128, .006, Math.pow(toeCurve, .72)) - .006 * smooth(.45, 1.0, v);
-        const zMid = (zBack + zFront) * .5, zHalf = (zFront - zBack) * .5;
-        // Ширина чуть больше в пучке стопы, чуть стройнее в щиколотке
-        const xHalf = lerp(.044, .034, smooth(.15, .75, v)) * (ca > 0 ? lerp(1.0, .86, Math.pow(Math.max(0, ca), 2)) : lerp(1.0, .82, Math.pow(Math.max(0, -ca), 1.6)));
-        const pz = zMid + ca * zHalf;
-        const px = sa * xHalf + side * .004 * Math.sin(clamp((pz + .12) / .25, 0, 1) * PI);
-        const py = lerp(.012, .148, v) + .006 * ca * smooth(.55, 1.0, v);
-        return V(px, py, pz);
+      const zBack = -.132, zFront = .144;
+      const centerX = t => -side * (.0044 * Math.sin(t * PI) - .0052 * smooth(.55, 1.0, t));
+      // Анатомический контур подошвы в плане (мягко скруглённый миндалевидный носок, выраженная талия свода, округлая пятка)
+      const footPlan = a => {
+        const ca = Math.cos(a), sa = Math.sin(a), t = (1 + ca) * .5;
+        const pz = lerp(zBack, zFront, t);
+        const waist = -.0112 * Math.exp(-Math.pow((t - .34) / .14, 2));
+        const ballB = .0046 * Math.exp(-Math.pow((t - .68) / .18, 2));
+        const isInner = sa * side > 0;
+        const asym = isInner
+          ? (-.0032 * Math.exp(-Math.pow((t - .36) / .14, 2)) + .0020 * smooth(.65, .96, t))
+          : (.0024 * Math.exp(-Math.pow((t - .58) / .18, 2)) - .0024 * smooth(.72, .98, t));
+        const wEnv = lerp(.0445, .0415, smooth(.70, 1.0, t)) + waist + ballB + asym;
+        return { x: centerX(t) + sa * wEnv, z: pz, t };
       };
-      // Цельное тело ботинка (нормали строго наружу: a идёт по (1 - u) * TAU!)
-      const upper = sheet(44, 24, (u, v) => bootRing((1 - u) * TAU, v));
-      // Подошва и наборный низкий каблук, строго повторяющие контур низа (v = 0)
-      const sole = sheet(44, 3, (u, v) => {
-        const p = bootRing((1 - u) * TAU, 0);
-        const k = 1.05 - .03 * v;
-        const h = p.z < -.038 ? .022 : .012;
-        return V(p.x * k, .001 + v * h, p.z * k);
+      // Высота нижней плоскости подошвы: каблук (y=0) → выемка свода (+5.5 мм) → пучок (y=0) → лёгкий живой подъём мыска (toe spring +6 мм)
+      const soleBotY = pz => {
+        const archLift = .0055 * smooth(-.052, -.040, pz) * (1 - smooth(-.006, .022, pz));
+        const toeSpring = .0060 * Math.pow(smooth(.082, zFront, pz), 1.65);
+        return archLift + toeSpring;
+      };
+      // Линия ранта: выраженный каблучок 16.5 мм спереди переходящий в аккуратную 9-мм подошву
+      const weltY = pz => soleBotY(pz) + lerp(.0165, .0092, smooth(-.050, .016, pz));
+      // Изящный глубокий вырез-горловина с плавной «лодочной» дугой (мягко закруглённый задник 6.7 см → прогиб под щиколоткой 3.9 см → округлый свод союзки 5.7 см)
+      const mouthPt = a => {
+        const ca = Math.cos(a), sa = Math.sin(a), tm = (1 + ca) * .5;
+        const pz = lerp(-.119, .024, tm);
+        const tFoot = clamp((pz - zBack) / (zFront - zBack));
+        const rx = lerp(.029, .0315, Math.sin(tm * PI)) * lerp(.86, .95, tm);
+        // smooth() даёт нулевую производную dy/dz на самой пятке и на своде — плавное скругление без острого уголка!
+        const heelRise = .028 * smooth(.48, .0, tm);
+        const vampRise = .018 * smooth(.36, 1.0, tm);
+        return { x: centerX(tFoot) + sa * rx, y: .039 + heelRise + vampRise, z: pz };
+      };
+      // Кубическая кривая Безье от ранта (v=0) через объёмный мысок/пятку к кромке горловины (v=1)
+      const upperPt = (a, v) => {
+        const ca = Math.cos(a), p0 = footPlan(a), y0 = weltY(p0.z), p1 = mouthPt(a);
+        const toeW = smooth(-.15, .85, ca), heelW = smooth(.15, -.85, ca);
+        const b1x = p0.x * lerp(1.012, 1.022, toeW);
+        const b1y = y0 + lerp(.013, .027, toeW) + .007 * heelW;
+        const b1z = p0.z + .0028 * toeW - .0040 * heelW;
+        const b2x = lerp(p0.x, p1.x, lerp(.68, .44, toeW));
+        const b2y = lerp(y0 + .024, p1.y - .003, .85) + .004 * toeW;
+        const b2z = lerp(p0.z, p1.z, lerp(.62, .36, toeW)) - .002 * heelW;
+        const iv = 1 - v, c0 = iv * iv * iv, c1 = 3 * iv * iv * v, c2 = 3 * iv * v * v, c3 = v * v * v;
+        return V(
+          c0 * p0.x + c1 * b1x + c2 * b2x + c3 * p1.x,
+          c0 * y0 + c1 * b1y + c2 * b2y + c3 * p1.y,
+          c0 * p0.z + c1 * b1z + c2 * b2z + c3 * p1.z,
+        );
+      };
+
+      // 1) Цельный гладкий полуглянцевый корпус калоши (нормали строго наружу)
+      const upper = sheet(64, 26, (u, v) => upperPt((1 - u) * TAU, v));
+
+      // 2) Подошва + выраженный 16.5-мм каблучок + аккуратный выступающий по периметру рант (0 мм провала в пол!)
+      const soleProf = [
+        { k: 0.000, y: (b, w) => b },
+        { k: 0.985, y: (b, w) => b },
+        { k: 1.015, y: (b, w) => b + .0014 },
+        { k: 1.022, y: (b, w) => w - .0032 },
+        { k: 1.058, y: (b, w) => w - .0022 }, // выступающий рант калоши
+        { k: 1.058, y: (b, w) => w + .0008 }, // верхний обрез ранта (ловит тонкий резиновый блик)
+        { k: 0.992, y: (b, w) => w + .0016 }, // герметичный стык с корпусом
+      ];
+      const sole = sheet(64, soleProf.length - 1, (u, v) => {
+        const a = (1 - u) * TAU, p = footPlan(a), sb = soleBotY(p.z), wy = weltY(p.z);
+        const cx = centerX(p.t), s = soleProf[Math.min(soleProf.length - 1, Math.round(v * (soleProf.length - 1)))];
+        return V(cx + (p.x - cx) * s.k, s.y(sb, wy), p.z * (.02 + .98 * Math.min(1, s.k > 0 ? s.k : 0)));
       });
-      const soleBottom = sheet(32, 2, (u, v) => {
-        const p = bootRing(u * TAU, 0);
-        return V(p.x * v * 1.04, .001, p.z * v * 1.04);
+
+      // 3) Мягко загнутая тонкая кромка-валик по всему вырезу горловины
+      const rimPts = [...Array(65)].map((_, i) => {
+        const m = mouthPt(i / 64 * TAU);
+        return [m.x, m.y, m.z];
       });
-      // Петелька для надевания сзади на голенище
-      const pullTab = tube([[0, .146, -.092], [0, .162, -.098], [0, .146, -.088]], .0028, 5, { steps: 8 });
-      kit.add('hide', [upper, pullTab], bootCol);
-      kit.add('hide', [sole, soleBottom], soleCol);
-      // Тёмное нутро голенища (утопленный диск прямо внутри верхнего края)
-      const topCenter = bootRing(0, 1).add(bootRing(PI, 1)).multiplyScalar(.5);
-      kit.add('cloth', put(new THREE.CircleGeometry(.032, 20), [topCenter.x, .140, topCenter.z], [-PI / 2, 0, 0], [1, 1.42, 1]), C('#221610'));
+      const collarRim = tube(rimPts, .0027, 9, { closed: true });
+
+      // 4) Тонкая рельефная дугообразная полоска-присоюзка на мыске, плавно сходящая на нет у самого ранта
+      const capPts = [...Array(29)].map((_, i) => {
+        const t = i / 28, a = lerp(-1.26, 1.26, t), v = .42 * Math.pow(Math.max(0, Math.cos(a * (PI / 2.52))), 1.15);
+        const p = upperPt(a, v);
+        return [p.x * 1.003, p.y + .0004, p.z + .0004];
+      });
+      const toeBead = tube(capPts, t => .0011 * Math.sin(t * PI), 5, { steps: 28, caps: false });
+
+      // 5) Деликатная пяточная «шпорка» сзади на пятке (для снимания калоши носком другой ноги)
+      const spur = sheet(18, 10, (u, v) => {
+        const ang = (u - .5) * PI, ca = Math.cos(ang), sa = Math.sin(ang);
+        const phi = (v - .5) * PI, cp = Math.cos(phi), sp = Math.sin(phi);
+        const sx = sa * .0115 * (.65 + .35 * cp);
+        const sy = .0245 + sp * .0042 + .0018 * ca * cp;
+        const sz = -.128 - ca * (.004 + .0075 * cp);
+        return V(sx, sy, sz);
+      });
+
+      kit.add('rubber', [upper, sole, collarRim, toeBead, spur]);
+
+      // 6) Знаменитая мягкая бордово-красная фланелевая подкладка внутри (отстоит на 3.2–4.2 мм внутрь от резины — 0 проступания!)
+      const innerPt = (a, v) => {
+        const ca = Math.cos(a), p = upperPt(a, v), tFoot = clamp((p.z - zBack) / (zFront - zBack));
+        const cx = centerX(tFoot);
+        const shrinkX = lerp(.13, .085, v);
+        const ix = lerp(p.x, cx, shrinkX);
+        const zInset = lerp(.0042, .0022, v);
+        const iz = p.z - ca * zInset;
+        const floorY = weltY(p.z) + .0038;
+        const dropY = lerp(.0035, .0012, v) * smooth(-.3, .7, ca) + .0010 * v;
+        const iy = Math.max(floorY, p.y - dropY);
+        return V(ix, iy, iz);
+      };
+      // Внутренние стенки (a = u * TAU → нормали строго ВНУТРЬ полости калоши!)
+      const liningWall = sheet(56, 18, (u, v) => innerPt(u * TAU, v));
+      // Мягкая бордовая стелька на дне (нормали строго вверх в +y)
+      const insole = sheet(56, 6, (u, v) => {
+        const a = u * TAU, edge = innerPt(a, 0), tFoot = clamp((edge.z - zBack) / (zFront - zBack));
+        const cx = centerX(tFoot), cz = lerp(-.055, .025, (1 + Math.cos(a)) * .5);
+        const px = lerp(cx, edge.x, v), pz = lerp(cz, edge.z, v);
+        return V(px, weltY(pz) + .0040 + .0014 * (1 - v) * Math.exp(-Math.pow((pz + .02) / .04, 2)), pz);
+      }, { up: true });
+      kit.add('cloth', [liningWall], flannel);
+      kit.add('cloth', [insole], insoleCol);
     });
   }
 }
@@ -498,31 +607,42 @@ function wallBarometer(kit, x, y, z) {
 function umbrellaStand(kit, x, z) {
   occupy(x, z, .28, .28, { y0: 0, y1: .92, walk: false, ao: true });
   kit.at([x, 0, z], 0, () => {
-    // Высокий цилиндрический сосуд из патинированной чеканной латуни с вальцованным краем и профилированным основанием
+    // Высокий цилиндрический сосуд из патинированной чеканной латуни с гладким вальцованным ободком и профилированным основанием
     kit.add('metal', [
       lathe([
         [0, 0], [.098, 0], [.104, .016], [.092, .032], [.086, .060], [.088, .44], [.094, .475],
-        [.100, .486], [.092, .488], [.084, .474], [.082, .04], [0, .03],
-      ], 36, { smoothPts: 24 }),
+        [.100, .486], [.096, .492], [.088, .491], [.084, .482], [.083, .44], [.082, .04], [0, .03],
+      ], 44, { smoothPts: 44 }),
       put(new THREE.TorusGeometry(.090, .0042, 7, 32), [0, .14, 0], [PI / 2, 0, 0]),
       put(new THREE.TorusGeometry(.090, .0042, 7, 32), [0, .38, 0], [PI / 2, 0, 0]),
     ], TARNISH);
   });
-  // 1) Резная ореховая трость с серебряным колечком
-  kit.tilt([x + .028, .035, z + .024], [.09, .38, .12], () => {
-    kit.add('wood', tube([[0, 0, 0], [0, .84, 0], [.006, .886, 0], [.034, .916, 0], [.072, .904, 0], [.085, .868, 0]], t => .0092 + .0014 * t, 10, { steps: 32 }), C('#633b1e'));
+  // Точный расчёт наклона (Euler YXZ) от точки на дне до точки на высоте горловины y = 0.486 (r_center + r_shaft <= 0.077 м < 0.084 м)
+  const tiltTo = (base, rimXZ, ry) => {
+    const dx = rimXZ[0] - base[0], dy = .486 - base[1], dz = rimXZ[1] - base[2];
+    const len = Math.hypot(dx, dy, dz), ux = dx / len, uy = dy / len, uz = dz / len;
+    const c = Math.cos(ry), s = Math.sin(ry);
+    const lx = ux * c - uz * s, lz = ux * s + uz * c;
+    return [Math.atan2(lz, uy), ry, Math.asin(-lx)];
+  };
+  // 1) Резная ореховая трость с серебряным колечком (центр на горловине r = 0.065 м, край 0.075 м — мягко у внутренней кромки латуни, 0 протыкания!)
+  const caneBase = [.014, .036, .022];
+  kit.tilt([x + caneBase[0], caneBase[1], z + caneBase[2]], tiltTo(caneBase, [.042, .050], 2.85), () => {
+    kit.add('wood', tube([[0, 0, 0], [0, .84, 0], [.006, .886, 0], [.034, .916, 0], [.072, .904, 0], [.085, .868, 0]], t => .0092 + .0014 * t, 10, { steps: 32 }), C('#6e4425'));
     kit.add('metal', lathe([[.0102, .775], [.0112, .778], [.0112, .798], [.0102, .800]], 16), SILVER);
     kit.add('iron', lathe([[0, 0], [.008, 0], [.008, .030]], 10));
   });
-  // 2) Сложенный тёмный мужской зонт
-  kit.tilt([x - .026, .035, z - .022], [.08, .22, -.10], () => {
+  // 2) Сложенный тёмный мужской зонт (центр на горловине r = 0.041 м, край складок 0.077 м < 0.084 м)
+  const darkBase = [.008, .036, -.022];
+  kit.tilt([x + darkBase[0], darkBase[1], z + darkBase[2]], tiltTo(darkBase, [.022, -.035], .55), () => {
     kit.add('cloth', lathe([[.004, .06], [.012, .10], [.026, .30], [.030, .48], [.022, .62], [.010, .68]], 40, { smoothPts: 22, shape: a => 1 + .20 * Math.cos(a * 8) }), C('#282930'));
     kit.add('cloth', put(new THREE.TorusGeometry(.029, .0032, 5, 20), [0, .44, 0], [PI / 2, 0, 0]), C('#1a1b20'));
     kit.add('iron', tube([[0, 0, 0], [0, .74, 0]], .0038, 7));
     kit.add('wood', tube([[0, .68, 0], [0, .82, 0], [.010, .862, 0], [.040, .878, 0], [.062, .848, 0]], .0080, 9, { steps: 22 }), C('#724a24'));
   });
-  // 3) Светлый дачный зонтик с деревянной ручкой
-  kit.tilt([x + .006, .035, z - .028], [-.08, -.4, .07], () => {
+  // 3) Светлый дачный зонтик с деревянной ручкой (центр на горловине r = 0.043 м, край складок 0.075 м < 0.084 м)
+  const lightBase = [-.026, .036, -.004];
+  kit.tilt([x + lightBase[0], lightBase[1], z + lightBase[2]], tiltTo(lightBase, [-.041, .012], -2.35), () => {
     kit.add('cloth', lathe([[.004, .08], [.013, .12], [.025, .28], [.028, .44], [.020, .58], [.010, .64]], 36, { smoothPts: 20, shape: a => 1 + .18 * Math.cos(a * 8) }), C('#dfd6c2'));
     kit.add('wood', tube([[0, .60, 0], [0, .78, 0], [.010, .815, 0], [.032, .826, 0], [.048, .804, 0]], .0070, 8, { steps: 18 }), C('#8a5e36'));
   });
@@ -577,7 +697,7 @@ export function buildSeni(kit) {
   walnutConsole(kit, R.x0 + .038, 3.26);
   ovalMirror(kit, R.x0 + .014, 1.78, 3.26);
 
-  // ── 2. Окно на сад и зона под окном (Ясная Поляна): воздушные льняные шторы, кованый дорожный сундук с пледом, шляпой и кожаными ботинками ──
+  // ── 2. Окно на сад и зона под окном (Ясная Поляна): воздушные льняные шторы, кованый дорожный сундук с пледом, шляпой и резиновыми калошами ──
   {
     const o = opening('seni'), w = o.w / 2 + .18;
     kit.at([0, 0, R.z0], 0, () => {
@@ -589,8 +709,8 @@ export function buildSeni(kit) {
     });
   }
   yasnayaTrunk(kit, 6.22, R.z0 + .042);
-  // Аккуратные тёмно-коричневые кожаные полуботинки XIX века у правого края сундука (единый цельный силуэт, 0 утопления!)
-  leatherBoots(kit, [[6.72, 3.24, .22, -1], [6.85, 3.30, .06, 1]]);
+  // Старинные русские резиновые калоши «Треугольник» с бордовой подкладкой непринуждённо у сундука (0 мм провала в пол!)
+  galoshes(kit, [[6.71, 3.25, -.08, 1], [6.85, 3.30, .12, -1]]);
 
   // ── 3. Правая стена (Ясная Поляна + Мелихово): дубовая вешалка с латунными крючками, настенный барометр, латунная зонтовница и кожаный саквояж ──
   wallCoatRack(kit, R.x1 - .014, 3.74);

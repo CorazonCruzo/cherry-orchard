@@ -194,6 +194,172 @@ export const naturalCurtain = (xOuter, topW, botW, y0, y1, side, { folds = 5.5, 
 }, { uv: (u, v) => [u, v] });
 export const rod = (kit, x0, x1, y, z, tone = BRASS, r = .012, bin = 'metal') => { const g = [tube([[x0, y, z], [x1, y, z]], r, 12), ball(r * 2, [x0, y, z]), ball(r * 2, [x1, y, z])]; for (const x of [x0 + .10, x1 - .10]) g.push(tube([[x, y, z], [x, y, 0]], r * .6, 8)); for (let i = 0; i < Math.round((x1 - x0) / .075); i++) g.push(put(new THREE.TorusGeometry(r * 1.55, .0022, 5, 14), [x0 + .04 + i * .075, y - .003, z], [0, PI / 2, 0])); kit.add(bin, g, tone); };
 
+/**
+ * Тяжёлая усадебная льняная портьера конца XIX века в пол, собранная мягким шнуровым подхватом с кисточкой:
+ * — естественная асимметричная пластика: внешний край идёт почти отвесно, внутренний плавно стекает по цепной линии,
+ * — мягкий живой напуск (blouse) прямо над шнуром, углубление складок в месте сборки и свободный струящийся низ до паркета,
+ * — многомасштабные вертикальные и диагональные гравитационные складки,
+ * — плетёный шнуровой подхват с латунной стенной розеткой-крючком и висящей текстильной кисточкой (никаких «бубликов»!).
+ */
+export function manorPortiere(kit, { xCenter, side, outerOff = .82, topW = .54, tieW = .22, botW = .37, y0 = .016, y1 = 2.605, vTie = .43, zBase = .178, seed = 1, tone = C('#dad0b8'), cordTone = C('#b89a6a'), tasselTone = C('#c3a672') }) {
+  const xOuter = xCenter + side * outerOff;
+  const sm = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
+  const widthAt = v => {
+    if (v >= vTie) {
+      const s = (v - vTie) / (1 - vTie);
+      // Плавная цепная кривая от широкого верха к узлу подхвата + естественный мягкий напуск чуть выше шнура
+      const sweep = sm(0, 1, Math.pow(s, .72));
+      const blouse = .034 * Math.exp(-Math.pow((s - .11) / .095, 2));
+      return lerp(tieW, topW, sweep) + blouse;
+    }
+    const r = (vTie - v) / vTie;
+    // Ниже подхвата тяжёлый лён свободно расправляется под весом и отвесно струится к полу
+    const skirt = (1 - Math.exp(-r * 3.3)) / (1 - Math.exp(-3.3));
+    return lerp(tieW, botW, .72 * skirt + .28 * r);
+  };
+  const outerAt = v => {
+    // Внешний край у стены чуть тянется к крючку подхвата и далее падает отвесно к плинтусу
+    const hookPull = Math.exp(-Math.pow((v - vTie) / .16, 2));
+    return xOuter + side * (.010 * hookPull);
+  };
+  // Точная 3D-поверхность полотнища: u = 0 — край у стены, u = 1 — край к центру окна; v = 0 — пол, v = 1 — карниз
+  const surf = (u, v) => {
+    const w = widthAt(v);
+    const xo = outerAt(v);
+    // Сжатие ширины у подхвата углубляет вертикальные складки (сохранение длины ткани!)
+    const gather = clamp(topW / Math.max(w, .16), 1.0, 1.95);
+    const cinch = Math.exp(-Math.pow((v - vTie) / .048, 2));
+    const blouseZ = .022 * Math.exp(-Math.pow((v - (vTie + .085)) / .090, 2)) * sm(.06, .75, u);
+    const belowZ = .012 * Math.exp(-Math.pow((v - (vTie - .070)) / .085, 2)) * sm(.06, .75, u);
+    // Неравномерный органический шаг складок (лёгкое смещение фаз, чтобы не было «гармошки»)
+    const up = u + .048 * Math.sin(u * TAU + seed * 1.3) + .020 * Math.sin(u * 2 * TAU - seed * 1.7);
+    const amp = .021 * (.82 + .34 * Math.min(gather - 1, .95)) * (1.06 - .24 * v);
+    const p1 = Math.sin(up * 5.2 * TAU + seed * 1.15 + .32 * Math.sin(v * 2.8 + seed));
+    const p2 = .38 * Math.sin(up * 2.8 * TAU - seed * .85 + .42 * v);
+    const p3 = .08 * Math.sin(up * 9.5 * TAU + seed * 2.4 - .45 * Math.sin(v * 4.2));
+    // Широкие мягкие диагональные складки натяжения от подхвата вверх к внутреннему верхнему краю
+    let pDiag = 0;
+    if (v > vTie) {
+      const s = (v - vTie) / (1 - vTie);
+      const mask = sm(.18, .96, u) * Math.sin(clamp(s, 0, 1) * PI) * (1 - .35 * s);
+      pDiag = Math.sin((u * 1.15 - s * 1.35) * TAU * 1.25 + seed * 1.4) * .0075 * mask;
+    }
+    // Мягкий отворот внешнего и внутреннего краёв к стене (ощущение толщины ткани, не бумажного листа)
+    const wallReturn = -.030 * Math.pow(1 - u, 2.6);
+    const leadTurn = -.012 * Math.pow(u, 4.0);
+    const zWave = amp * (p1 + p2 + p3) + pDiag + blouseZ + belowZ - .015 * cinch * sm(.05, .95, u) + wallReturn + leadTurn;
+    const xWave = -side * Math.cos(up * 5.2 * TAU + seed * 1.15) * amp * .14 * sm(.08, .92, u);
+    const px = xo - side * (u * w) + xWave;
+    // Живой подшитый низ: едва заметная волна подола от складок, строго выше паркета (y >= .012)
+    const hemDip = .0045 * (1 - v) * (p1 * .5 + .5);
+    const py = lerp(y0, y1, v) + hemDip;
+    const pz = zBase + zWave;
+    return V(px, py, pz);
+  };
+  const geo = sheet(64, 48, (u, v) => surf(u, v), { uv: (u, v) => [u * 1.5, v] });
+  // Согласуем обход вершин так, чтобы лицевая нормаль смотрела в комнату (+z) на обеих сторонах
+  {
+    const n = geo.attributes.normal; let nz = 0;
+    for (let i = 0; i < n.count; i++) nz += n.getZ(i);
+    if (nz < 0) {
+      const a = geo.index.array;
+      for (let i = 0; i < a.length; i += 3) { const t = a[i]; a[i] = a[i + 1]; a[i + 1] = t; }
+      geo.computeVertexNormals();
+    }
+  }
+  kit.add('drape', geo, tone);
+
+  // ── Деликатный латунный настенный крючок-розетка, плетёный текстильный шнур-подхват и кисточка ──
+  const yTie = lerp(y0, y1, vTie);
+  const xHook = xOuter + side * .048, yHook = yTie + .026, zHook = .018;
+  // Настенная латунная розетка-держатель шнура
+  kit.add('metal', [
+    put(lathe([[0, 0], [.020, 0], [.022, .005], [.016, .011], [.007, .015], [.006, .026], [.012, .031], [.011, .038], [0, .041]], 18), [xHook, yHook, .003], [PI / 2, 0, 0]),
+  ], BRASS);
+
+  // Строим точную облегающую траекторию передней ветви шнура прямо по гребням складок (0 воздушного зазора!),
+  // а задняя ветвь уходит чисто позади полотнища к стенному крючку — без «двойной палки» сбоку.
+  let zBackMin = zBase;
+  for (let i = 0; i <= 32; i++) {
+    const p = surf(i / 32, vTie);
+    if (p.z < zBackMin) zBackMin = p.z;
+  }
+  const frontEnvZ = u => {
+    let mz = -1e9;
+    for (let k = -4; k <= 4; k++) mz = Math.max(mz, surf(clamp(u + k * .025, 0, 1), vTie).z);
+    return mz;
+  };
+  const pOut = surf(0, vTie), pIn = surf(1, vTie);
+  const yInner = yTie - .026;
+  const frontPts = [[xHook, yHook - .002, zHook + .006], [lerp(xHook, pOut.x, .55), lerp(yHook - .006, yTie - .008, .55), lerp(zHook + .012, pOut.z + .005, .55)]];
+  const N = 16;
+  for (let i = 0; i <= N; i++) {
+    const u = i / N;
+    const p = surf(u, vTie);
+    const py = lerp(yTie - .008, yInner, Math.pow(u, .82)) - .012 * Math.sin(u * PI);
+    const pz = frontEnvZ(u) + .0055;
+    frontPts.push([p.x, py, pz]);
+  }
+  // Плавный оборот вокруг внутреннего края полотнища назад
+  const wrapPt = [pIn.x - side * .007, yInner + .002, pIn.z - .010];
+  frontPts.push(wrapPt);
+  const backPts = [
+    [xHook, yHook, zHook + .002],
+    [lerp(xHook, pOut.x, .6), lerp(yHook, yTie - .002, .6), lerp(zHook + .004, zBackMin - .018, .5)],
+    [lerp(pOut.x, pIn.x, .35), lerp(yTie - .002, yInner + .004, .35), zBackMin - .018],
+    [lerp(pOut.x, pIn.x, .75), lerp(yTie - .002, yInner + .003, .75), Math.min(zBackMin - .014, pIn.z - .014)],
+    wrapPt,
+  ];
+  // Плетёный текстильный шнур (матовая кручёная ткань, без пластикового блеска)
+  kit.add('cloth', [
+    tube(frontPts, .0052, 9, { steps: 28 }),
+    tube(backPts, .0046, 7, { steps: 18 }),
+    // Небольшая петелька на латунном крючке
+    put(new THREE.TorusGeometry(.0105, .0034, 6, 14), [xHook, yHook - .003, zHook + .004], [0, PI / 2, 0]),
+  ], cordTone);
+
+  // Изящная усадебная текстильная кисточка у внутреннего узла шнура (головка, перетяжка, мягкая рифлёная бахрома)
+  const knotPt = frontPts[frontPts.length - 4];
+  const tx = knotPt[0], ty = knotPt[1] - .004, tz = knotPt[2] + .003;
+  kit.add('cloth', [
+    // Узел крепления и короткий подвес кисти
+    ball(.0095, [tx, ty, tz], 10),
+    tube([[tx, ty, tz], [tx, ty - .022, tz]], .0034, 6),
+    // Головка кисти (оплетенный шарик + перетяжка + струящаяся бахрома 9 см вниз)
+    put(lathe([
+      [.0175, -.116], [.0165, -.092], [.0132, -.060], [.0092, -.036],
+      [.0072, -.032], [.0102, -.028], [.0118, -.020], [.0095, -.011], [.0050, -.006], [0, -.005],
+    ], 24, { smoothPts: 24, shape: (a, t) => t < .62 ? 1 + .075 * Math.cos(a * 16) * (1 - t / .62) : 1 }), [tx, ty - .016, tz]),
+  ], tasselTone);
+  // Тонкий латунно-золотистый перехват на шейке кисти
+  kit.add('cloth', put(new THREE.TorusGeometry(.0082, .0024, 6, 16), [tx, ty - .048, tz], [PI / 2, 0, 0]), cordTone);
+}
+
+/** Благородный латунный карниз с точёными навершиями и кольцами строго над полотнищами портьер. */
+export function manorRod(kit, x0, x1, y, z, spans, tone = BRASS, r = .012) {
+  const g = [tube([[x0, y, z], [x1, y, z]], r, 14)];
+  // Точёные навершия-шишечки по краям карниза
+  for (const [x, dir] of [[x0, -1], [x1, 1]]) {
+    const fin = lathe([[0, 0], [.015, .003], [.014, .012], [.019, .020], [.024, .034], [.022, .048], [.012, .058], [.006, .068], [0, .074]], 18, { smoothPts: 16 });
+    g.push(put(fin, [x, y, z], [0, 0, dir > 0 ? -PI / 2 : PI / 2]));
+  }
+  // Стеновые кронштейны с точёной розеткой у стены
+  for (const x of [x0 + .11, x1 - .11]) {
+    g.push(
+      tube([[x, y, z], [x, y, .004]], r * .55, 8),
+      put(lathe([[0, 0], [.022, 0], [.024, .006], [.015, .014], [.009, .020]], 16), [x, y, .002], [PI / 2, 0, 0]),
+    );
+  }
+  // Латунные кольца только там, где реально висит ткань портьер
+  for (const [a, b] of spans) {
+    const n = Math.max(5, Math.round((b - a) / .068));
+    for (let i = 0; i <= n; i++) {
+      g.push(put(new THREE.TorusGeometry(r * 1.52, .0024, 6, 16), [lerp(a, b, i / n), y - .004, z], [0, PI / 2, 0]));
+    }
+  }
+  kit.add('metal', g, tone);
+}
+
 /** Цепь от a до b: звенья чередуются. */
 export const chain = (a, b, s = .017) => { const d = b.clone().sub(a), n = Math.max(2, Math.round(d.length() / (s * 1.35))), q = new THREE.Quaternion().setFromUnitVectors(V(0, 1, 0), d.clone().normalize()), g = []; for (let i = 0; i < n; i++) { const t = new THREE.TorusGeometry(s * .5, s * .10, 4, 8); t.scale(.62, 1, 1); if (i % 2) t.rotateY(PI / 2); t.applyQuaternion(q); const c = a.clone().addScaledVector(d, (i + .5) / n); t.translate(c.x, c.y, c.z); g.push(t); } return g; };
 /** Огонёк с ламповым стеклом — для всех комнатных ламп. */
