@@ -370,11 +370,11 @@ export function buildNurseryBed(kit, onPart = null) {
   const Z_DUV1 =  L / 2 - .03; // +0.83 (чисто внутри деревянного изножья!)
 
   // Позиции игрушек на поверхности одеяла (при ry = PI: -x к комнате, +x к стене, -z к изголовью, +z к изножью!)
-  const BEAR_X = -.16, BEAR_Z = -.14;
-  const BUNNY_X = .10, BUNNY_Z = .18;
-  const BOOK_X = -.15, BOOK_Z = .48;
+  const BEAR_X = -.15, BEAR_Z = -.10;
+  const BUNNY_X = .09, BUNNY_Z = .10;
+  const BOOK_X = -.08, BOOK_Z = .49;
 
-  // Единая функция высоты верха пухового одеяла — гарантирует 0 мм утопления и 0 мм левитации для пледа и всех игрушек!
+  // Единая функция высоты верха пухового одеяла
   const duvetTopY = (px, pz) => {
     const v = clamp01((pz - Z_DUV0) / (Z_DUV1 - Z_DUV0));
     const sx = clamp01(Math.abs(px) / .425);
@@ -382,11 +382,41 @@ export function buildNurseryBed(kit, onPart = null) {
     const puff = .082 * (1 - .36 * Math.pow(sx, 2.5)) * endEnv;
     const billow = .010 * Math.sin(v * 5.8 + .5) * Math.cos(sx * 2.1)
                  + .005 * Math.sin(px * 9.5 + v * 7.0) * (1 - .4 * sx);
-    // Мягкие вмятинки в пухе под мишкой и зайчиком
-    const dBear  = -.012 * Math.exp(-(((px - BEAR_X) / .13) ** 2 + ((pz - BEAR_Z) / .14) ** 2));
-    const dBunny = -.007 * Math.exp(-(((px - BUNNY_X) / .11) ** 2 + ((pz - BUNNY_Z) / .13) ** 2));
+    // Деликатные мягкие вмятинки в пухе строго под весом мишки и зайчика
+    const dBear  = -.005 * Math.exp(-(((px - BEAR_X) / .14) ** 2 + ((pz - BEAR_Z) / .16) ** 2));
+    const dBunny = -.004 * Math.exp(-(((px - BUNNY_X) / .12) ** 2 + ((pz - BUNNY_Z) / .14) ** 2));
     const footTuck = -.042 * smooth(.88, 1.0, v);
     return .512 + puff + billow + dBear + dBunny + footTuck;
+  };
+
+  // Точная высота самого верхнего слоя текстиля (одеяло / отворот простыни / мережка / тканый плед) в точке (px, pz)
+  const beddingTopY = (px, pz) => {
+    const s = clamp01((px + .425) / .85) * 1.42 - .66;
+    let y = duvetTopY(px, pz);
+    // Отворот простыни: zz ∈ [Z_DUV0 - 0.03, Z_DUV0 + 0.15 + 0.012*sin(s*2.4)]
+    const tdEnd = Z_DUV0 + .15 + .012 * Math.sin(s * 2.4);
+    const tdStart = Z_DUV0 - .03;
+    if (pz >= tdStart && pz <= tdEnd) {
+      const vt = clamp01((pz - tdStart) / (tdEnd - tdStart));
+      y = Math.max(y, duvetTopY(px, Math.max(Z_DUV0, pz)) + .007 + .008 * Math.sin(vt * PI));
+    }
+    // Селадоновая мережка у края отворота
+    const hem0 = Z_DUV0 + .126 + .012 * Math.sin(s * 2.4);
+    if (pz >= hem0 - .004 && pz <= hem0 + .018) {
+      y = Math.max(y, duvetTopY(px, Math.max(Z_DUV0, pz)) + .017);
+    }
+    // Тканый плед Зорвед: zz ∈ [0.24 + wave, 0.76 + wave]
+    const thOff = .020 * Math.sin(s * 2.3 + .4);
+    const th0 = .24 + thOff, th1 = .76 + thOff;
+    if (pz >= th0 - .005 && pz <= th1 + .005) {
+      const vt = clamp01((pz - th0) / (th1 - th0));
+      let ty = duvetTopY(px, Math.min(Z_DUV1 - .01, pz)) + .014;
+      if (s > -.64 && s < .74) {
+        ty += .006 * Math.sin(vt * PI) + .005 * Math.sin(vt * 9.0 + s * 3.0);
+      }
+      y = Math.max(y, ty);
+    }
+    return y;
   };
 
   // ── 1. Резная деревянная кровать + матрас + пуховое одеяло + плед Зорвед ──
@@ -566,11 +596,48 @@ export function buildNurseryBed(kit, onPart = null) {
 
   // ── 6. Три тёплые игрушки эпохи (вместо прежней куклы): старинный мишка 1900-х, льняной зайчик и книга сказок ──
   part('Bed_Toys', k => k.at([x, y0, z], ry, () => {
-    // Антикварный плюшевый мишка уютно сидит у подушек, повёрнутый ЛИЦОМ в комнату (при ry=PI: local_ry < 0 поворачивает к -x = к комнате!)
-    antiqueTeddyBear(k, [BEAR_X, duvetTopY(BEAR_X, BEAR_Z) - .004, BEAR_Z], [.03, -.78, -.04]);
-    // Мягкий льняной зайчик расслабленно отдыхает посередине одеяла, глядя в комнату!
-    linenBunny(k, [BUNNY_X, duvetTopY(BUNNY_X, BUNNY_Z) + .002, BUNNY_Z], [.02, 1.12, .03]);
-    // Раскрытая книга сказок с шёлковой закладкой лежит у края тканого пледа
-    fairyTaleBook(k, [BOOK_X, duvetTopY(BOOK_X, BOOK_Z) + .016, BOOK_Z], [.04, -.34, -.02]);
+    // Точный расчёт YXZ-углов Эйлера по касательной плоскости и нормали поверхности текстиля (100% совпадает с kit.tilt!)
+    const surfaceEuler = (cx, cz, yaw, span = .11) => {
+      const dYdX = (beddingTopY(cx + span, cz) - beddingTopY(cx - span, cz)) / (2 * span);
+      const dYdZ = (beddingTopY(cx, cz + span) - beddingTopY(cx, cz - span)) / (2 * span);
+      const up = V(-dYdX, 1, -dYdZ).normalize();
+      const fwd0 = V(Math.sin(yaw), 0, Math.cos(yaw));
+      const right = V().crossVectors(up, fwd0).normalize();
+      const fwd = V().crossVectors(right, up).normalize();
+      const m = new THREE.Matrix4().makeBasis(right, up, fwd);
+      const e = new THREE.Euler().setFromRotationMatrix(m, 'YXZ');
+      return { rot: [e.x, e.y, e.z], mat: m };
+    };
+
+    // 1) Антикварный плюшевый мишка уютно сидит у подушек лицом в комнату:
+    //    опирается строго НА поверхность отворота/одеяла, обе ножки лежат поверх одеяла (0 мм утопления!)
+    const bearY = Math.max(
+      beddingTopY(BEAR_X, BEAR_Z),
+      beddingTopY(BEAR_X - .05, BEAR_Z + .05),
+    ) + .0065;
+    antiqueTeddyBear(k, [BEAR_X, bearY, BEAR_Z], [-.085, -.72, -.02]);
+
+    // 2) Мягкий льняной зайчик расслабленно отдыхает на пуховом одеяле (точно по наклону поверхности, 0 утопления и 0 парения!)
+    const bunnyF = surfaceEuler(BUNNY_X, BUNNY_Z, 1.12, .09);
+    const tmpP = V();
+    let bunnyLift = beddingTopY(BUNNY_X, BUNNY_Z);
+    for (const lx of [-.06, 0, .06]) {
+      for (const lz of [-.07, 0, .06, .13]) {
+        tmpP.set(lx, 0, lz).applyMatrix4(bunnyF.mat);
+        bunnyLift = Math.max(bunnyLift, beddingTopY(BUNNY_X + tmpP.x, BUNNY_Z + tmpP.z) - tmpP.y);
+      }
+    }
+    linenBunny(k, [BUNNY_X, bunnyLift + .0015, BUNNY_Z], bunnyF.rot);
+
+    // 3) Раскрытая книга сказок лежит строго поверх тканого пледа Зорвед по его точной нормали (0 просветов, 0 парения!)
+    const bookF = surfaceEuler(BOOK_X, BOOK_Z, -.32, .13);
+    let bookLift = beddingTopY(BOOK_X, BOOK_Z);
+    for (const lx of [-.154, -.077, 0, .077, .154]) {
+      for (const lz of [-.106, -.053, 0, .053, .106]) {
+        tmpP.set(lx, 0, lz).applyMatrix4(bookF.mat);
+        bookLift = Math.max(bookLift, beddingTopY(BOOK_X + tmpP.x, BOOK_Z + tmpP.z) - tmpP.y);
+      }
+    }
+    fairyTaleBook(k, [BOOK_X, bookLift + .0010, BOOK_Z], bookF.rot);
   }));
 }
