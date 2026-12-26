@@ -1,10 +1,15 @@
-// Музейная деревянная лошадка-качалка конца XIX века (F. H. Ayres / русская усадебная детская):
-// — единый цельный скульптурный корпус (благородный округлый круп → мягкая спина → гордая холка → округлая мускулистая грудь → лебединая шея без швов и угловатости),
-// — благородная резная голова (арабско-английский профиль, выразительный ганаш, надбровья, глубокие стеклянные глаза, мягкие ноздри, линия губ, ушки-тюльпаны, плоская кожаная уздечка с латунными розетками),
-// — анатомичные галопирующие ноги с плавными плечевыми и бедренными наплывами и единым непрерывным лофтом «пясть → путо → бабка → венчик → копыто» (0 ступенек и бусин!),
-// — цельная скульптурно-волнистая грива с естественным диагональным каскадом по правому боку шеи, математически заканчивающаяся ДО попоны и седла (0 касаний, клиппинга и «шипов»!),
-// — плавная репица хвоста из крупа (параллельный перенос фрейма — 0 выемки, 0 скручивания, 0 обрывов сверху!) с цельным шелковистым волнистым каскадом,
-// — строгая радиальная слоистость снаряжения: корпус < бархатная попона < двойной золотой галун < плоская подпруга с открытой латунной пряжкой < закрытое объёмное стёганое седло с замкнутым рантом и гвоздиками < плоские путлища из-под кожаных юбочек и латунные стремена.
+// Музейная резная деревянная лошадка-качалка конца XIX века (в традициях F. H. Ayres / русской усадебной детской):
+// — благородный силуэт «орловского рысака» в сборе: подтянутый мускулистый корпус, плавный овальный круп без «шара»,
+//   гордая S-образная лебединая шея, точёная арабско-английская голова (−52°) с тёплыми янтарно-карими стеклянными
+//   глазами под нежными веками, резными полумесяцами ноздрей с розовой подкраской, кроткой улыбкой и ушками-тюльпанами,
+// — живой галоп с деликатной асимметрией шага, плавным плечом, мускулистым коленом и скакательным суставом,
+//   бесшовным лофтом «корпус → нога → бабка → венчик → копыто» (0 ступенек, 0 бусин, 0 заломов),
+// — натуральная густая шелковистая грива (единая струящаяся вуаль + 14 широких перекрывающихся S-локонов без просветов,
+//   «рыбьего скелета» и касания попоны: зазор >= 30 мм), пышная мягкая чёлка и высокий летящий хвост из 12 широких
+//   плотно прилегающих шелковистых прядей без выемки и тёмного стыка на крупе,
+// — строгая радиальная слоистость гранатовой бархатной попоны, двойного золотого галуна, плоской подпруги с пряжками,
+//   стёганого коньячного седла, высоко посаженного нагрудника с латунной розеткой и непрерывной уздечки,
+// — каретные фигурные полозья с волютами на концах и золотой цировкой (парабола y_bot = 0.012 + 0.20*z^2).
 import * as THREE from 'three';
 import { occupy } from './plan.js';
 import { C, bar, plane, V, put, lathe, tube, sheet, lerp, clamp, TAU, Kit } from './kit.js';
@@ -57,7 +62,6 @@ function flipWinding(g) {
   return g;
 }
 
-/** Гарантированно выровнять обход треугольников трубчатой поверхности наружу от оси. */
 function ensureOutward(g, centerAtRow, cols, checkRow) {
   const pa = g.attributes.position, na = g.attributes.normal;
   const c = centerAtRow(checkRow);
@@ -67,7 +71,6 @@ function ensureOutward(g, centerAtRow, cols, checkRow) {
   return g;
 }
 
-/** Правая ортонормированная матрица с det = +1 (гарантирует правильный обход граней без выворачивания!). */
 function rightBasisMatrix(xHint, yHint, zAxis, pos) {
   const Z = zAxis.clone().normalize();
   const X = xHint.clone().addScaledVector(Z, -xHint.dot(Z)).normalize();
@@ -76,7 +79,6 @@ function rightBasisMatrix(xHint, yHint, zAxis, pos) {
   return new THREE.Matrix4().makeBasis(X, Y, Z).setPosition(pos);
 }
 
-/** Записать мягкий цветовой градиент по вершинам (живая глубина в углублениях волн гривы и хвоста!). */
 function paintVertexColors(g, colorFn) {
   const pos = g.attributes.position, uv = g.attributes.uv;
   const col = new Float32Array(pos.count * 3);
@@ -88,7 +90,6 @@ function paintVertexColors(g, colorFn) {
   return g;
 }
 
-/** Замкнутая трубка без разрыва в стыке конца с началом! */
 function closedTube(pts, radius, radial = 7, { steps = 0, uvScale = [1, 1], flat = 1 } = {}) {
   const list = pts.map(p => p.isVector3 ? p.clone() : V(...p));
   if (steps > 0) {
@@ -101,8 +102,6 @@ function closedTube(pts, radius, radial = 7, { steps = 0, uvScale = [1, 1], flat
   return tube(list, radius, radial, { closed: true, caps: false, uvScale, flat });
 }
 
-/** Плоский ремень (подпруга, путлище, уздечка, поводья) со скруглённой фаской по сечению,
- * ориентированный строго по внешней нормали поверхности (0 «макарон» и 0 протыканий!). */
 function flatStrap(samples, width, thick, { closed = false, uvScale = [1, 8] } = {}) {
   const pts = closed && samples[0].p.distanceToSquared(samples[samples.length - 1].p) > 1e-10
     ? [...samples, samples[0]]
@@ -110,14 +109,8 @@ function flatStrap(samples, width, thick, { closed = false, uvScale = [1, 8] } =
   const m = pts.length;
   const hw = width * .5, ht = thick * .5;
   const prof = [
-    [ hw * .78,  ht],
-    [ hw,        ht * .42],
-    [ hw,       -ht * .42],
-    [ hw * .78, -ht],
-    [-hw * .78, -ht],
-    [-hw,       -ht * .42],
-    [-hw,        ht * .42],
-    [-hw * .78,  ht],
+    [ hw * .78,  ht], [ hw,  ht * .42], [ hw, -ht * .42], [ hw * .78, -ht],
+    [-hw * .78, -ht], [-hw, -ht * .42], [-hw,  ht * .42], [-hw * .78,  ht],
   ];
   const radial = prof.length;
   const pos = [], uv = [], idx = [];
@@ -155,42 +148,118 @@ function flatStrap(samples, width, thick, { closed = false, uvScale = [1, 8] } =
   return seamSmooth(g, radial);
 }
 
-/** Собрать музейную деревянную лошадку-качалку в переданный Kit. */
+/**
+ * Широкий мягкий шелковистый локон с плавным линзовидным сечением и шёлковыми продольными волнами.
+ * При перекрытии соседних локонов даёт живую расчёсанную массу натурального конского волоса без «рыбьего скелета»!
+ */
+function buildHairLock(ctrlPts, normHints, {
+  width = 0.036,
+  thick = 0.011,
+  steps = 20,
+  radial = 10,
+  fluteAmp = 0.16,
+  twist = 0.16,
+  colRoot,
+  colMid,
+  colTip,
+  toneShift = 0,
+  uvVRange = [0, 1],
+  rootWidthFrac = 0.72,
+} = {}) {
+  const crv = new THREE.CatmullRomCurve3(ctrlPts.map(p => p.isVector3 ? p.clone() : V(...p)), false, 'centripetal');
+  const pts = crv.getPoints(steps);
+  const nCrv = new THREE.CatmullRomCurve3(normHints.map(n => n.isVector3 ? n.clone() : V(...n)), false, 'centripetal');
+  const rawN = nCrv.getPoints(steps);
+
+  const T = pts.map((p, i) => pts[Math.min(steps, i + 1)].clone().sub(pts[Math.max(0, i - 1)]).normalize());
+  const Ns = [], Bs = [];
+  for (let i = 0; i <= steps; i++) {
+    let N = rawN[i].clone();
+    N.addScaledVector(T[i], -N.dot(T[i]));
+    if (N.lengthSq() < 1e-5) N = (i > 0 ? Ns[i - 1].clone() : V(0, 1, 0));
+    N.addScaledVector(T[i], -N.dot(T[i])).normalize();
+    const B = T[i].clone().cross(N).normalize();
+    const tw = twist * Math.sin((i / steps) * PI);
+    const ct = Math.cos(tw), st = Math.sin(tw);
+    Ns.push(N.clone().multiplyScalar(ct).addScaledVector(B, st).normalize());
+    Bs.push(B.clone().multiplyScalar(ct).addScaledVector(N, -st).normalize());
+  }
+
+  const fluteVal = new Float32Array((radial + 1) * (steps + 1));
+  const g = sheet(radial, steps, (u, v, i, j) => {
+    const a = u * TAU, ca = Math.cos(a), sa = Math.sin(a);
+    const rootIn = lerp(rootWidthFrac, 1.0, smooth(0.0, 0.22, v));
+    const tipOut = Math.pow(Math.max(0.02, 1 - Math.pow(v, 1.65)), 0.86);
+    const w = width * 0.5 * rootIn * tipOut;
+    const th = thick * 0.5 * (0.55 + 0.45 * smooth(0.0, 0.20, v)) * Math.pow(Math.max(0.02, 1 - Math.pow(v, 1.40)), 0.82);
+
+    const fl = ca > 0 ? Math.sin(sa * PI * 2.4 + v * 1.2) * ca : 0;
+    fluteVal[j * (radial + 1) + i] = fl;
+    const archOut = ca >= 0 ? ca * (1 + fluteAmp * fl) : ca * 0.45;
+    const crown = 0.16 * (1 - sa * sa) * th;
+    return pts[j].clone()
+      .addScaledVector(Bs[j], sa * w)
+      .addScaledVector(Ns[j], archOut * th + crown);
+  }, {
+    uv: (u, v) => [u * 1.6, lerp(uvVRange[0], uvVRange[1], v)],
+  });
+
+  ensureOutward(g, row => pts[row], radial, Math.floor(steps * 0.42));
+  seamSmooth(g, radial);
+
+  const mixCol = (a, b, t) => [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)];
+  paintVertexColors(g, (_u, vHair, _px, _py, _pz, idx) => {
+    const vNorm = clamp((vHair - uvVRange[0]) / ((uvVRange[1] - uvVRange[0]) || 1), 0, 1);
+    const c1 = mixCol(colRoot, colMid, smooth(0.0, 0.45, vNorm));
+    const c2 = mixCol(c1, colTip, smooth(0.40, 0.96, vNorm));
+    const fl = fluteVal[idx] * 0.5 + 0.5;
+    const hi = mixCol(c2, colTip, fl * 0.28);
+    const k = 1 + toneShift;
+    return [clamp(hi[0] * k, 0, 1), clamp(hi[1] * k, 0, 1), clamp(hi[2] * k, 0, 1)];
+  });
+  return g;
+}
+
+/** Собрать музейную резную лошадку-качалку XIX века в переданный Kit. */
 export function rockingHorse(kit, x = 0, z = 0, ry = 0) {
   if (x !== 0 || z !== 0) occupy(x, z, .34, .92, { ry, y0: .05, y1: .6 });
 
   kit.at([x, 0, z], ry, () => {
-    const ivory = C('#f0eae0');
-    const velvetCol = C('#7d1e25');
-    const goldTrim = C('#cca252');
-    const leatherCol = C('#6a361e');
-    const leatherDark = C('#512714');
-    const tackCol = C('#4b2714');
+    const ivory       = C('#f2ece1');
+    const innerEarCol = C('#e2c8c0');
+    const nostrilRose = C('#8c4945');
+    const velvetCol   = C('#781c25');
+    const goldTrim    = C('#cfa554');
+    const leatherCol  = C('#6d381e');
+    const leatherDark = C('#502613');
+    const tackCol     = C('#492513');
 
     // =========================================================================
-    // 1. ЕДИНЫЙ ЦЕЛЬНЫЙ СКУЛЬПТУРНЫЙ КОРПУС + ГРУДЬ + ЛЕБЕДИНАЯ ШЕЯ (0 швов!)
+    // 1. БЛАГОРОДНЫЙ КОРПУС «ОРЛОВСКОГО РЫСАКА» В СБОРЕ + ЛЕБЕДИНАЯ ШЕЯ
     // =========================================================================
-    // Верх шеи (v → 1.00) мягко сужается и полностью прячется внутри черепа (0 тёмной щели за ушками!).
+    // Спортивный подтянутый круп (rDn чуть выше и стройнее — без «нависающего пузыря» над задней ногой!),
+    // грациозная спина, гордая холка, глубокая грудь и благородная S-дуга лебединой шеи!
     const TORSO_NECK = [
-      // [v,    zc,     yc,    theta,  rx,     rUp,    rDn  ]
-      [0.14, -0.206, 0.590, 0.00, 0.114, 0.109, 0.106], // благородный округлый круп с мягким аристократичным скатом
-      [0.27, -0.104, 0.585, 0.00, 0.104, 0.100, 0.105], // стройная поясница и подтянутый пах
-      [0.42,  0.002, 0.576, 0.00, 0.102, 0.097, 0.119], // мягкая ложбинка спины под седлом и глубокая грудная клетка
-      [0.56,  0.100, 0.578, 0.05, 0.110, 0.114, 0.129], // глубокая подпруга и плавный подъём к холке
-      [0.66,  0.172, 0.597, 0.25, 0.116, 0.125, 0.132], // гордая холка и полная округлая грудина
-      [0.74,  0.220, 0.640, 0.60, 0.098, 0.100, 0.120], // широкая благородная округлая грудь (0 квадратности!)
-      [0.81,  0.252, 0.710, 0.94, 0.068, 0.082, 0.072], // плавное основание шеи из груди
-      [0.88,  0.278, 0.796, 1.16, 0.050, 0.066, 0.054], // грациозная лебединая середина шеи
-      [0.95,  0.300, 0.882, 1.30, 0.040, 0.050, 0.044], // высокий благородный изгиб перед затылком
-      [0.985, 0.312, 0.916, 1.36, 0.030, 0.032, 0.032], // верх шеи точно в черепной коробке
-      [1.00,  0.320, 0.922, 1.38, 0.012, 0.012, 0.012], // замкнутый верхний купол полностью ВНУТРИ головы (0 щели!)
+      // [v,     zc,      yc,    theta,   rx,     rUp,    rDn  ]
+      [0.14, -0.220, 0.614,  0.00,  0.102,  0.092,  0.078], // стройный овальный круп, плавно перетекающий в бедро!
+      [0.27, -0.116, 0.598,  0.00,  0.095,  0.088,  0.088], // подтянутый пах и мускулистая поясница
+      [0.42, -0.008, 0.580,  0.00,  0.094,  0.087,  0.106], // изящная седельная спина и глубокая грудина
+      [0.56,  0.098, 0.586,  0.06,  0.101,  0.104,  0.114], // глубокая подпруга, подъём к холке
+      [0.66,  0.174, 0.604,  0.26,  0.104,  0.116,  0.114], // гордая холка и широкая косая лопатка
+      [0.74,  0.232, 0.644,  0.54,  0.090,  0.098,  0.102], // благородная округлая мускулистая грудь вперёд
+      [0.81,  0.278, 0.716,  0.84,  0.064,  0.084,  0.064], // гордое основание шеи: пышный верхний гребень, чистое горло
+      [0.88,  0.320, 0.806,  1.04,  0.048,  0.069,  0.046], // лебединая S-дуга шеи, вытянутая вперёд-вверх
+      [0.94,  0.354, 0.890,  1.24,  0.039,  0.052,  0.036], // высокий благородный затылочный изгиб «в сборе»
+      [0.985, 0.368, 0.928,  1.46,  0.028,  0.030,  0.028], // плавное вхождение верха шеи внутрь черепа
+      [1.00,  0.376, 0.932,  1.54,  0.012,  0.012,  0.012], // замкнутый купол полностью ВНУТРИ головы
     ];
 
     const bodyNeckCenter = v => {
       if (v < 0.14) {
         const [, z0, y0] = TORSO_NECK[0];
         const phi = (clamp(v, 0, 0.14) / 0.14) * (PI * .5);
-        return V(0, y0 - 0.010 * Math.cos(phi), z0 - 0.090 * Math.cos(phi));
+        // Купол крупа чуть приподнят к репице и плавно сходит к задней линии бедра (0 нависания!)
+        return V(0, y0 - 0.004 * Math.cos(phi), z0 - 0.082 * Math.cos(phi));
       }
       const [zc, yc] = curve(TORSO_NECK, v);
       return V(0, yc, zc);
@@ -203,8 +272,8 @@ export function rockingHorse(kit, x = 0, z = 0, ry = 0) {
         const [, z0, y0, th0, rx0, rUp0, rDn0] = TORSO_NECK[0];
         const phi = (clamp(v, 0, 0.14) / 0.14) * (PI * .5);
         const sPhi = Math.sin(phi), cPhi = Math.cos(phi);
-        zc = z0 - 0.090 * cPhi;
-        yc = y0 - 0.010 * cPhi;
+        zc = z0 - 0.082 * cPhi;
+        yc = y0 - 0.004 * cPhi;
         theta = th0;
         domeScale = sPhi;
         rx = rx0 * sPhi;
@@ -217,16 +286,14 @@ export function rockingHorse(kit, x = 0, z = 0, ry = 0) {
       const ca = Math.cos(a), sa = Math.sin(a), absA = Math.abs(a);
       const upY = Math.cos(theta), upZ = -Math.sin(theta);
 
-      // Анатомическая скульптурная пластика корпуса (грудь, лопатка, круп, окорок):
-      const neckK = smooth(0.60, 0.88, v);
-      const crestThin = 1 - 0.28 * neckK * Math.pow(Math.max(0, ca), 2);
-      const chestEnv = bump(v - 0.72, 0.082);
+      const neckK = smooth(0.62, 0.88, v);
+      const crestThin = 1 - 0.30 * neckK * Math.pow(Math.max(0, ca), 2);
+      const chestEnv = bump(v - 0.725, 0.080);
       const pecMuscle = 0.011 * chestEnv * bump(absA - 2.48, 0.50) - 0.0030 * chestEnv * bump(absA - PI, 0.24);
-      // Широкие плавные дельтовидный и бедренный наплывы, органично опускающиеся к верху ног
-      const shoulderSwell = 0.0135 * bump(v - 0.635, 0.095) * bump(absA - 1.85, 0.72);
+      const shoulderSwell = 0.0125 * bump(v - 0.635, 0.095) * bump(absA - 1.85, 0.72);
       const haunchSwell   = 0.0135 * bump(v - 0.185, 0.115) * bump(absA - 1.82, 0.72) * domeScale;
       const croupSplit = -0.0026 * bump(v - 0.16, 0.10) * bump(absA, 0.26) * domeScale;
-      const ribRound = 1 + 0.04 * bump(v - 0.44, 0.22) * (1 - Math.abs(ca));
+      const ribRound = 1 + 0.045 * bump(v - 0.44, 0.22) * (1 - Math.abs(ca));
 
       const rVert = (ca >= 0 ? rUp : rDn) + (pecMuscle + croupSplit) * domeScale;
       const rHoriz = rx * crestThin * ribRound + (shoulderSwell + haunchSwell + pecMuscle * 0.45) * domeScale;
@@ -257,8 +324,8 @@ export function rockingHorse(kit, x = 0, z = 0, ry = 0) {
       return n;
     };
 
-    const bnNu = 40, bnNv = 52;
-    const mapRowV = t => lerp(t, 0.5 - 0.5 * Math.cos(t * PI), 0.35);
+    const bnNu = 40, bnNv = 54;
+    const mapRowV = t => lerp(t, 0.5 - 0.5 * Math.cos(t * PI), 0.34);
     const bodyNeckGeo = sheet(bnNu, bnNv, (u, vNorm) => {
       const v = mapRowV(vNorm);
       return bodyNeckAt(v, (u * 2 - 1) * PI);
@@ -267,26 +334,25 @@ export function rockingHorse(kit, x = 0, z = 0, ry = 0) {
     seamSmooth(bodyNeckGeo, bnNu);
     {
       const na = bodyNeckGeo.attributes.normal;
-      for (let i = 0; i <= bnNu; i++) na.setXYZ(i, 0, -0.06, -0.998);
+      for (let i = 0; i <= bnNu; i++) na.setXYZ(i, 0, -0.04, -0.999);
     }
 
     // =========================================================================
-    // 2. БЛАГОРОДНАЯ РЕЗНАЯ ГОЛОВА XIX ВЕКА (F. H. Ayres)
+    // 2. ЖИВАЯ БЛАГОРОДНАЯ ГОЛОВА В СБОРЕ (−52°, F. H. Ayres / арабско-орловский профиль)
     // =========================================================================
     const HEAD = [
-      // [q,   halfW, upH,   dnH ]
-      [0.00, 0.028, 0.032, 0.034], // затылок, плотно и гладко сомкнутый с шеей (0 щели!)
-      [0.08, 0.043, 0.041, 0.060], // висок и верх ганаша
-      [0.19, 0.050, 0.043, 0.079], // благородный широкий лоб и выразительный округлый ганаш
-      [0.31, 0.048, 0.040, 0.074], // область глаз и скула
-      [0.44, 0.039, 0.033, 0.052], // изящное сужение к лицевому гребню
-      [0.58, 0.031, 0.026, 0.035], // тонкая переносица
-      [0.73, 0.028, 0.024, 0.030], // храп перед ноздрями
-      [0.85, 0.031, 0.025, 0.031], // мягкое расширение крыльев ноздрей
-      [0.94, 0.028, 0.023, 0.029], // мягкая бархатная мордочка
-      [1.00, 0.020, 0.017, 0.021], // кончик мордочки
+      [0.00, 0.028, 0.032, 0.034],
+      [0.08, 0.044, 0.042, 0.062],
+      [0.19, 0.052, 0.045, 0.083],
+      [0.31, 0.049, 0.041, 0.076],
+      [0.45, 0.038, 0.032, 0.050],
+      [0.60, 0.030, 0.025, 0.033],
+      [0.74, 0.028, 0.024, 0.030],
+      [0.85, 0.033, 0.027, 0.033],
+      [0.94, 0.030, 0.025, 0.031],
+      [1.00, 0.021, 0.018, 0.022],
     ];
-    const H0 = [0.942, 0.296], H1 = [0.772, 0.514];
+    const H0 = [0.958, 0.348], H1 = [0.752, 0.506];
     const hl = Math.hypot(H1[0] - H0[0], H1[1] - H0[1]);
     const ay = (H1[0] - H0[0]) / hl, az = (H1[1] - H0[1]) / hl;
     const headCenter = q => V(0, H0[0] + ay * hl * q, H0[1] + az * hl * q);
@@ -298,23 +364,24 @@ export function rockingHorse(kit, x = 0, z = 0, ry = 0) {
       const poll = q < 0.09 ? Math.sqrt(Math.max(0, 1 - Math.pow((0.09 - q) / 0.09, 2))) : 1;
       const end = Math.max(0.018, nose * poll);
       const s = Math.sin(a), c = Math.cos(a), A = Math.abs(a);
-      const flat = c < 0 ? 0.85 : 0.92;
+      const flat = c < 0 ? 0.86 : 0.93;
 
-      const brow    =  0.0058 * bump(q - 0.270, 0.055) * bump(A - 0.78, 0.30);
-      const eyePit  = -0.0050 * bump(q - 0.312, 0.048) * bump(A - 1.18, 0.25);
-      const cheek   =  0.0036 * bump(q - 0.450, 0.145) * bump(A - 1.32, 0.24);
-      const jowl    =  0.0085 * bump(q - 0.210, 0.092) * bump(A - 1.98, 0.48);
-      const nostril = -0.0078 * bump(q - 0.880, 0.030) * bump(A - 1.02, 0.24)
-                     + 0.0042 * bump(q - 0.880, 0.058) * bump(A - 1.02, 0.46);
-      const muzzleF =  0.0030 * bump(q - 0.920, 0.050) * bump(A - 0.42, 0.55);
-      const mouth   = q > 0.72 ? -0.0050 * bump(A - (2.00 + (q - 0.88) * 0.45), 0.080) * smooth(0.72, 0.80, q) : 0;
-      const chin    =  0.0035 * bump(q - 0.895, 0.052) * bump(A - PI, 0.44);
-      const chinGrv = -0.0024 * bump(q - 0.790, 0.036) * bump(A - PI, 0.40);
+      const brow    =  0.0052 * bump(q - 0.262, 0.056) * bump(A - 0.72, 0.30);
+      const eyePit  = -0.0038 * bump(q - 0.308, 0.044) * bump(A - 1.12, 0.22);
+      const cheek   =  0.0044 * bump(q - 0.445, 0.145) * bump(A - 1.32, 0.22);
+      const jowl    =  0.0096 * bump(q - 0.210, 0.095) * bump(A - 1.98, 0.48);
+      // Глубокий резной полумесяц ноздри + мягкий рельеф крыла
+      const nostril = -0.0105 * bump(q - 0.874, 0.030) * bump(A - 1.00, 0.24)
+                     + 0.0052 * bump(q - 0.874, 0.062) * bump(A - 1.00, 0.48);
+      const muzzleF =  0.0038 * bump(q - 0.925, 0.052) * bump(A - 0.40, 0.55);
+      const mouth   = q > 0.72 ? -0.0056 * bump(A - (1.98 + (q - 0.88) * 0.46), 0.082) * smooth(0.72, 0.80, q) : 0;
+      const chin    =  0.0046 * bump(q - 0.900, 0.054) * bump(A - PI, 0.44);
+      const chinGrv = -0.0028 * bump(q - 0.790, 0.038) * bump(A - PI, 0.40);
 
       const k = off + (brow + eyePit + cheek + jowl + nostril + muzzleF + mouth + chin + chinGrv) * end;
       const xP = pw(s, flat) * w * end + s * k;
       const hP = pw(c, flat) * (c > 0 ? up : dn) * end + c * k;
-      const dish = 0.0065 * bump(q - 0.23, 0.19) - 0.0052 * bump(q - 0.62, 0.20) + 0.0025 * bump(q - 0.88, 0.09);
+      const dish = 0.0075 * bump(q - 0.22, 0.18) - 0.0068 * bump(q - 0.62, 0.20) + 0.0032 * bump(q - 0.88, 0.09);
 
       return V(
         xP,
@@ -333,27 +400,26 @@ export function rockingHorse(kit, x = 0, z = 0, ry = 0) {
 
     const headNu = 42, headNv = 42;
     const headGeo = sheet(headNu, headNv, (u, v) => {
-      const q = lerp(v, 0.5 - 0.5 * Math.cos(v * PI), 0.35);
+      const q = lerp(v, 0.5 - 0.5 * Math.cos(v * PI), 0.34);
       return headAt(q, (u * 2 - 1) * PI);
     }, { uv: (u, v) => [v * 0.4, u * 0.3] });
     ensureOutward(headGeo, row => headCenter(row / headNv), headNu, Math.floor(headNv * 0.45));
     seamSmooth(headGeo, headNu);
 
     // =========================================================================
-    // 3. ЕДИНЫЕ НЕПРЕРЫВНЫЕ ГАЛОПИРУЮЩИЕ НОГИ И КОПЫТА (0 ступенек и бусин!)
+    // 3. ЖИВЫЕ ГАЛОПИРУЮЩИЕ НОГИ (плавные плечи и бёдра без заломов!) И КОПЫТА
     // =========================================================================
-    const Z_FRONT = 0.425, Z_REAR = -0.405;
-    const Y_SOLE_F = 0.084 + 0.20 * Z_FRONT * Z_FRONT - 0.0005;
-    const Y_SOLE_R = 0.084 + 0.20 * Z_REAR * Z_REAR - 0.0005;
+    const Z_TREAD_F = 0.430, Z_TREAD_R = -0.415;
+    const Y_TREAD_TOP = zPos => 0.084 + 0.20 * zPos * zPos - 0.0005;
 
     const hoofPoint = (cx, ySole, cz, a, hFrac) => {
       const ca = Math.cos(a), sa = Math.sin(a);
-      const soleRx = 0.0212 * (1 + 0.045 * ca - 0.028 * Math.cos(2 * a));
-      const soleRz = 0.0222 * (1 + 0.025 * ca);
+      const soleRx = 0.0216 * (1 + 0.048 * ca - 0.028 * Math.cos(2 * a));
+      const soleRz = 0.0226 * (1 + 0.026 * ca);
       const bevelBot = 0.965 + 0.035 * smooth(0, 0.09, hFrac);
       const wallScale = lerp(1.00, 0.725, Math.pow(hFrac, 0.95)) * bevelBot;
-      const wallH = 0.0285 + 0.0068 * ca;
-      const zSlope = -0.0128 * hFrac;
+      const wallH = 0.0290 + 0.0070 * ca;
+      const zSlope = -0.0132 * hFrac;
       return V(
         cx + sa * soleRx * wallScale,
         ySole + wallH * hFrac,
@@ -361,16 +427,14 @@ export function rockingHorse(kit, x = 0, z = 0, ry = 0) {
       );
     };
 
-    /** Точный поиск ближайшей точки и нормали на поверхности корпуса (для бесшовного касательного слияния плеч и бёдер!). */
     const nearestBodySurf = (pt, vMin, vMax, sideSign) => {
-      // Грубый поиск по сетке v (12 шагов) + быстрое уточнение (v, a) методом координатного спуска
       let bestV = (vMin + vMax) * 0.5;
       let bestA = sideSign * 1.6;
       let bestD2 = 1e9;
       for (let k = 0; k <= 12; k++) {
         const vTry = lerp(vMin, vMax, k / 12);
         const c = bodyNeckCenter(vTry);
-        const aTry = sideSign * clamp(Math.acos(clamp((pt.y - c.y) / 0.115, -0.98, 0.98)), 0.35, 2.95);
+        const aTry = sideSign * clamp(Math.acos(clamp((pt.y - c.y) / 0.110, -0.98, 0.98)), 0.35, 2.95);
         const q = bodyNeckAt(vTry, aTry);
         const d2 = q.distanceToSquared(pt);
         if (d2 < bestD2) { bestD2 = d2; bestV = vTry; bestA = aTry; }
@@ -408,7 +472,6 @@ export function rockingHorse(kit, x = 0, z = 0, ry = 0) {
         corTan.push(pTop.clone().sub(pBelow).multiplyScalar(1 / 0.15));
       }
 
-      // Храним ближайшую нормаль корпуса для верхней части ноги (v < 0.28), чтобы идеально совместить нормали на стыке!
       const blendNormals = new Array((radial + 1) * (legSteps + 1));
 
       const rawLegPt = (u, v, i, j) => {
@@ -422,22 +485,18 @@ export function rockingHorse(kit, x = 0, z = 0, ry = 0) {
         const fwdV = V(0, 0, 1).addScaledVector(dir, -dir.z);
         if (fwdV.lengthSq() < 1e-4) fwdV.set(0, 1, 0);
         fwdV.addScaledVector(sideV, -fwdV.dot(sideV)).normalize();
-        const tendon = ca < 0 ? 1 - 0.08 * Math.pow(Math.abs(sa), 1.5) * smooth(0.54, 0.72, v) * smooth(0.86, 0.76, v) : 1;
-        // Плавное анатомическое расширение (fillet) верхней части бедра/плеча в боковину корпуса
-        const flareZ = 1 + 0.26 * Math.pow(1 - smooth(0.0, 0.24, v), 1.6);
+        const tendon = ca < 0 ? 1 - 0.09 * Math.pow(Math.abs(sa), 1.5) * smooth(0.54, 0.72, v) * smooth(0.86, 0.76, v) : 1;
+        const flareZ = 1 + 0.28 * Math.pow(1 - smooth(0.0, 0.25, v), 1.6);
         const pFree = pts[j].clone()
           .addScaledVector(sideV, sa * rx * tendon)
           .addScaledVector(fwdV, ca * rz * flareZ);
 
-        // Касательное вливание верхней части ноги (v ∈ [0, 0.28]) строго по кривизне боковины корпуса!
         if (v < 0.28) {
           const hit = nearestBodySurf(pFree, torsoVRange[0], torsoVRange[1], sideSign);
           const d = pFree.clone().sub(hit.p).dot(hit.n);
           const wPos = 1 - smooth(0.0, 0.25, v);
           const wNorm = 1 - smooth(0.02, 0.24, v);
           blendNormals[j * (radial + 1) + i] = { n: hit.n, w: wNorm };
-          // На самом верхнем крае (v → 0) плавно прижимаемся по касательной к корпусу (-1.5 мм внутрь),
-          // а ниже плавно набираем полную скульптурную глубину мышцы плеча/бедра — 0 ступеньки и 0 жёсткой тени!
           const dTuck = -0.0016;
           const dBlend = d > dTuck ? lerp(d, dTuck, Math.pow(wPos, 1.35)) : d;
           return pFree.addScaledVector(hit.n, dBlend - d);
@@ -458,7 +517,6 @@ export function rockingHorse(kit, x = 0, z = 0, ry = 0) {
       ensureOutward(legGeo, row => pts[row], radial, Math.floor(legSteps * 0.5));
       seamSmooth(legGeo, radial);
 
-      // Бесшовное слияние нормалей верхней части плеча и бедра с нормалью корпуса (свет перетекает без резкой тени-ступеньки!)
       {
         const na = legGeo.attributes.normal;
         for (let k = 0; k < blendNormals.length; k++) {
@@ -476,7 +534,6 @@ export function rockingHorse(kit, x = 0, z = 0, ry = 0) {
       ensureOutward(hoofWall, () => V(hoofX, ySole + 0.015, hoofZ), radial, 4);
       seamSmooth(hoofWall, radial);
 
-      // Синхронизация нормалей по общей линии венчика (100% невидимый гладкий переход!)
       {
         const legN = legGeo.attributes.normal, hoofN = hoofWall.attributes.normal;
         const legRowOff = legSteps * (radial + 1), hoofRowOff = 8 * (radial + 1);
@@ -500,304 +557,349 @@ export function rockingHorse(kit, x = 0, z = 0, ry = 0) {
 
     const coatParts = [bodyNeckGeo, headGeo];
     const hoofParts = [];
+    const innerEarParts = [];
 
     for (const s of [-1, 1]) {
-      // ПЕРЕДНЯЯ НОГА: широкий касательный плечевой наплыв, органично перетекающий из боковины груди и лопатки!
+      const isRight = s < 0;
+      const zHoofF = Z_TREAD_F + (isRight ?  0.016 : -0.016);
+      const ySoleF = Y_TREAD_TOP(Z_TREAD_F);
+      const kneeFwd = isRight ? 0.016 : -0.004;
+      const kneeUp  = isRight ? 0.000 :  0.007;
+
+      // ПЕРЕДНЯЯ НОГА: плавная монотонная дуга плечо → локоть → предплечье → колено (0 складки на плече!)
       const front = buildSeamlessLegAndHoof([
-        // [t,     x,          y,      z,      rxOut, rxIn,  rf,    rb   ]
-        [0.00, s * 0.048, 0.588, 0.148, 0.068, 0.032, 0.064, 0.056], // высокий плечевой наплыв, касательно слитый с корпусом
-        [0.14, s * 0.062, 0.514, 0.170, 0.056, 0.036, 0.060, 0.054], // плавное мышечное плечо
-        [0.27, s * 0.070, 0.442, 0.180, 0.038, 0.034, 0.044, 0.050], // мускулистый локоть
-        [0.41, s * 0.073, 0.380, 0.228, 0.028, 0.027, 0.034, 0.033], // выразительное предплечье
-        [0.54, s * 0.073, 0.326, 0.284, 0.021, 0.021, 0.024, 0.027], // чёткое запястье («колено»)
-        [0.69, s * 0.073, 0.254, 0.346, 0.0145, 0.0145, 0.0165, 0.0195], // длинная стройная пясть
-        [0.81, s * 0.073, 0.196, 0.388, 0.0160, 0.0160, 0.0162, 0.0205], // мягкий путовый сустав
-        [0.92, s * 0.073, 0.165, 0.405, 0.0142, 0.0142, 0.0150, 0.0150], // наклонная бабка
-        [1.00, s * 0.073, 0.148, 0.412, 0.0150, 0.0150, 0.0160, 0.0160], // венчик копыта
-      ], s * 0.073, Y_SOLE_F, Z_FRONT, s, { radial: 20, legSteps: 44, torsoVRange: [0.46, 0.78] });
+        // [t,     x,          y,              z,                   rxOut,  rxIn,   rf,     rb   ]
+        [0.00, s * 0.044, 0.596,          0.148,               0.064,  0.030,  0.064,  0.056],
+        [0.14, s * 0.058, 0.520,          0.174,               0.052,  0.034,  0.054,  0.052],
+        [0.27, s * 0.066, 0.448,          0.198,               0.036,  0.032,  0.042,  0.050], // плавный беззаломный локоть!
+        [0.41, s * 0.071, 0.382 + kneeUp, 0.248 + kneeFwd * .7, 0.027,  0.026,  0.033,  0.034],
+        [0.54, s * 0.073, 0.326 + kneeUp, 0.306 + kneeFwd,     0.0215, 0.0215, 0.0255, 0.0265], // живой сгиб колена в галопе!
+        [0.69, s * 0.073, 0.254,          0.354 + kneeFwd * .5, 0.0142, 0.0142, 0.0168, 0.0198],
+        [0.81, s * 0.073, 0.198,          zHoofF - 0.040,      0.0162, 0.0162, 0.0168, 0.0210],
+        [0.92, s * 0.073, 0.166,          zHoofF - 0.020,      0.0142, 0.0142, 0.0150, 0.0150],
+        [1.00, s * 0.073, 0.150,          zHoofF - 0.013,      0.0150, 0.0150, 0.0160, 0.0160],
+      ], s * 0.073, ySoleF, zHoofF, s, { radial: 20, legSteps: 44, torsoVRange: [0.46, 0.78] });
       coatParts.push(front.legGeo);
       hoofParts.push(...front.hoofGeos);
 
-      // ЗАДНЯЯ НОГА: широкий касательный бедренный наплыв, органично перетекающий из боковины крупа!
+      // ЗАДНЯЯ НОГА: плавный окорок, перетекающий из крупа без «нависающего пузыря», выразительный скакательный сустав!
+      const zHoofR = Z_TREAD_R + (isRight ? -0.014 : 0.014);
+      const ySoleR = Y_TREAD_TOP(Z_TREAD_R);
+      const hockShift = isRight ? -0.012 : 0.010;
       const rear = buildSeamlessLegAndHoof([
-        // [t,     x,          y,       z,      rxOut, rxIn,  rf,    rb   ]
-        [0.00, s * 0.050, 0.596, -0.172, 0.070, 0.032, 0.072, 0.078], // высокий бедренный наплыв, касательно слитый с крупом!
-        [0.16, s * 0.064, 0.510, -0.178, 0.056, 0.038, 0.068, 0.068], // плавное мощное бедро и колено (stifle)
-        [0.31, s * 0.071, 0.430, -0.246, 0.033, 0.031, 0.040, 0.044], // сильная диагональная голень
-        [0.44, s * 0.073, 0.376, -0.320, 0.021, 0.021, 0.024, 0.030], // поджатое ахиллово сухожилие
-        [0.54, s * 0.073, 0.340, -0.368, 0.0195, 0.0195, 0.0225, 0.035], // высокий выразительный скакательный сустав
-        [0.69, s * 0.073, 0.256, -0.399, 0.0145, 0.0145, 0.0165, 0.0195], // стройная плюсна
-        [0.81, s * 0.073, 0.194, -0.417, 0.0160, 0.0160, 0.0165, 0.0205], // мягкий путовый сустав
-        [0.92, s * 0.073, 0.162, -0.415, 0.0142, 0.0142, 0.0150, 0.0150], // наклонная бабка
-        [1.00, s * 0.073, 0.145, -0.418, 0.0150, 0.0150, 0.0160, 0.0160], // венчик копыта
-      ], s * 0.073, Y_SOLE_R, Z_REAR, s, { radial: 20, legSteps: 44, torsoVRange: [0.03, 0.38] });
+        // [t,     x,          y,      z,                     rxOut,  rxIn,   rf,     rb   ]
+        [0.00, s * 0.046, 0.614, -0.198,                 0.068,  0.030,  0.072,  0.092], // сливается со всей задней дугой крупа!
+        [0.16, s * 0.062, 0.518, -0.190,                 0.056,  0.036,  0.066,  0.076], // глубокое мощное бедро и окорок
+        [0.31, s * 0.070, 0.434, -0.258 + hockShift * .4, 0.033,  0.031,  0.041,  0.046],
+        [0.44, s * 0.073, 0.376, -0.332 + hockShift * .8, 0.0205, 0.0205, 0.024,  0.031],
+        [0.54, s * 0.073, 0.340, -0.382 + hockShift,     0.0195, 0.0195, 0.0225, 0.036],
+        [0.69, s * 0.073, 0.256, zHoofR - 0.002,         0.0142, 0.0142, 0.0165, 0.0198],
+        [0.81, s * 0.073, 0.196, zHoofR - 0.016,         0.0162, 0.0162, 0.0168, 0.0210],
+        [0.92, s * 0.073, 0.164, zHoofR - 0.012,         0.0142, 0.0142, 0.0150, 0.0150],
+        [1.00, s * 0.073, 0.148, zHoofR - 0.013,         0.0150, 0.0150, 0.0160, 0.0160],
+      ], s * 0.073, ySoleR, zHoofR, s, { radial: 20, legSteps: 44, torsoVRange: [0.03, 0.38] });
       coatParts.push(rear.legGeo);
       hoofParts.push(...rear.hoofGeos);
 
-      // Изящные точёные ушки-тюльпаны
-      const earBase = headAt(0.068, s * 0.74, -0.004);
+      // Изящные настороженные резные ушки-тюльпаны с мягкой тёплой внутренней раковиной
+      const earBase = headAt(0.066, s * 0.72, -0.004);
       const earGeo = lathe(
         [
-          [0.0085, 0.000], [0.0135, 0.009], [0.0158, 0.022], [0.0142, 0.038],
-          [0.0094, 0.055], [0.0038, 0.068], [0.0005, 0.075],
+          [0.0088, 0.000], [0.0140, 0.010], [0.0165, 0.024], [0.0148, 0.042],
+          [0.0098, 0.060], [0.0040, 0.074], [0.0005, 0.082],
         ],
         18,
         {
           shape: (a, t) => {
             const front = Math.min(a, TAU - a);
-            const hollow = 0.62 * Math.exp(-(front * front) / 0.50) * smooth(0.05, 0.24, t) * smooth(1.0, 0.86, t);
+            const hollow = 0.66 * Math.exp(-(front * front) / 0.48) * smooth(0.05, 0.24, t) * smooth(1.0, 0.86, t);
             return 1 - hollow;
           },
         },
       );
       const ep = earGeo.attributes.position;
       for (let i = 0; i < ep.count; i++) {
-        const yy = ep.getY(i), f = smooth(0.025, 0.075, yy);
-        ep.setX(i, ep.getX(i) - s * 0.0055 * f * f);
-        ep.setZ(i, ep.getZ(i) + 0.0040 * f * f);
+        const yy = ep.getY(i), f = smooth(0.022, 0.082, yy);
+        ep.setX(i, ep.getX(i) - s * 0.0068 * f * f);
+        ep.setZ(i, ep.getZ(i) + 0.0055 * f * f);
       }
       earGeo.computeVertexNormals();
-      coatParts.push(put(earGeo, [earBase.x, earBase.y, earBase.z], [0.10, s * 0.42, -s * 0.16], [1.10, 0.98, 0.94]));
+      const earRot = [0.16, s * 0.38, -s * 0.15];
+      coatParts.push(put(earGeo, [earBase.x, earBase.y, earBase.z], earRot, [1.08, 1.00, 0.94]));
+
+      const earIn = sheet(6, 10, (u, v) => {
+        const uu = u * 2 - 1;
+        const w = 0.0072 * Math.sin(Math.pow(v, 0.65) * PI) * (1 - 0.15 * v);
+        const y = 0.014 + v * 0.054;
+        const f = smooth(0.022, 0.082, y);
+        const cx = -s * 0.0068 * f * f;
+        const cz = 0.0055 * f * f + 0.0052 * (1 - 0.35 * v) + 0.0014 * uu * uu;
+        return V(cx + uu * w, y, cz);
+      }, { up: true });
+      innerEarParts.push(put(earIn, [earBase.x, earBase.y, earBase.z], earRot, [1.08, 1.00, 0.94]));
     }
 
-    // Выразительные тёмные антикварные стеклянные глаза, мягкие веки в цвет масти, ноздри и деликатная улыбка губ
-    const eyeBalls = [], eyeGlints = [], eyelids = [], faceDark = [];
+    // Тёплые добрые стеклянные глаза под мягкими миндалевидными веками, утопленные резные ноздри и улыбка губ!
+    const eyeIris = [], eyePupil = [], eyeGlints = [], eyelids = [], nostrilInners = [], mouthLines = [];
     for (const s of [-1, 1]) {
-      const ep = headAt(0.308, s * 1.15, -0.0044);
-      eyeBalls.push(ball(0.0114, [ep.x, ep.y, ep.z], 16));
-      const gp = headAt(0.296, s * 1.09, 0.0052);
-      eyeGlints.push(ball(0.0017, [gp.x, gp.y, gp.z], 8));
+      const eCenter = headAt(0.308, s * 1.12, -0.0060);
+      const eNorm = headNormal(0.308, s * 1.12);
+      eyeIris.push(ball(0.0122, [eCenter.x, eCenter.y, eCenter.z], 16));
+      const pupP = eCenter.clone().addScaledVector(eNorm, 0.0042);
+      eyePupil.push(ball(0.0080, [pupP.x, pupP.y, pupP.z], 14));
+      // Один чистый живой блик антикварного стеклянного глаза на верхней кромке радужки
+      const g1 = headAt(0.297, s * 1.06, 0.0046);
+      eyeGlints.push(ball(0.0019, [g1.x, g1.y, g1.z], 8));
+
+      // Мягкие плотно охватывающие веки (тепло прикрывают верх глаза — кроткий живой взгляд!)
       eyelids.push(
-        tube([[0.360, 1.22], [0.342, 1.03], [0.308, 0.945], [0.272, 1.00], [0.254, 1.18]].map(([q, a]) => headAt(q, s * a, 0.0010)), t => 0.0038 * Math.sin(PI * (0.08 + 0.84 * t)), 7, { steps: 16 }),
-        tube([[0.356, 1.24], [0.330, 1.36], [0.300, 1.38], [0.268, 1.30], [0.256, 1.19]].map(([q, a]) => headAt(q, s * a, 0.0004)), t => 0.0023 * Math.sin(PI * (0.08 + 0.84 * t)), 7, { steps: 14 }),
+        tube([[0.356, 1.17], [0.336, 1.02], [0.306, 0.955], [0.274, 1.01], [0.258, 1.15]].map(([q, a]) => headAt(q, s * a, 0.0010)), t => 0.0040 * Math.sin(PI * (0.08 + 0.84 * t)), 7, { steps: 16 }),
+        tube([[0.352, 1.19], [0.328, 1.29], [0.302, 1.31], [0.274, 1.24], [0.260, 1.16]].map(([q, a]) => headAt(q, s * a, 0.0004)), t => 0.0022 * Math.sin(PI * (0.08 + 0.84 * t)), 7, { steps: 14 }),
       );
-      const np = headAt(0.882, s * 1.03, -0.0024);
-      faceDark.push(
-        put(new THREE.SphereGeometry(0.0062, 10, 8), [np.x, np.y, np.z], [0.22, s * 0.48, -s * 0.18], [0.58, 0.95, 1.48]),
-        tube([0.75, 0.80, 0.85, 0.90, 0.955].map(q => headAt(q, s * (2.00 + (q - 0.88) * 0.45), 0.0003)), t => 0.0013 * (0.35 + 0.65 * t), 5, { steps: 12 }),
+      // Глубоко утопленная розовая полумесячная подкраска ноздри внутри вырезанной ямки (не торчит наружу!)
+      const np = headAt(0.875, s * 1.00, -0.0044);
+      nostrilInners.push(
+        put(new THREE.SphereGeometry(0.0066, 10, 8), [np.x, np.y, np.z], [0.32, s * 0.50, -s * 0.24], [0.48, 0.92, 1.62]),
+      );
+      mouthLines.push(
+        tube([0.75, 0.80, 0.85, 0.90, 0.955].map(q => headAt(q, s * (1.98 + (q - 0.88) * 0.46), 0.0003)), t => 0.0014 * (0.35 + 0.65 * t), 5, { steps: 12 }),
       );
     }
     kit.add('horseCoat', [...coatParts, ...eyelids], ivory);
-    kit.add('horseHoof', hoofParts, C('#443e39'));
-    kit.add('china', eyeBalls, C('#0b0603'));
-    kit.add('china', eyeGlints, C('#faf5ec'));
-    kit.add('paint', faceDark, C('#3e302c'));
+    kit.add('horseHoof', hoofParts, C('#423b36'));
+    kit.add('paint', innerEarParts, innerEarCol);
+    kit.add('china', eyeIris, C('#462410'));
+    kit.add('china', eyePupil, C('#090503'));
+    kit.add('china', eyeGlints, C('#fffcf4'));
+    kit.add('paint', nostrilInners, nostrilRose);
+    kit.add('paint', mouthLines, C('#483430'));
 
     // =========================================================================
-    // 4. ЦЕЛЬНАЯ СКУЛЬПТУРНАЯ ШЕЛКОВИСТАЯ ГРИВА, ЧЁЛКА И ПЛАВНЫЙ ХВОСТ
+    // 4. НАТУРАЛЬНАЯ ГУСТАЯ ШЕЛКОВИСТАЯ ГРИВА, ПЫШНАЯ ЧЁЛКА И ЛЕТЯЩИЙ ХВОСТ
     // =========================================================================
-    // ЕДИНОЕ ЦЕЛЬНОЕ ВОДОНЕПРОНИЦАЕМОЕ ТЕЛО ГРИВЫ (0 взаимопроникающих слоёв, 0 «колбасок»,
-    // 0 «лысой трубки», 0 жёсткого обреза z-clamp — естественный плавный диагональный каскад,
-    // чисто заканчивающийся ДО попоны и седла!) + живой градиент вертексного цвета по гребням волн!
-    const colRoot = C('#cfc3aa');
-    const colMid  = C('#e7dec9');
-    const colTip  = C('#f4ede0');
+    const colRoot = C('#c7b89c');
+    const colMid  = C('#e6dcc6');
+    const colTip  = C('#f6efe1');
     const mixCol = (a, b, t) => [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)];
+    const hairParts = [];
 
-    // 4a. Мастер-грива: единая богатая скульптурно-волнистая резьба строго ВДОЛЬ поверхности шеи!
-    // НИКАКОГО мирового сдвига p.y -= ... (который заводил нижний край внутрь плеча и давал тёмный V-залом!).
-    // Вся грива лежит строго на bodyNeckAt(vHere, a, off) с гладким замкнутым каплевидным сечением:
-    // — мягко скруглённый волнистый гребень сверху (0 прямой «рубленой» линии пробора!),
-    // — плавное органическое ступенчато-волнистое схождение на нет к холке (0 прямоугольного обрубка на виде сверху!),
-    // — гарантированный зазор >= 25 мм до попоны и седла!
-    const MANE_V0 = 0.728, MANE_V1 = 0.980;
-    const maneNu = 40, maneNv = 58;
-    const maneWaveVal = new Float32Array((maneNu + 1) * (maneNv + 1));
-
-    const maneGeo = sheet(maneNu, maneNv, (u, f, i, j) => {
-      const vNeck = lerp(MANE_V0, MANE_V1, f);
-      // Плавное органическое сведение высоты и размаха к обоим концам (0 прямоугольного обрубка сверху!)
-      const lowerEnv = Math.pow(smooth(0.0, 0.34, f), 1.28);
-      const upperEnv = 1 - 0.16 * smooth(0.88, 1.0, f);
-      const envF = lowerEnv * upperEnv;
-
-      // Естественный волнисто-ступенчатый контур длины прядей: в середине шеи грива пышно спадает до 1.44 рад,
-      // а к основанию шеи (f → 0) плавно и мягко сходит в изящный узкий волнистый кончик на гребне (0 прямого среза!)
-      const archEnv = Math.sin(Math.pow(clamp(f, 0, 1), 0.72) * PI * 0.86 + 0.14);
-      const hemWaves = 1 + 0.12 * Math.sin(f * 23.0 + 0.4) + 0.06 * Math.cos(f * 37.0 - 0.7);
-      const maxSpanA = 1.44 * archEnv * lowerEnv * hemWaves;
-
-      // Гладкая C∞ замкнутая петля сечения по u ∈ [0, 1] БЕЗ единого разрыва или ступеньки на кромке (phi = PI)!
-      const phi = u * TAU;
-      const s = 0.5 * (1 - Math.cos(phi));          // гладко 0 → 1 → 0 (C∞ на кончиках s = 1!)
-      const sideSin = Math.sin(phi);                // > 0 на внешней стороне, < 0 на внутренней, 0 точно на кромках!
-      const isOut = sideSin >= 0;
-
-      // Мягкая органичная S-волна пробора на гребне (+X): плавно сводится к 0 на концах (0 «линейки» сверху!)
-      const rootA = (0.18 + 0.045 * Math.sin(f * 13.0) + 0.022 * Math.cos(f * 23.0)) * smooth(0.0, 0.24, f);
-      const a = lerp(rootA, -maxSpanA, Math.pow(s, 0.90));
-
-      // Естественный диагональный поток прядей назад-вниз вдоль шеи:
-      // множитель f гарантирует строгую монотонность vHere по f (0 наложения строк и 0 прямого среза на виде сверху!)
-      const sweepV = 0.062 * Math.pow(s, 1.15) * f * smooth(0.0, 0.45, f);
-      const vHere = Math.min(0.984, vNeck - sweepV);
-
-      // Певучие скульптурные волны расчёсанных локонов (бегут строго вдоль прядей от скруглённого гребня к кончикам!)
-      const strandCoord = f - 0.26 * s;
-      const w1 = Math.sin(strandCoord * 24.0);
-      const w2 = Math.sin(strandCoord * 44.0 + 1.1 + s * 1.5);
-      const wave = 0.66 * w1 + 0.34 * w2;
-      maneWaveVal[j * (maneNu + 1) + i] = wave;
-
-      // Плавный скульптурный рельеф, мягко прилегающий кончиками (s → 1) прямо к шее — 0 тёмной щели спереди в 3/4!
-      const crestH = (0.024 + 0.005 * Math.sin(f * PI)) * envF;
-      const thickEnvelope = s < 0.26
-        ? Math.sin((s / 0.26) * PI * 0.5)
-        : Math.pow(Math.max(0.02, 1 - (s - 0.26) / 0.74), 0.78);
-      const halfThick = (crestH * 0.50 * thickEnvelope + 0.0009) * smooth(0.0, 0.14, f);
-      const flute = isOut
-        ? 0.0046 * wave * smooth(0.03, 0.18, s) * smooth(1.0, 0.78, s) * envF * Math.pow(Math.max(0, sideSin), 0.65)
-        : 0;
-
-      // Изнанка мягко утоплена на -1.2 мм у пробора и на -0.8 мм по кромке кончиков → чистый резной стык без чёрного зазора!
-      const baseOff = lerp(-0.0014, 0.0004, smooth(0.0, 0.22, s) * smooth(1.0, 0.78, s)) - 0.0008 * smooth(0.84, 1.0, s);
-      const off = baseOff + halfThick + sideSin * halfThick + flute;
-
-      return bodyNeckAt(vHere, a, off);
-    }, {
-      uv: (u, v) => [v * 3.8, 0.5 * (1 - Math.cos(u * TAU))],
-    });
+    // 4a. Сплошная шелковистая основа-вуаль гривы по правому (−X) боку шеи + мягкий гребень до +0.24 на левый бок:
+    // полностью исключает «рыбий скелет», просветы сверху и «лысый позвоночник»! Строго заканчивается >= 32 мм ДО попоны!
+    const MANE_V0 = 0.724, MANE_V1 = 0.982;
     {
-      const midRow = Math.floor(maneNv * 0.5);
-      const idx = midRow * (maneNu + 1) + Math.floor(maneNu * 0.20);
-      if (maneGeo.attributes.normal.getY(idx) < 0) flipWinding(maneGeo);
+      const vNu = 28, vNv = 48;
+      const veilWave = new Float32Array((vNu + 1) * (vNv + 1));
+      const maneVeil = sheet(vNu, vNv, (u, f, i, j) => {
+        const vNeck = lerp(MANE_V0, MANE_V1, f);
+        const lowerEnv = Math.pow(smooth(0.0, 0.30, f), 1.20);
+        const upperEnv = 1 - 0.14 * smooth(0.90, 1.0, f);
+        const envF = lowerEnv * upperEnv;
+
+        const archEnv = Math.sin(Math.pow(clamp(f, 0, 1), 0.70) * PI * 0.86 + 0.14);
+        const hemWave = 1 + 0.10 * Math.sin(f * 22.0 + 0.5) + 0.05 * Math.cos(f * 36.0);
+        const maxSpanA = 1.24 * archEnv * lowerEnv * hemWave;
+
+        const phi = u * TAU;
+        const s = 0.5 * (1 - Math.cos(phi));
+        const sideSin = Math.sin(phi);
+        const isOut = sideSin >= 0;
+
+        // Мягко переваливает через гребень на +0.22 рад на левый бок (органичный толстый расчёсанный гребень!)
+        const rootA = (0.24 + 0.03 * Math.sin(f * 14.0)) * smooth(0.0, 0.22, f);
+        const a = lerp(rootA, -maxSpanA, Math.pow(s, 0.90));
+        const sweepV = 0.054 * Math.pow(s, 1.12) * f * smooth(0.0, 0.42, f);
+        const vHere = Math.min(0.984, vNeck - sweepV);
+
+        const strandCoord = f - 0.24 * s;
+        const wave = 0.65 * Math.sin(strandCoord * 26.0) + 0.35 * Math.sin(strandCoord * 48.0 + s * 1.4);
+        veilWave[j * (vNu + 1) + i] = wave;
+
+        const crestH = (0.0175 + 0.0035 * Math.sin(f * PI)) * envF;
+        const thickEnv = s < 0.28
+          ? Math.sin((s / 0.28) * PI * 0.5)
+          : Math.pow(Math.max(0.02, 1 - (s - 0.28) / 0.72), 0.80);
+        const halfTh = (crestH * 0.50 * thickEnv + 0.0008) * smooth(0.0, 0.14, f);
+        const flute = isOut ? 0.0032 * wave * smooth(0.04, 0.20, s) * smooth(1.0, 0.76, s) * envF * Math.pow(Math.max(0, sideSin), 0.65) : 0;
+        const baseOff = lerp(-0.0014, 0.0002, smooth(0.0, 0.22, s) * smooth(1.0, 0.78, s)) - 0.0008 * smooth(0.84, 1.0, s);
+        return bodyNeckAt(vHere, a, baseOff + halfTh + sideSin * halfTh + flute);
+      }, { uv: (u, v) => [v * 3.8, 0.5 * (1 - Math.cos(u * TAU))] });
+      const midIdx = Math.floor(vNv * 0.5) * (vNu + 1) + Math.floor(vNu * 0.20);
+      if (maneVeil.attributes.normal.getY(midIdx) < 0) flipWinding(maneVeil);
+      seamSmooth(maneVeil, vNu);
+      paintVertexColors(maneVeil, (_u, vH, _px, _py, _pz, idx) => {
+        const w = veilWave[idx] * 0.5 + 0.5;
+        const base = mixCol(colRoot, colMid, smooth(0.05, 0.80, vH) * 0.8 + 0.12);
+        return mixCol(base, colTip, w * 0.35);
+      });
+      hairParts.push(maneVeil);
     }
-    seamSmooth(maneGeo, maneNu);
-    paintVertexColors(maneGeo, (_u, vHair, _px, _py, _pz, idx) => {
-      const w = maneWaveVal[idx] * 0.5 + 0.5;
-      const base = mixCol(colRoot, colTip, smooth(0.05, 0.85, vHair) * 0.75 + 0.15);
-      return mixCol(mixCol(base, colRoot, 0.28), colTip, w * 0.55);
-    });
 
-    // 4b. БЕЗЗАЗОРНЫЙ ЗАТЫЛОЧНЫЙ ГРЕБЕНЬ МЕЖДУ УШКАМИ И СТРУЯЩАЯСЯ ЗАОСТРЁННАЯ ЧЁЛКА ПОВЕРХ НАЛОБНИКА!
-    const fNu = 20, fNv = 26;
-    const foreWave = new Float32Array((fNu + 1) * (fNv + 1));
-    const forelockGeo = sheet(fNu, fNv, (u, v, i, j) => {
-      const s = u * 2 - 1; // -1..+1 по ширине чёлки
-      const arch = Math.cos(s * PI * 0.5);
-      let base, liftOverBrow = 0;
-      if (v < 0.34) {
-        // Плавный мост от верхнего конца гривы между ушками — 0 щели!
-        const f0 = v / 0.34;
-        const vN = lerp(0.942, 0.980, f0);
-        base = bodyNeckAt(vN, lerp(0.02, -0.05, f0) + s * 0.34, 0.002);
-      } else {
-        const f1 = (v - 0.34) / 0.66;
-        const q = lerp(0.02, 0.36, f1);
-        // Естественное плавное заострение чёлки к кончику (красивая каплевидная прядь на лбу!)
-        const halfSpan = 0.44 * Math.pow(Math.max(0.04, 1 - f1), 0.78);
-        const shiftRight = -0.04 - 0.28 * Math.pow(f1, 1.15);
-        // Мягко перешагивает ПОВЕРХ кожаного налобника (q ≈ 0.18), не врезаясь в него!
-        liftOverBrow = 0.0055 * bump(q - 0.185, 0.055);
-        base = headAt(q, s * halfSpan + shiftRight, 0.003 + liftOverBrow);
-      }
-      const envV = smooth(0.0, 0.14, v) * Math.pow(Math.max(0.02, 1 - smooth(0.38, 1.0, v)), 0.85);
-      const wv = Math.sin(s * 6.0 + v * 3.5);
-      foreWave[j * (fNu + 1) + i] = wv;
-      const lift = (0.020 * Math.pow(arch, 0.62) + 0.0020 * wv * arch) * envV;
-      return V(base.x, base.y + lift, base.z + 0.005 * arch * smooth(0.22, 0.80, v));
-    }, { uv: (u, v) => [u * 2.2, v], up: true });
-    paintVertexColors(forelockGeo, (_u, vHair, _px, _py, _pz, idx) => {
-      const w = foreWave[idx] * 0.5 + 0.5;
-      const base = mixCol(colRoot, colTip, smooth(0.05, 0.90, vHair) * 0.78 + 0.14);
-      return mixCol(base, colTip, w * 0.35);
-    });
-
-    // 4c. БЕЗУПРЕЧНЫЙ ЦЕЛЬНЫЙ ШЕЛКОВИСТЫЙ ХВОСТ ИЗ КРУПА (0 выемки, 0 трещин, 0 обрывов сверху!)
-    const TAIL = [
-      // [t,     x,     y,      z,     rx,     rUp,    rDn ]
-      [0.00, 0.000, 0.628, -0.232, 0.025, 0.026, 0.025], // глубоко и касательно в крупе
-      [0.14, 0.000, 0.646, -0.282, 0.027, 0.028, 0.027], // гладкий выход репицы без выемки
-      [0.28, 0.000, 0.640, -0.330, 0.033, 0.035, 0.034], // высокая благородная дуга репицы
-      [0.46, 0.000, 0.576, -0.370, 0.043, 0.044, 0.044], // пышное раскрытие каскада
-      [0.66, 0.000, 0.466, -0.394, 0.046, 0.046, 0.047], // самая богатая шёлковая середина
-      [0.84, 0.000, 0.350, -0.394, 0.032, 0.032, 0.033], // грациозное сужение
-      [1.00, 0.000, 0.256, -0.380, 0.005, 0.005, 0.005], // шёлковый кончик над перекладиной
+    // 4b. 13 широких, пышных, плотно перекрывающихся S-локонов поверх вуали по правому (−X) боку:
+    // выходят касательно прямо из скруглённого гребня (без разрывов и «шипов» сверху!) и мягко ложатся каскадом с живыми кончиками!
+    const maneLocks = [
+      // [vStart, spanA, sweepV, lift,   width,  thick,  tone,   curl ]
+      [0.974, 0.94, 0.036, 0.015, 0.034, 0.0100,  0.02, 0.008],
+      [0.954, 1.14, 0.046, 0.018, 0.038, 0.0108, -0.02, 0.011],
+      [0.932, 1.28, 0.054, 0.020, 0.040, 0.0112,  0.03, 0.013],
+      [0.910, 1.36, 0.058, 0.021, 0.042, 0.0115, -0.01, 0.014],
+      [0.888, 1.42, 0.062, 0.022, 0.043, 0.0118,  0.04, 0.016],
+      [0.866, 1.44, 0.064, 0.022, 0.044, 0.0118, -0.02, 0.016],
+      [0.844, 1.40, 0.062, 0.021, 0.043, 0.0115,  0.03, 0.015],
+      [0.822, 1.32, 0.058, 0.020, 0.041, 0.0112, -0.01, 0.014],
+      [0.800, 1.22, 0.052, 0.018, 0.039, 0.0106,  0.02, 0.012],
+      [0.780, 1.06, 0.044, 0.016, 0.036, 0.0098, -0.02, 0.010],
+      [0.760, 0.86, 0.036, 0.013, 0.031, 0.0088,  0.03, 0.008],
+      [0.742, 0.62, 0.028, 0.010, 0.025, 0.0076, -0.01, 0.006],
+      [0.726, 0.36, 0.020, 0.007, 0.019, 0.0064,  0.01, 0.004],
     ];
-    const tailCrv = new THREE.CatmullRomCurve3(TAIL.map(q => V(q[1], q[2], q[3])), false, 'centripetal');
-    const tailSteps = 42, tailRad = 32;
+    for (let i = 0; i < maneLocks.length; i++) {
+      const [vs, sa, sw, lf, wd, th, tn, cr] = maneLocks[i];
+      const ctrl = [], norms = [];
+      const N = 8;
+      const isTailLock = i >= maneLocks.length - 3;
+      const rootAStart = isTailLock ? lerp(0.14, 0.03, (i - (maneLocks.length - 4)) / 3) : 0.16;
+      for (let k = 0; k <= N; k++) {
+        const t = k / N;
+        const vHere = Math.max(0.696, Math.min(0.986, vs - sw * Math.pow(t, 1.15)));
+        const aWave = 0.055 * Math.sin(t * PI * 2.0 + i * 1.15) * smooth(0.20, 0.90, t);
+        const aHere = lerp(rootAStart, -sa, Math.pow(t, 0.90)) + aWave;
+        const liftProfile = Math.sin(Math.pow(t, 0.70) * PI * 0.88);
+        const off = lerp(0.003, lf, liftProfile) + cr * 0.35 * smooth(0.65, 1.0, t);
+        const p = bodyNeckAt(vHere, aHere, off);
+        p.z -= cr * smooth(0.58, 1.0, t) * t;
+        p.y -= 0.006 * Math.pow(t, 1.6) * smooth(0.35, 1.0, t);
+        ctrl.push(p);
+        norms.push(bodyNeckNormal(vHere, aHere));
+      }
+      hairParts.push(buildHairLock(ctrl, norms, {
+        width: wd, thick: th, steps: 18, radial: 10, fluteAmp: 0.18,
+        twist: -0.18, colRoot, colMid, colTip, toneShift: tn, rootWidthFrac: isTailLock ? 0.56 : 0.86,
+      }));
+    }
+
+    // 4c. Пышная мягкая шёлковая чёлка (плавно вливается в верхний гребень между ушками — 0 ступеньки сверху!)
+    const forelockSpecs = [
+      { aOff:  0.00, sweepA: -0.22, qEnd: 0.42, lift: 0.017, width: 0.044, thick: 0.0125, tone:  0.02 },
+      { aOff: -0.13, sweepA: -0.34, qEnd: 0.37, lift: 0.013, width: 0.030, thick: 0.0095, tone: -0.02 },
+      { aOff:  0.11, sweepA: -0.02, qEnd: 0.34, lift: 0.013, width: 0.028, thick: 0.0090, tone:  0.01 },
+    ];
+    for (const fl of forelockSpecs) {
+      const ctrl = [], norms = [];
+      const N = 8;
+      for (let k = 0; k <= N; k++) {
+        const t = k / N;
+        if (t < 0.30) {
+          const f0 = t / 0.30;
+          const vN = lerp(0.935, 0.980, f0);
+          const a = fl.aOff * 0.55;
+          ctrl.push(bodyNeckAt(vN, a, lerp(0.001, 0.013, f0)));
+          norms.push(bodyNeckNormal(vN, a));
+        } else {
+          const f1 = (t - 0.30) / 0.70;
+          const q = lerp(0.02, fl.qEnd, f1);
+          const a = lerp(fl.aOff, fl.sweepA, Math.pow(f1, 1.12));
+          const overBrow = 0.0085 * bump(q - 0.185, 0.062);
+          const arch = fl.lift * Math.sin(f1 * PI * 0.82) + overBrow + 0.003;
+          ctrl.push(headAt(q, a, arch));
+          norms.push(headNormal(q, a));
+        }
+      }
+      hairParts.push(buildHairLock(ctrl, norms, {
+        width: fl.width, thick: fl.thick, steps: 16, radial: 10, fluteAmp: 0.16,
+        twist: -0.14, colRoot, colMid, colTip, toneShift: fl.tone, rootWidthFrac: 0.32,
+      }));
+    }
+
+    // 4d. ВЫСОКИЙ ПОРОДИСТЫЙ ЛЕТЯЩИЙ ХВОСТ: плавный бесшовный выход репицы из крупа + 12 плотных шелковистых прядей!
+    const TAIL_AXIS = [
+      // [t,     x,     y,      z,      rx,    ry  ]
+      [0.00, 0.000, 0.630, -0.220, 0.042, 0.043], // глубокий широкий корень внутри крупа (0 тёмного кольца на стыке!)
+      [0.14, 0.000, 0.656, -0.296, 0.029, 0.030], // высокий грациозный выход репицы «орловца»
+      [0.28, 0.000, 0.654, -0.358, 0.035, 0.036], // гордая высокая дуга хвоста в галопе!
+      [0.46, 0.000, 0.592, -0.414, 0.042, 0.042], // пышное густое струящееся раскрытие
+      [0.68, 0.000, 0.472, -0.448, 0.040, 0.041], // богатый шелковистый каскад
+      [0.86, 0.000, 0.356, -0.454, 0.025, 0.026], // мягкое сужение
+      [1.00, 0.000, 0.260, -0.442, 0.005, 0.005], // шёлковый кончик
+    ];
+    const tailCrv = new THREE.CatmullRomCurve3(TAIL_AXIS.map(q => V(q[1], q[2], q[3])), false, 'centripetal');
+    const tailSteps = 40, tailRad = 24;
     const tailPts = tailCrv.getPoints(tailSteps);
     const tailT = tailPts.map((p, i) => tailPts[Math.min(tailSteps, i + 1)].clone().sub(tailPts[Math.max(0, i - 1)]).normalize());
-    // Беспрерывный параллельный перенос фрейма (Bishop frame) — 0 переворотов и скручиваний!
     const tailUp = [], tailSide = [];
     {
       let N = V(0, 1, 0).addScaledVector(tailT[0], -tailT[0].y).normalize();
       for (let i = 0; i <= tailSteps; i++) {
         if (i > 0) N = N.clone().addScaledVector(tailT[i], -N.dot(tailT[i])).normalize();
-        const B = tailT[i].clone().cross(N).normalize();
         tailUp.push(N.clone());
-        tailSide.push(B);
+        tailSide.push(tailT[i].clone().cross(N).normalize());
       }
     }
-    const tailProf = TAIL.map(q => [q[0], q[4], q[5], q[6]]);
-    const tailWave = new Float32Array((tailRad + 1) * (tailSteps + 1));
-    const tailCoreGeo = sheet(tailRad, tailSteps, (u, v, i, j) => {
+    const tailProf = TAIL_AXIS.map(q => [q[0], q[4], q[5]]);
+
+    const tailCore = sheet(tailRad, tailSteps, (u, v, _i, j) => {
       const a = u * TAU, ca = Math.cos(a), sa = Math.sin(a);
-      const [rx0, rUp0, rDn0] = curve(tailProf, v);
-      // Гладкий монолитный выход репицы у крупа (v < 0.20), ниже — глубокие певучие скульптурные пряди-волны (0 трещин!)
-      const fluteMask = smooth(0.18, 0.44, v) * smooth(1.0, 0.88, v);
-      const wv = 0.65 * Math.sin(a * 7 + v * 2.6) + 0.35 * Math.cos(a * 14 - v * 1.9);
-      tailWave[j * (tailRad + 1) + i] = wv;
-      const flute = 1 + 0.145 * wv * fluteMask;
-      const swayX = 0.008 * Math.sin(v * PI * 1.35) * smooth(0.24, 0.86, v);
-      const rx = rx0 * flute;
-      const ry = (ca >= 0 ? rUp0 : rDn0) * flute;
+      const [rx0, ry0] = curve(tailProf, v);
+      const fl = 1 + 0.11 * Math.sin(a * 7 + v * 2.5) * smooth(0.16, 0.42, v);
+      const sway = 0.006 * Math.sin(v * PI * 1.4) * smooth(0.25, 0.85, v);
       return tailPts[j].clone()
-        .addScaledVector(tailSide[j], sa * rx + swayX)
-        .addScaledVector(tailUp[j], ca * ry);
+        .addScaledVector(tailSide[j], sa * rx0 * 0.96 * fl + sway)
+        .addScaledVector(tailUp[j], ca * ry0 * 0.96 * fl);
     }, { uv: (u, v) => [u * 2.4, v] });
-    ensureOutward(tailCoreGeo, row => tailPts[row], tailRad, Math.floor(tailSteps * 0.5));
-    seamSmooth(tailCoreGeo, tailRad);
-    paintVertexColors(tailCoreGeo, (_u, vHair, _px, _py, _pz, idx) => {
-      const w = tailWave[idx] * 0.5 + 0.5;
-      const base = mixCol(colRoot, colMid, smooth(0.08, 0.72, vHair));
-      return mixCol(mixCol(base, colRoot, 0.24), colTip, w * smooth(0.16, 0.45, vHair) * 0.65);
-    });
+    ensureOutward(tailCore, row => tailPts[row], tailRad, Math.floor(tailSteps * 0.45));
+    seamSmooth(tailCore, tailRad);
+    paintVertexColors(tailCore, (_u, vH) => mixCol(colMid, colTip, smooth(0.15, 0.90, vH) * 0.55));
+    hairParts.push(tailCore);
 
-    // 4 мягких нижних кончика-пера (плотно выходят из нижней половины ядра хвоста без трещин — живая фактура кончиков!)
-    const tailWisps = [];
-    for (let i = 0; i < 4; i++) {
-      const a = (i / 4) * TAU + 0.55;
-      const ca = Math.cos(a), sa = Math.sin(a);
-      const tSteps = 16, tRad = 8;
-      const pts = [], norms = [];
-      for (let j = 0; j <= tSteps; j++) {
-        const q = j / tSteps;
-        const vT = lerp(0.44, 1.0, q);
-        const ti = Math.min(tailSteps, Math.round(vT * tailSteps));
-        const [rx0, rUp0, rDn0] = curve(tailProf, vT);
-        // Плотно прилегает к ядру (0 щели!) и чуть мягко расходится только на самых кончиках (q > 0.7)
-        const radOut = lerp(0.68, 0.96, smooth(0.0, 0.55, q)) + 0.08 * smooth(0.65, 1.0, q);
-        const swayX = 0.008 * Math.sin(vT * PI * 1.35) + 0.005 * Math.sin(q * PI + i * 2.1) * q;
+    // 12 широких плотно облегающих S-локонов (выходят глубоко изнутри репицы t0=0.06..0.16 — ноль зарубок на выходе из крупа!)
+    const tailLockSpecs = [
+      [ 0.00, 0.06, 1.00, 0.88, 0.011,  0.005, 0.042, 0.0135,  0.03],
+      [ 0.50, 0.07, 0.96, 0.90, 0.012,  0.010, 0.039, 0.0125,  0.01],
+      [-0.50, 0.07, 0.95, 0.90, 0.012, -0.010, 0.039, 0.0125,  0.02],
+      [ 1.04, 0.09, 0.92, 0.91, 0.013,  0.013, 0.037, 0.0120, -0.02],
+      [-1.04, 0.09, 0.91, 0.91, 0.013, -0.013, 0.037, 0.0120, -0.01],
+      [ 1.64, 0.11, 0.87, 0.90, 0.011,  0.011, 0.035, 0.0115, -0.03],
+      [-1.64, 0.11, 0.86, 0.90, 0.011, -0.011, 0.035, 0.0115, -0.02],
+      [ 2.35, 0.15, 0.89, 0.88, 0.009,  0.008, 0.034, 0.0110, -0.04],
+      [-2.35, 0.15, 0.88, 0.88, 0.009, -0.008, 0.034, 0.0110, -0.03],
+      [ 3.14, 0.16, 0.93, 0.86, 0.008,  0.003, 0.034, 0.0110, -0.04],
+      [ 0.72, 0.24, 0.82, 0.94, 0.016,  0.015, 0.028, 0.0095,  0.04],
+      [-0.76, 0.26, 0.80, 0.94, 0.016, -0.015, 0.028, 0.0095,  0.04],
+    ];
+    for (let li = 0; li < tailLockSpecs.length; li++) {
+      const [ang, t0, t1, rMul, flareOut, swayMul, wd, th, tone] = tailLockSpecs[li];
+      const ca = Math.cos(ang), sa = Math.sin(ang);
+      const ctrl = [], norms = [];
+      const N = 10;
+      for (let k = 0; k <= N; k++) {
+        const f = k / N;
+        const vt = lerp(t0, t1, f);
+        const ti = clamp(Math.round(vt * tailSteps), 0, tailSteps);
+        const [rx0, ry0] = curve(tailProf, vt);
+        const radScale = lerp(0.58, rMul, smooth(0.0, 0.34, f));
+        const swell = flareOut * Math.sin(Math.pow(f, 0.90) * PI * 0.90) + 0.008 * smooth(0.62, 1.0, f);
+        const waveS = swayMul * Math.sin(f * PI * 1.8 + li * 0.9) * smooth(0.18, 0.92, f);
+        const outDir = tailSide[ti].clone().multiplyScalar(sa).addScaledVector(tailUp[ti], ca).normalize();
         const p = tailPts[ti].clone()
-          .addScaledVector(tailSide[ti], sa * rx0 * radOut + swayX)
-          .addScaledVector(tailUp[ti], ca * (ca >= 0 ? rUp0 : rDn0) * radOut);
-        p.y -= 0.015 * (i % 2) * q * q;
-        pts.push(p);
-        norms.push(tailSide[ti].clone().multiplyScalar(sa).addScaledVector(tailUp[ti], ca).normalize());
+          .addScaledVector(tailSide[ti], sa * rx0 * radScale + waveS)
+          .addScaledVector(tailUp[ti], ca * ry0 * radScale)
+          .addScaledVector(outDir, swell);
+        p.z -= 0.016 * Math.pow(f, 2.0) * (0.4 + 0.6 * Math.max(0, ca));
+        p.y -= 0.020 * Math.pow(f, 1.8);
+        ctrl.push(p);
+        norms.push(outDir);
       }
-      const T = pts.map((p, k) => pts[Math.min(tSteps, k + 1)].clone().sub(pts[Math.max(0, k - 1)]).normalize());
-      const g = sheet(tRad, tSteps, (u, v, _i, j) => {
-        const ang = u * TAU, c = Math.cos(ang), s = Math.sin(ang);
-        const w = 0.014 * smooth(0.0, 0.30, v) * (1 - 0.82 * Math.pow(v, 1.9));
-        const th = 0.0065 * smooth(0.0, 0.25, v) * (1 - 0.78 * Math.pow(v, 1.5));
-        const dir = T[j];
-        const N = norms[j].clone().addScaledVector(dir, -norms[j].dot(dir)).normalize();
-        const B = dir.clone().cross(N).normalize();
-        return pts[j].clone().addScaledVector(B, s * w).addScaledVector(N, c * th);
-      }, { uv: (u, v) => [u, lerp(0.45, 1.0, v)] });
-      ensureOutward(g, row => pts[row], tRad, Math.floor(tSteps * 0.5));
-      seamSmooth(g, tRad);
-      paintVertexColors(g, (_u, vH) => mixCol(colMid, colTip, smooth(0.45, 1.0, vH)));
-      tailWisps.push(g);
+      hairParts.push(buildHairLock(ctrl, norms, {
+        width: wd, thick: th, steps: 18, radial: 10, fluteAmp: 0.18,
+        twist: Math.sin(ang) * 0.20, colRoot, colMid, colTip, toneShift: tone, uvVRange: [t0, t1], rootWidthFrac: 0.45,
+      }));
     }
 
-    kit.add('horseHair', [maneGeo, forelockGeo, tailCoreGeo, ...tailWisps]);
+    kit.add('horseHair', hairParts);
 
     // =========================================================================
     // 5. СТРОГАЯ РАДИАЛЬНАЯ СЛОИСТОСТЬ ПОПОНЫ, ГАЛУНА, ПОДПРУГИ, СЕДЛА И СТРЕМЯН
     // =========================================================================
-    const BLANKET_V_CTR = 0.425, BLANKET_V_HALF = 0.180;
+    const BLANKET_V_CTR = 0.425, BLANKET_V_HALF = 0.178;
     const BLANKET_A_HALF = 1.94;
 
     const roundedRectMap = (u, w) => {
@@ -815,10 +917,10 @@ export function rockingHorse(kit, x = 0, z = 0, ry = 0) {
       const p0 = bodyNeckAt(vBody, a);
       const n0 = bodyNeckNormal(vBody, a);
       const hang = smooth(0.56, 1.0, Math.abs(uu));
-      const fold = (0.0030 * Math.sin(ww * 10.5 + Math.sign(uu) * 1.2) + 0.0016 * Math.cos(ww * 17.0)) * hang;
+      const fold = (0.0028 * Math.sin(ww * 10.5 + Math.sign(uu) * 1.2) + 0.0015 * Math.cos(ww * 17.0)) * hang;
       p0.addScaledVector(n0, 0.0045 + extraOff);
-      p0.x += Math.sign(uu) * (0.0085 * hang * hang + fold);
-      p0.y -= 0.0055 * hang * hang;
+      p0.x += Math.sign(uu) * (0.0080 * hang * hang + fold);
+      p0.y -= 0.0052 * hang * hang;
       return p0;
     };
 
@@ -832,7 +934,6 @@ export function rockingHorse(kit, x = 0, z = 0, ry = 0) {
       return n;
     };
 
-    // Layer 1: бархатная попона
     const blkNu = 30, blkNv = 22;
     const blkOut = sheet(blkNu, blkNv, (u, v) => blanketPt(u * 2 - 1, v * 2 - 1, 0.0045), { uv: (u, v) => [u * 2.2, v * 1.8], up: true });
     const blkIn  = flipWinding(sheet(blkNu, blkNv, (u, v) => blanketPt(u * 2 - 1, v * 2 - 1, 0.0000), { uv: (u, v) => [u * 2.2, v * 1.8], up: true }));
@@ -844,7 +945,6 @@ export function rockingHorse(kit, x = 0, z = 0, ry = 0) {
     }
     kit.add('saddleVelvet', [blkOut, blkIn, ...blkEdges], velvetCol);
 
-    // Layer 2: двойная замкнутая золотая кайма + 4 кисточки
     const borderLoop = (inset, rTube, extraOff) => {
       const pts = [], N = 84;
       const perim = t => {
@@ -874,7 +974,7 @@ export function rockingHorse(kit, x = 0, z = 0, ry = 0) {
       ...tassels,
     ], goldTrim);
 
-    // Layer 3: ПЛОСКАЯ кожаная подпруга + открытые латунные пряжки (det = +1)
+    // Плоская кожаная подпруга + открытые латунные пряжки
     const GIRTH_W = 0.24;
     const GIRTH_V = BLANKET_V_CTR + GIRTH_W * BLANKET_V_HALF;
     const girthSamples = [], girthN = 52;
@@ -911,7 +1011,7 @@ export function rockingHorse(kit, x = 0, z = 0, ry = 0) {
       for (const g of parts) { g.applyMatrix4(mBuck); buckleMetals.push(g); }
     }
 
-    // Layer 4: ЦЕЛЬНОЕ ЗАМКНУТОЕ ОБЪЁМНОЕ СТЁГАНОЕ СЕДЛО
+    // Цельное объёмное стёганое седло
     const saddleBoundaryUW = ang => {
       const ca = Math.cos(ang), sa = Math.sin(ang);
       const absC = Math.abs(ca), absS = Math.abs(sa), n = 2.55;
@@ -930,8 +1030,8 @@ export function rockingHorse(kit, x = 0, z = 0, ry = 0) {
       const n = blanketNormal(u, w);
       const seatBand = smooth(0.46, 0.14, Math.abs(u));
       const wNorm = clamp(w / 0.64, -1, 1);
-      const cantle = 0.028 * Math.pow(Math.max(0, -wNorm), 2.15) * seatBand * smooth(0.25, 0.92, rad);
-      const pommel = 0.021 * Math.pow(Math.max(0,  wNorm), 2.15) * seatBand * smooth(0.25, 0.92, rad);
+      const cantle = 0.029 * Math.pow(Math.max(0, -wNorm), 2.15) * seatBand * smooth(0.25, 0.92, rad);
+      const pommel = 0.022 * Math.pow(Math.max(0,  wNorm), 2.15) * seatBand * smooth(0.25, 0.92, rad);
       if (top) {
         const seatPad = 0.0085 * (1 - rad * rad * 0.65) * seatBand;
         const kneeRoll = 0.0055 * bump(Math.abs(u) - 0.38, 0.14) * bump(w - 0.24, 0.18) * smooth(1.0, 0.78, rad);
@@ -961,10 +1061,9 @@ export function rockingHorse(kit, x = 0, z = 0, ry = 0) {
     }
     const saddleWeltGeo = closedTube(weltPts, 0.0046, 7, { uvScale: [1, 10] });
 
-    // Шнеллерные кожаные юбочки (skirts) сидят СТРОГО ПОВЕРХ saddlePt, а путлища выходят ровно ИЗ-ПОД них!
     const skirtGeos = [], stirrupStraps = [], stirrupMetals = [];
     for (const s of [-1, 1]) {
-      const angSk = s > 0 ? 0.06 : PI - 0.06; // точно на w ≈ 0.06
+      const angSk = s > 0 ? 0.06 : PI - 0.06;
       const radSk = 0.54;
       const [uSk, wSk] = saddleBoundaryUW(angSk);
       const snSk = blanketNormal(uSk * radSk, wSk * radSk);
@@ -976,20 +1075,18 @@ export function rockingHorse(kit, x = 0, z = 0, ry = 0) {
       sk.applyMatrix4(mSk);
       skirtGeos.push(sk);
 
-      // Layer 5: ПЛОСКОЕ путлище выходит строго ИЗ-ПОД юбочки и скользит ПОВЕРХ крыла, ранта, попоны и золотой каймы!
-      const p0 = pSkSurf.clone().addScaledVector(snSk, 0.0018); // прямо под юбочкой (0 протыкания кожи седла!)
+      const p0 = pSkSurf.clone().addScaledVector(snSk, 0.0018);
       const pMidFlap = saddlePt(angSk, 0.80, true).addScaledVector(blanketNormal(uSk * 0.80, wSk * 0.80), 0.0028);
       const pWelt = saddlePt(angSk, 1.00, true).addScaledVector(blanketNormal(uSk, wSk), 0.0048);
-      const wStrap = wSk;
-      const pBlkMid = blanketPt(s * 0.78, wStrap, 0.0185);
-      const pBlkEdge = blanketPt(s * 0.97, wStrap, 0.0155);
+      const pBlkMid = blanketPt(s * 0.78, wSk, 0.0185);
+      const pBlkEdge = blanketPt(s * 0.97, wSk, 0.0155);
       const xHang = pBlkEdge.x + s * 0.0045, zHang = pBlkEdge.z;
-      const pFoot = V(xHang, 0.412, zHang);
+      const pFoot = V(xHang, 0.416, zHang);
 
       const strapCrv = new THREE.CatmullRomCurve3([p0, pMidFlap, pWelt, pBlkMid, pBlkEdge, pFoot], false, 'centripetal').getPoints(20);
       stirrupStraps.push(flatStrap(strapCrv.map(pt => ({ p: pt, n: V(s, 0.14, 0).normalize() })), 0.0095, 0.0028, { uvScale: [1, 8] }));
 
-      const syTop = 0.412, syFoot = 0.382;
+      const syTop = 0.416, syFoot = 0.386;
       stirrupMetals.push(
         bar(0.006, 0.007, 0.014, [xHang, syTop, zHang], [0, 0, 0], 0.0015),
         put(new THREE.TorusGeometry(0.021, 0.0027, 7, 20, PI), [xHang, syFoot + 0.007, zHang], [0, PI * 0.5, 0]),
@@ -1002,7 +1099,6 @@ export function rockingHorse(kit, x = 0, z = 0, ry = 0) {
     kit.add('saddleLeather', [saddleTop, saddleBot], leatherCol);
     kit.add('saddleLeather', [saddleWeltGeo, ...skirtGeos], leatherDark);
 
-    // Латунные обойные гвоздики ровно на поверхности задней луки
     const saddleStuds = [];
     for (let i = -5; i <= 5; i++) {
       const ang = -PI * 0.5 + (i / 5) * 0.72;
@@ -1012,8 +1108,38 @@ export function rockingHorse(kit, x = 0, z = 0, ry = 0) {
       saddleStuds.push(ball(0.0033, [p.x, p.y, p.z], 8));
     }
 
+    // 5b. Высокий усадебный кожаный нагрудник (breastcollar) с латунной розеткой-медальоном на груди:
+    // идёт ВЫСОКО по груди и верхней лопатке прямо к передней луке седла (СТРОГО выше плечевых суставов — 0 клиппинга с ногами!)
+    const breastStraps = [], breastMetals = [];
+    {
+      const chestBossV = 0.752;
+      const bossP = bodyNeckAt(chestBossV, PI, 0.0050);
+      const bossN = bodyNeckNormal(chestBossV, PI);
+      const bossQ = new THREE.Quaternion().setFromUnitVectors(V(0, 1, 0), bossN);
+      const bossGeo = lathe([
+        [0, 0], [0.0145, 0], [0.0140, 0.0022], [0.0110, 0.0040],
+        [0.0076, 0.0046], [0.0040, 0.0068], [0, 0.0078],
+      ], 18);
+      bossGeo.applyMatrix4(new THREE.Matrix4().compose(bossP, bossQ, V(1, 1, 1)));
+      breastMetals.push(bossGeo);
+
+      for (const s of [-1, 1]) {
+        const samp = [];
+        const stepsB = 18;
+        for (let k = 0; k <= stepsB; k++) {
+          const f = k / stepsB;
+          // Дуга строго ВЫШЕ плечевого наплыва: от центра груди (v=0.752, a=PI) вверх-назад к передней кромке попоны (v=0.592, a=0.72)!
+          const vB = lerp(chestBossV, 0.592, Math.pow(f, 0.88));
+          const aB = s * lerp(PI, 0.72, Math.pow(f, 0.72));
+          const off = lerp(0.0042, 0.0115, smooth(0.68, 1.0, f));
+          samp.push({ p: bodyNeckAt(vB, aB, off), n: bodyNeckNormal(vB, aB) });
+        }
+        breastStraps.push(flatStrap(samp, 0.0095, 0.0026, { closed: false, uvScale: [1, 10] }));
+      }
+    }
+
     // =========================================================================
-    // 6. ИЗЯЩНАЯ ПЛОСКАЯ КОЖАНАЯ УЗДЕЧКА, ЛАТУННЫЕ РОЗЕТКИ, ТРЕНЗЕЛЬ И ПОВОДЬЯ
+    // 6. ИЗЯЩНАЯ ПЛОСКАЯ УЗДЕЧКА, ЛАТУННЫЕ РОЗЕТКИ, ТРЕНЗЕЛЬ И ПОВОДЬЯ
     // =========================================================================
     const bridleStraps = [];
     const bridleOff = 0.0024;
@@ -1028,7 +1154,7 @@ export function rockingHorse(kit, x = 0, z = 0, ry = 0) {
       }
       bridleStraps.push(flatStrap(samp, 0.0076, 0.0024, { closed: true, uvScale: [1, 10] }));
     }
-    // Затылочный ремень (crownpiece) — чисто огибает затылок позади ушек от розетки до розетки
+    // Затылочный ремень (crownpiece)
     {
       const samp = [];
       for (let i = 0; i <= 18; i++) {
@@ -1038,31 +1164,42 @@ export function rockingHorse(kit, x = 0, z = 0, ry = 0) {
       }
       bridleStraps.push(flatStrap(samp, 0.0076, 0.0024, { closed: false, uvScale: [1, 10] }));
     }
-    // Подбородный ремень (throatlatch) — непрерывная мягкая петля под горлом от розетки до розетки
-    // строго СНАРУЖИ нижнего края ганаша (y = 0.833) и передней линии шеи (z = 0.336) — 0 обрывов и 0 врезаний!
+    // Подбородный ремень (throatlatch): мягко и непрерывно огибает ганаш снаружи и проходит свободно под горлом!
     {
+      const neckThroat = bodyNeckAt(0.915, PI, 0.010);
+      const jowlBot = headAt(0.25, PI, 0.014);
+      const botY = Math.min(jowlBot.y, neckThroat.y) - 0.012;
+      const botZ = Math.max(jowlBot.z, neckThroat.z) + 0.014;
+      const sideHi = s => {
+        const p = headAt(0.195, s * 1.72, 0.008);
+        return V(p.x + s * 0.004, p.y, p.z);
+      };
+      const sideLo = s => {
+        const p = headAt(0.265, s * 2.15, 0.014);
+        return V(p.x + s * 0.010, Math.min(p.y, botY + 0.022), Math.max(p.z, botZ - 0.004));
+      };
       const tlCtrl = [
-        headAt(0.160, -1.36, bridleOff + 0.0012),    // правая латунная розетка (-X)
-        headAt(0.215, -1.96, bridleOff + 0.0045),    // чисто огибает правый ганаш снаружи
-        V(-0.044, 0.844, 0.334),                     // мягкий спуск точно под правым краем ганаша
-        V(-0.024, 0.822, 0.346),                     // плавный переход под горловую впадину
-        V( 0.000, 0.816, 0.352),                     // свободная естественная петля под горлом (ниже ганаша и перед шеей!)
-        V( 0.024, 0.822, 0.346),                     // плавный симметричный подъём
-        V( 0.044, 0.844, 0.334),                     // под левым краем ганаша
-        headAt(0.215,  1.96, bridleOff + 0.0045),    // чисто огибает левый ганаш снаружи
-        headAt(0.160,  1.36, bridleOff + 0.0012),    // левая латунная розетка (+X)
+        headAt(0.160, -1.36, bridleOff + 0.0014),
+        sideHi(-1),
+        sideLo(-1),
+        V(-0.028, botY + 0.004, botZ + 0.004),
+        V( 0.000, botY,         botZ + 0.008),
+        V( 0.028, botY + 0.004, botZ + 0.004),
+        sideLo(1),
+        sideHi(1),
+        headAt(0.160,  1.36, bridleOff + 0.0014),
       ];
       const tlPts = new THREE.CatmullRomCurve3(tlCtrl, false, 'centripetal').getPoints(30);
       const tlSamp = tlPts.map((pt, i) => {
         const f = i / 30;
         const side = f < 0.5 ? -1 : 1;
         const mid = Math.sin(f * PI);
-        const n = V(side * (1 - 0.88 * mid), -0.78 * mid, 0.50 * mid + 0.12).normalize();
+        const n = V(side * (1 - 0.88 * mid), -0.78 * mid, 0.55 * mid + 0.12).normalize();
         return { p: pt, n };
       });
-      bridleStraps.push(flatStrap(tlSamp, 0.0066, 0.0022, { closed: false, uvScale: [1, 10] }));
+      bridleStraps.push(flatStrap(tlSamp, 0.0064, 0.0022, { closed: false, uvScale: [1, 10] }));
     }
-    // Налобник (browband) — от розетки до розетки
+    // Налобник (browband)
     {
       const samp = [];
       for (let i = 0; i <= 14; i++) {
@@ -1072,7 +1209,7 @@ export function rockingHorse(kit, x = 0, z = 0, ry = 0) {
       }
       bridleStraps.push(flatStrap(samp, 0.0076, 0.0024, { closed: false, uvScale: [1, 10] }));
     }
-    // Нащёчные ремни — от височных розеток точно к трензельным кольцам
+    // Нащёчные ремни
     for (const s of [-1, 1]) {
       const kPts = [[0.155, 1.37], [0.29, 1.48], [0.47, 1.50], [0.67, 1.56], [0.81, 1.78]];
       const resampled = new THREE.CatmullRomCurve3(kPts.map(([q, a]) => headAt(q, s * a, bridleOff + 0.0006)), false, 'centripetal').getPoints(18);
@@ -1083,19 +1220,19 @@ export function rockingHorse(kit, x = 0, z = 0, ry = 0) {
       bridleStraps.push(flatStrap(samp, 0.0072, 0.0024, { closed: false, uvScale: [1, 10] }));
     }
 
-    // Поводья: мягкая естественная дуга, чисто скользящая ПОВЕРХ выпуклости гривы на -X (0 провалов в гриву!) и лежащая на холке!
+    // Поводья: мягкая дуга чисто ПОВЕРХ пышной гривы (−X) и ровно на холке!
     {
       const reinCtrl = [
-        headAt(0.81, -1.78, 0.005),       // правое трензельное кольцо (-X)
-        bodyNeckAt(0.89, -1.42, 0.038),   // чисто ПОВЕРХ верхней части гривы (-X)
-        bodyNeckAt(0.81, -1.04, 0.044),   // чисто ПОВЕРХ самой выпуклой середины гривы (-X)
-        bodyNeckAt(0.73, -0.68, 0.034),   // чисто ПОВЕРХ нижней волны гривы!
-        bodyNeckAt(0.688, -0.38, 0.012),  // плавно спускается на холку позади гривы, впереди попоны
-        bodyNeckAt(0.672,  0.00, 0.0040), // естественно лежит на гребне холки (0 парения!)
-        bodyNeckAt(0.688,  0.46, 0.008),  // гладкий левый бок шеи (+X)
-        bodyNeckAt(0.79,  1.15, 0.012),
-        bodyNeckAt(0.89,  1.42, 0.012),
-        headAt(0.81,  1.78, 0.005),       // левое трензельное кольцо (+X)
+        headAt(0.81, -1.78, 0.005),
+        bodyNeckAt(0.88, -1.52, 0.044),
+        bodyNeckAt(0.80, -1.16, 0.050),
+        bodyNeckAt(0.72, -0.72, 0.038),
+        bodyNeckAt(0.674, -0.36, 0.012),
+        bodyNeckAt(0.662,  0.00, 0.0045),
+        bodyNeckAt(0.674,  0.46, 0.010),
+        bodyNeckAt(0.79,  1.15, 0.014),
+        bodyNeckAt(0.88,  1.45, 0.014),
+        headAt(0.81,  1.78, 0.005),
       ];
       const rCrv = new THREE.CatmullRomCurve3(reinCtrl, false, 'centripetal').getPoints(48);
       const rSamp = rCrv.map((pt, i) => {
@@ -1107,7 +1244,7 @@ export function rockingHorse(kit, x = 0, z = 0, ry = 0) {
       bridleStraps.push(flatStrap(rSamp, 0.0072, 0.0024, { closed: false, uvScale: [1, 14] }));
     }
 
-    kit.add('hide', [girthStrap, ...stirrupStraps, ...bridleStraps], tackCol);
+    kit.add('hide', [girthStrap, ...stirrupStraps, ...breastStraps, ...bridleStraps], tackCol);
 
     const bridleMetals = [];
     for (const s of [-1, 1]) {
@@ -1115,39 +1252,64 @@ export function rockingHorse(kit, x = 0, z = 0, ry = 0) {
       const browP = headAt(0.162, s * 1.36, 0.0046);
       const browN = headNormal(0.162, s * 1.36);
       const rosQ = new THREE.Quaternion().setFromUnitVectors(V(0, 1, 0), browN);
-      const rosGeo = lathe([[0, 0], [0.0080, 0], [0.0076, 0.0018], [0.0052, 0.0036], [0, 0.0046]], 14);
+      const rosGeo = lathe([[0, 0], [0.0085, 0], [0.0080, 0.0018], [0.0055, 0.0038], [0, 0.0048]], 14);
       rosGeo.applyMatrix4(new THREE.Matrix4().compose(browP, rosQ, V(1, 1, 1)));
       bridleMetals.push(
-        put(new THREE.TorusGeometry(0.0115, 0.0022, 7, 20), [bitP.x, bitP.y - 0.003, bitP.z], [0, PI * 0.5, 0]),
+        put(new THREE.TorusGeometry(0.0120, 0.0023, 7, 20), [bitP.x, bitP.y - 0.003, bitP.z], [0, PI * 0.5, 0]),
         rosGeo,
       );
     }
-    kit.add('metal', [...saddleStuds, ...buckleMetals, ...stirrupMetals, ...bridleMetals], BRASS);
+    kit.add('metal', [...saddleStuds, ...buckleMetals, ...stirrupMetals, ...breastMetals, ...bridleMetals], BRASS);
 
     // =========================================================================
-    // 7. ПОЛОЗЬЯ КАЧАЛКИ (точная парабола y_bot(z) = 0.012 + 0.20 * z^2)
+    // 7. ФИГУРНЫЕ КАРЕТНЫЕ ПОЛОЗЬЯ С ВОЛЮТАМИ И ЗОЛОТОЙ ЦИРОВКОЙ
     // =========================================================================
-    const rail = [];
-    const railH = zPos => 0.056 + 0.012 * Math.pow(Math.max(0, (Math.abs(zPos) - 0.45) / 0.11), 2);
+    const rail = [], railStripe = [], railBolts = [];
+    const railH = zPos => {
+      const a = Math.abs(zPos);
+      const tipCurl = 0.022 * Math.pow(smooth(0.42, 0.56, a), 1.55) * (1 - 0.30 * smooth(0.535, 0.56, a));
+      const waist = -0.004 * Math.cos((a / 0.56) * PI);
+      return 0.056 + waist + tipCurl;
+    };
     for (const s of [-1, 1]) {
       const cx = s * 0.118;
       rail.push(
-        sheet(1, 38, (u, v) => { const zz = (v - 0.5) * 1.12, y = 0.012 + zz * zz * 0.20; return V(cx + (u - 0.5) * 0.034, y + railH(zz), zz); }, { up: true }),
-        sheet(1, 38, (u, v) => { const zz = (v - 0.5) * 1.12, y = 0.012 + zz * zz * 0.20; return V(cx + 0.017, y + u * railH(zz), zz); }),
-        sheet(1, 38, (u, v) => { const zz = (0.5 - v) * 1.12, y = 0.012 + zz * zz * 0.20; return V(cx - 0.017, y + u * railH(zz), zz); }),
-        sheet(1, 38, (u, v) => { const zz = (0.5 - v) * 1.12, y = 0.012 + zz * zz * 0.20; return V(cx + (u - 0.5) * 0.034, y, zz); }),
+        sheet(1, 44, (u, v) => { const zz = (v - 0.5) * 1.12, y = 0.012 + zz * zz * 0.20; return V(cx + (u - 0.5) * 0.034, y + railH(zz), zz); }, { up: true }),
+        sheet(1, 44, (u, v) => { const zz = (v - 0.5) * 1.12, y = 0.012 + zz * zz * 0.20; return V(cx + 0.017, y + u * railH(zz), zz); }),
+        sheet(1, 44, (u, v) => { const zz = (0.5 - v) * 1.12, y = 0.012 + zz * zz * 0.20; return V(cx - 0.017, y + u * railH(zz), zz); }),
+        sheet(1, 44, (u, v) => { const zz = (0.5 - v) * 1.12, y = 0.012 + zz * zz * 0.20; return V(cx + (u - 0.5) * 0.034, y, zz); }),
         put(plane(0.034, railH(0.56), 0, 0, 0, false), [cx, 0.012 + 0.56 * 0.56 * 0.20 + railH(0.56) * 0.5,  0.56], [0, 0, 0]),
         put(plane(0.034, railH(0.56), 0, 0, 0, false), [cx, 0.012 + 0.56 * 0.56 * 0.20 + railH(0.56) * 0.5, -0.56], [0, PI, 0]),
       );
+      for (const ez of [-1, 1]) {
+        const zEnd = ez * 0.556;
+        const yTopEnd = 0.012 + zEnd * zEnd * 0.20 + railH(zEnd);
+        rail.push(put(new THREE.CylinderGeometry(0.014, 0.014, 0.034, 14), [cx, yTopEnd - 0.008, zEnd], [0, 0, PI * 0.5]));
+        railBolts.push(ball(0.0046, [cx + s * 0.017, yTopEnd - 0.008, zEnd], 8));
+      }
+      const stripePts = [];
+      for (let i = 0; i <= 34; i++) {
+        const zz = lerp(-0.53, 0.53, i / 34);
+        const yMid = 0.012 + zz * zz * 0.20 + railH(zz) * 0.52;
+        stripePts.push(V(cx + s * 0.0176, yMid, zz));
+      }
+      railStripe.push(tube(stripePts, 0.0018, 5, { uvScale: [1, 12] }));
     }
-    for (const zz of [Z_REAR, -0.13, 0.15, Z_FRONT]) {
-      rail.push(bar(0.270, 0.020, 0.064, [0, 0.074 + zz * zz * 0.20, zz], [0, 0, 0], 0.005));
+
+    for (const [zz, depth] of [[Z_TREAD_R, 0.090], [-0.14, 0.056], [0.15, 0.056], [Z_TREAD_F, 0.090]]) {
+      const yT = 0.074 + zz * zz * 0.20;
+      rail.push(bar(0.270, 0.020, depth, [0, yT, zz], [0, 0, 0], 0.005));
+      for (const s of [-1, 1]) {
+        railBolts.push(ball(0.0042, [s * 0.118, yT + 0.010, zz], 8));
+      }
     }
-    kit.add('rockerWood', rail, C('#5b7466'));
+    kit.add('rockerWood', rail, C('#4f695b'));
+    kit.add('saddleTrim', railStripe, goldTrim);
+    kit.add('metal', railBolts, BRASS);
   });
 }
 
-/** Живая лошадка-качалка: математически точное качение параболических полозьев по полу БЕЗ проскальзывания и БЕЗ единого миллиметра провала в пол! */
+/** Живая лошадка-качалка: математически точное качение параболических полозьев по полу БЕЗ проскальзывания и БЕЗ провала в пол! */
 export function rockingHorseLive(R, { onCreak, materials = null } = {}) {
   const k = new Kit();
   rockingHorse(k, 0, 0, 0);
