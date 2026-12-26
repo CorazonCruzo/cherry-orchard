@@ -261,12 +261,17 @@ for mat in bpy.data.materials:
     name = mat.name
     bin_name = name.split('_')[0] if '_' in name else name
     base_col = tuple(bsdf.inputs['Base Color'].default_value)
+    # Цвет для стабильного режима Workbench (Solid + Texture) — чтобы все цветные детали
+    # (попона, седло, барабан, кукла, полозья, латунь) выглядели ярко без EEVEE!
+    mat.diffuse_color = (base_col[0], base_col[1], base_col[2], 1.0)
+    mat.roughness = 0.45
 
     if bin_name == 'print':
         set_input(bsdf, 'Roughness', 0.62)
         if IMG_SHEET:
             t = nt.nodes.new('ShaderNodeTexImage')
             t.image = IMG_SHEET
+            nt.nodes.active = t
             nt.links.new(mul_tex_with_color(nt, t.outputs['Color'], base_col), bsdf.inputs['Base Color'])
 
     elif bin_name == 'weave':
@@ -274,6 +279,7 @@ for mat in bpy.data.materials:
         if IMG_WEAVE:
             t = nt.nodes.new('ShaderNodeTexImage')
             t.image = IMG_WEAVE
+            nt.nodes.active = t
             nt.links.new(mul_tex_with_color(nt, t.outputs['Color'], base_col), bsdf.inputs['Base Color'])
 
     elif bin_name == 'cloth':
@@ -283,51 +289,66 @@ for mat in bpy.data.materials:
             t.image = IMG_LINEN
             nt.links.new(make_uv(nt, (4.0, 4.0, 1.0)), t.inputs['Vector'])
             nt.links.new(mul_tex_with_color(nt, t.outputs['Color'], base_col, factor=0.55), bsdf.inputs['Base Color'])
+            # Для цветной ткани (платье куклы, барабан) оставляем цвет base_col активным в Workbench,
+            # а для белой льняной ткани показываем текстуру льна
+            if base_col[0] > 0.72 and base_col[1] > 0.70 and base_col[2] > 0.62:
+                nt.nodes.active = t
 
     elif bin_name == 'pillowLace':
         set_input(bsdf, 'Roughness', 0.92)
         if IMG_LACE_EDGE:
             t = nt.nodes.new('ShaderNodeTexImage')
             t.image = IMG_LACE_EDGE
+            nt.nodes.active = t
             nt.links.new(t.outputs['Color'], bsdf.inputs['Base Color'])
             nt.links.new(t.outputs['Alpha'], bsdf.inputs['Alpha'])
 
     elif bin_name == 'sheer':
         set_input(bsdf, 'Roughness', 0.92)
+        mat.diffuse_color = (0.96, 0.95, 0.91, 0.45)
         if IMG_CURTAIN:
             t = nt.nodes.new('ShaderNodeTexImage')
             t.image = IMG_CURTAIN
+            nt.nodes.active = t
             nt.links.new(t.outputs['Color'], bsdf.inputs['Base Color'])
             nt.links.new(t.outputs['Alpha'], bsdf.inputs['Alpha'])
 
     elif bin_name == 'gauze':
         set_input(bsdf, 'Roughness', 0.92)
         set_input(bsdf, 'Alpha', 0.44)
+        mat.diffuse_color = (0.95, 0.93, 0.89, 0.42)
 
     elif bin_name == 'metal':
         set_input(bsdf, 'Metallic', 0.90)
         set_input(bsdf, 'Roughness', 0.28)
+        mat.metallic = 0.85
+        mat.roughness = 0.28
 
     elif bin_name == 'iron':
         set_input(bsdf, 'Metallic', 0.65)
         set_input(bsdf, 'Roughness', 0.50)
+        mat.metallic = 0.55
 
     elif bin_name == 'glass':
         set_input(bsdf, 'Roughness', 0.05)
         set_input(bsdf, ['Transmission Weight', 'Transmission'], 0.85)
         set_input(bsdf, 'Alpha', 0.22)
+        mat.diffuse_color = (0.85, 0.92, 0.95, 0.22)
 
     elif bin_name in ('china', 'enamel'):
         set_input(bsdf, 'Roughness', 0.24 if bin_name == 'china' else 0.32)
         set_input(bsdf, ['Coat Weight', 'Clearcoat'], 0.35)
+        mat.roughness = 0.24
 
     elif bin_name == 'saddleVelvet':
         set_input(bsdf, 'Roughness', 0.88)
         set_input(bsdf, ['Sheen Weight', 'Sheen'], 0.90)
+        mat.roughness = 0.88
 
     elif bin_name == 'saddleTrim':
         set_input(bsdf, 'Metallic', 0.58)
         set_input(bsdf, 'Roughness', 0.34)
+        mat.metallic = 0.55
 
     elif bin_name in ('saddleLeather', 'hide', 'horseHoof', 'rockerWood'):
         set_input(bsdf, 'Roughness', 0.42)
@@ -338,11 +359,13 @@ for mat in bpy.data.materials:
         if IMG_HAIR:
             t = nt.nodes.new('ShaderNodeTexImage')
             t.image = IMG_HAIR
+            nt.nodes.active = t
             nt.links.new(mul_tex_with_color(nt, t.outputs['Color'], base_col), bsdf.inputs['Base Color'])
 
     elif bin_name == 'horseCoat':
         set_input(bsdf, 'Roughness', 0.44)
         set_input(bsdf, ['Coat Weight', 'Clearcoat'], 0.26)
+        mat.diffuse_color = (0.91, 0.89, 0.86, 1.0)
         tc = nt.nodes.new('ShaderNodeTexCoord')
         vor = nt.nodes.new('ShaderNodeTexVoronoi')
         vor.feature = 'F1'
@@ -362,6 +385,7 @@ for mat in bpy.data.materials:
         if IMG_WALNUT:
             t = nt.nodes.new('ShaderNodeTexImage')
             t.image = IMG_WALNUT
+            nt.nodes.active = t
             nt.links.new(mul_tex_with_color(nt, t.outputs['Color'], base_col, gain=2.35), bsdf.inputs['Base Color'])
 
     elif bin_name in ('oak', 'boards'):
@@ -370,6 +394,7 @@ for mat in bpy.data.materials:
         if IMG_OAK:
             t = nt.nodes.new('ShaderNodeTexImage')
             t.image = IMG_OAK
+            nt.nodes.active = t
             if bin_name == 'boards':
                 nt.links.new(make_uv(nt, (1.35, 1.35, 1.0)), t.inputs['Vector'])
             tint = base_col if bin_name == 'oak' else (0.78, 0.71, 0.60, 1.0)
@@ -380,6 +405,7 @@ for mat in bpy.data.materials:
         if IMG_RUG_NURSERY:
             t = nt.nodes.new('ShaderNodeTexImage')
             t.image = IMG_RUG_NURSERY
+            nt.nodes.active = t
             nt.links.new(t.outputs['Color'], bsdf.inputs['Base Color'])
             nt.links.new(t.outputs['Alpha'], bsdf.inputs['Alpha'])
 
@@ -388,6 +414,7 @@ for mat in bpy.data.materials:
         if IMG_ESTATE_ART:
             t = nt.nodes.new('ShaderNodeTexImage')
             t.image = IMG_ESTATE_ART
+            nt.nodes.active = t
             nt.links.new(t.outputs['Color'], bsdf.inputs['Base Color'])
 
     elif bin_name == 'floral':
@@ -395,6 +422,7 @@ for mat in bpy.data.materials:
         if IMG_WALLPAPER:
             t = nt.nodes.new('ShaderNodeTexImage')
             t.image = IMG_WALLPAPER
+            nt.nodes.active = t
             nt.links.new(make_uv(nt, (1.45, 1.45, 1.0)), t.inputs['Vector'])
             nt.links.new(t.outputs['Color'], bsdf.inputs['Base Color'])
 
