@@ -15,9 +15,9 @@ import { buildNursery, rockingHorseLive, spinningTopLive, yulaLive, nightLight }
 const CATALOG = [
   { id: 'Rocking_Horse',         label: 'Лошадка-качалка',     az: 0.72,  el: 0.22, motion: 'horse', note: 'Качается и подруливает (можно и стрелками ↑↓←→)' },
   { id: 'Cupboard',              label: 'Книжный шкаф',        az: 0.35,  el: 0.14, motion: null },
-  { id: 'Bed',                   label: 'Кровать и одеяло',    az: 0.95,  el: 0.32, motion: null },
-  { id: 'Bisque_Doll',           label: 'Кукла бисквитная',    az: 0.85,  el: 0.65, motion: null },
-  { id: 'Pillows',               label: 'Подушки',             az: 0.90,  el: 0.38, motion: null },
+  { id: 'Bed',                   label: 'Резная кровать',      az: 2.35,  el: 0.30, motion: null },
+  { id: 'Bed_Toys',              label: 'Мишка, зайчик и сказки', az: 2.25, el: 0.34, motion: null },
+  { id: 'Pillows',               label: 'Подушки',             az: 2.30,  el: 0.34, motion: null },
   { id: 'Chest_Of_Drawers',      label: 'Комод',               az: 1.15,  el: 0.22, motion: null },
   { id: 'Watercolor_Table',      label: 'Столик с акварелью',  az: 0.68,  el: 0.34, motion: null },
   { id: 'Nursery_Chair',         label: 'Детский стульчик',    az: 0.75,  el: 0.28, motion: null },

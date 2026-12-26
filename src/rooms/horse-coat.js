@@ -123,22 +123,22 @@ export function horseCoatMaterials() {
         float halo  = mix(haloL,  haloL  * .58 + haloF  * .42, isShoulder * .70);
 
         // Анатомические облака-маски: выразительный мраморный круп/бедро, нежный переход на боках и плече
-        vec2 dCroup  = (vec2(vObj.z, sY) - vec2(-.185, .585)) / vec2(.115, .118);
-        vec2 dThigh  = (vec2(vObj.z, sY) - vec2(-.205, .490)) / vec2(.085, .085);
-        vec2 dShldr  = (vec2(vObj.z, sY) - vec2( .145, .565)) / vec2(.080, .092);
-        vec2 dFlank  = (vec2(vObj.z, sY) - vec2(-.010, .520)) / vec2(.148, .064);
+        vec2 dCroup  = (vec2(vObj.z, sY) - vec2(-.195, .585)) / vec2(.125, .122);
+        vec2 dThigh  = (vec2(vObj.z, sY) - vec2(-.205, .485)) / vec2(.095, .092);
+        vec2 dShldr  = (vec2(vObj.z, sY) - vec2( .145, .565)) / vec2(.090, .096);
+        vec2 dFlank  = (vec2(vObj.z, sY) - vec2(-.010, .520)) / vec2(.155, .068);
 
         float envCroup = exp(-dot(dCroup, dCroup));
-        float envThigh = exp(-dot(dThigh, dThigh)) * .74;
-        float envShldr = exp(-dot(dShldr, dShldr)) * .72;
-        float envFlank = exp(-dot(dFlank, dFlank)) * .44;
+        float envThigh = exp(-dot(dThigh, dThigh)) * .78;
+        float envShldr = exp(-dot(dShldr, dShldr)) * .76;
+        float envFlank = exp(-dot(dFlank, dFlank)) * .46;
         float env = clamp(max(max(envCroup, envThigh), max(envShldr, envFlank)), 0., 1.);
 
         // Чистая тёплая слоновая кость на лебединой шее, передней груди, мордочке и нижнем животе
-        float notNeck  = 1. - smoothstep(.675, .748, vObj.y);
-        float notFront = 1. - smoothstep(.205, .262, vObj.z);
-        float notChest = 1. - (1. - smoothstep(.022, .068, abs(vObj.x))) * smoothstep(.09, .20, vObj.z);
-        float notBelly = smoothstep(.405, .480, vObj.y);
+        float notNeck  = 1. - smoothstep(.680, .755, vObj.y);
+        float notFront = 1. - smoothstep(.210, .272, vObj.z);
+        float notChest = 1. - (1. - smoothstep(.024, .072, abs(vObj.x))) * smoothstep(.09, .21, vObj.z);
+        float notBelly = smoothstep(.405, .482, vObj.y);
         float mask = env * notNeck * notFront * notChest * notBelly;
 
         // Антиалиасинг и тонкий атласный подмалёвок левкаса
@@ -147,19 +147,19 @@ export function horseCoatMaterials() {
         vec3 ivory = diffuseColor.rgb * (.965 + .06 * brush);
 
         // Воздушный жемчужно-серебристый подмалёвок и нежнейшие светящиеся перламутровые яблоки
-        vec3 doveMist  = ivory * vec3(.785, .792, .820);
-        vec3 silverNet = ivory * vec3(.720, .730, .762);
-        vec3 pearlGlow = ivory * vec3(1.065, 1.060, 1.040);
+        vec3 doveMist  = ivory * vec3(.775, .784, .815);
+        vec3 silverNet = ivory * vec3(.705, .718, .754);
+        vec3 pearlGlow = ivory * vec3(1.072, 1.066, 1.044);
 
-        vec3 col = mix(ivory, doveMist, mask * (.40 + .22 * mist));
-        col = mix(col, silverNet, halo * mask * .58);
-        col = mix(col, pearlGlow, pearl * mask * .68);
+        vec3 col = mix(ivory, doveMist, mask * (.42 + .22 * mist));
+        col = mix(col, silverNet, halo * mask * .62);
+        col = mix(col, pearlGlow, pearl * mask * .72);
 
-        // Деликатные «серые чулочки» к путовым суставам и бабкам + мягкий жемчужный бархат на кончике мордочки
-        float stocking = (1. - smoothstep(.135, .365, vObj.y)) * smoothstep(.04, .22, abs(vObj.z));
-        float muzzle = smoothstep(.405, .495, vObj.z) * smoothstep(.74, .82, vObj.y);
-        col = mix(col, col * vec3(.80, .795, .805), stocking * .38);
-        col = mix(col, col * vec3(.86, .84, .83), muzzle * .32);
+        // Деликатные «серые чулочки» к путовым суставам, бабкам и венчику + мягкий жемчужный бархат на кончике мордочки
+        float stocking = (1. - smoothstep(.132, .375, vObj.y)) * smoothstep(.04, .20, abs(vObj.z));
+        float muzzle = smoothstep(.410, .505, vObj.z) * smoothstep(.73, .83, vObj.y);
+        col = mix(col, col * vec3(.78, .775, .790), stocking * .42);
+        col = mix(col, col * vec3(.84, .815, .805), muzzle * .36);
 
         diffuseColor.rgb = col;
       }`,

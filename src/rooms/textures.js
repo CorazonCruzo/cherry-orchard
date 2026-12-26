@@ -609,3 +609,119 @@ export const barometerDialTex = () => once('barometerDialTex', () => {
   c.strokeStyle = '#5a421e'; c.lineWidth = 2; c.stroke();
   return tex(cv, { wrap: false });
 });
+
+/**
+ * Авторское тканое покрывало-плед русской усадьбы конца XIX века (1024×1024):
+ * натуральный небелёный вологодский лён с фактурной пряжей, деликатной стёжкой-мателассе
+ * и усадебными ткаными полосами-бордюрами в цветовой триаде М. Матюшина (Зорвед, IV тетрадь, табл. 25, 26, 30-2):
+ * овсяный лён (#e5dbc6), пыльный серо-голубой селадон (#7d9395), шалфей (#8e9c8a), сухая роза-мумия (#b8857d) и тёплая охра (#9c7b58).
+ */
+export const bedThrowTex = () => once('bedThrowTex', () => {
+  const S = 1024, [cv, c] = canvas(S, S), r = rng(1897);
+
+  // 1. Базовый небелёный лён с мягкой ручной неоднородностью окраса
+  c.fillStyle = '#e5dbc7';
+  c.fillRect(0, 0, S, S);
+
+  // 2. Тканые горизонтальные декоративные полосы усадебного жаккарда (вдоль X — бесшовно!)
+  const band = (y, h, col) => { c.fillStyle = col; c.fillRect(0, y, S, h); };
+
+  // Верхний и нижний акцентные бордюры
+  band(76, 12, 'rgba(104,132,136,.78)');
+  band(94, 5,  'rgba(176,118,110,.80)');
+  band(108, 36, 'rgba(108,136,140,.58)');
+  band(150, 5,  'rgba(176,118,110,.80)');
+  band(162, 10, 'rgba(148,114,78,.62)');
+
+  // Центральная широкая гобеленовая полоса (селадон + сухая роза + охристые нити)
+  band(376, 10, 'rgba(148,114,78,.64)');
+  band(392, 6,  'rgba(176,118,110,.84)');
+  band(404, 216, 'rgba(104,132,136,.72)');
+  band(432, 160, 'rgba(234,225,207,.44)');
+  band(468, 88,  'rgba(176,118,110,.50)');
+  band(626, 6,  'rgba(176,118,110,.84)');
+  band(638, 10, 'rgba(148,114,78,.64)');
+
+  // Нижний парный бордюр
+  band(854, 10, 'rgba(148,114,78,.62)');
+  band(870, 5,  'rgba(176,118,110,.80)');
+  band(882, 36, 'rgba(108,136,140,.58)');
+  band(924, 5,  'rgba(176,118,110,.80)');
+  band(938, 12, 'rgba(104,132,136,.78)');
+
+  // 3. Тканый ромбический русский орнамент в полосах (бесшовный шаг 64px)
+  const drawDiamondRow = (cy, step, rx, ry, strokeCol, fillCol, dotCol) => {
+    for (let x = step / 2; x < S + step; x += step) {
+      c.beginPath();
+      c.moveTo(x, cy - ry); c.lineTo(x + rx, cy); c.lineTo(x, cy + ry); c.lineTo(x - rx, cy);
+      c.closePath();
+      if (fillCol) { c.fillStyle = fillCol; c.fill(); }
+      c.strokeStyle = strokeCol; c.lineWidth = 2.4; c.stroke();
+      // Маленький внутренний стежок-розеточка
+      if (dotCol) {
+        c.fillStyle = dotCol;
+        c.beginPath(); c.arc(x, cy, 4.2, 0, TAU); c.fill();
+        c.beginPath(); c.arc(x - step / 2, cy, 3.0, 0, TAU); c.fill();
+      }
+    }
+  };
+  drawDiamondRow(125, 32, 12, 11, 'rgba(244,238,224,.78)', 'rgba(184,133,125,.42)', 'rgba(246,241,230,.85)');
+  drawDiamondRow(899, 32, 12, 11, 'rgba(244,238,224,.78)', 'rgba(184,133,125,.42)', 'rgba(246,241,230,.85)');
+  drawDiamondRow(512, 64, 26, 28, 'rgba(245,239,226,.82)', 'rgba(125,147,149,.48)', 'rgba(156,123,88,.72)');
+  drawDiamondRow(448, 32, 10, 9,  'rgba(156,123,88,.62)',  null, 'rgba(184,133,125,.66)');
+  drawDiamondRow(576, 32, 10, 9,  'rgba(156,123,88,.62)',  null, 'rgba(184,133,125,.66)');
+
+  // 4. Нежные тканые ботанические веточки (вишнёвые листики и бутоны) на светлых льняных полях
+  const drawSprig = (cx, cy, flip) => {
+    c.save(); c.translate(cx, cy); c.scale(flip, 1);
+    c.strokeStyle = 'rgba(140,154,136,.72)'; c.lineWidth = 2.2; c.lineCap = 'round';
+    c.beginPath(); c.moveTo(-26, 12); c.quadraticCurveTo(0, -6, 28, -10); c.stroke();
+    // Листочки шалфейного оттенка
+    const leaf = (lx, ly, ang, rx, ry) => {
+      c.save(); c.translate(lx, ly); c.rotate(ang);
+      c.fillStyle = 'rgba(142,156,138,.66)';
+      c.beginPath(); c.ellipse(0, 0, rx, ry, 0, 0, TAU); c.fill();
+      c.restore();
+    };
+    leaf(-12, 1, -.55, 9, 4.2);
+    leaf(6, -12, -.35, 9.5, 4.2);
+    leaf(10, 4, .45, 8.5, 4.0);
+    // Маленькие бутоны и цветки сухой розы и слоновой кости
+    c.fillStyle = 'rgba(184,133,125,.78)';
+    c.beginPath(); c.arc(27, -10, 5.2, 0, TAU); c.fill();
+    c.beginPath(); c.arc(-20, 10, 3.8, 0, TAU); c.fill();
+    c.fillStyle = 'rgba(247,242,232,.86)';
+    c.beginPath(); c.arc(27, -10, 2.2, 0, TAU); c.fill();
+    c.restore();
+  };
+  for (const rowY of [270, 754]) {
+    for (let i = 0; i < 8; i++) {
+      drawSprig(64 + i * 128, rowY + (i % 2 ? 12 : -12), i % 2 ? -1 : 1);
+    }
+  }
+
+  // 5. Тонкая ромбическая стёжка-мателассе на светлых полях (едва заметная светлая нить)
+  c.strokeStyle = 'rgba(255,251,242,.24)'; c.lineWidth = 1.2;
+  c.setLineDash([5, 5]);
+  for (let i = -S; i < S * 2; i += 48) {
+    c.beginPath(); c.moveTo(i, 0); c.lineTo(i + S, S); c.stroke();
+    c.beginPath(); c.moveTo(i, S); c.lineTo(i + S, 0); c.stroke();
+  }
+  c.setLineDash([]);
+
+  // 6. Натуральное ручное переплетение нитей основы и утка (узелки льна, тёплая патина)
+  for (let y = 0; y < S; y += 3) {
+    c.fillStyle = y % 6 === 0 ? 'rgba(108,92,72,.055)' : 'rgba(255,250,240,.065)';
+    c.fillRect(0, y, S, 1.3);
+  }
+  for (let x = 0; x < S; x += 4) {
+    c.fillStyle = x % 8 === 0 ? 'rgba(108,92,72,.048)' : 'rgba(255,250,240,.055)';
+    c.fillRect(x, 0, 1.3, S);
+  }
+  for (let i = 0; i < 6500; i++) {
+    const horiz = r() < .62;
+    c.fillStyle = r() < .5 ? 'rgba(116,98,76,.075)' : 'rgba(255,252,244,.095)';
+    c.fillRect(r() * S, r() * S, horiz ? r.range(4, 18) : r.range(1, 2.2), horiz ? r.range(1, 2.2) : r.range(4, 16));
+  }
+  return tex(cv, { wrap: true });
+});

@@ -99,6 +99,7 @@ try {
     const out = {
       'sheet.png':             texToDataUrl(rt.sheet_()),
       'weave.png':             texToDataUrl(rt.weave()),
+      'bed-throw.png':         texToDataUrl(rt.bedThrowTex()),
       'lace-edge.png':         texToDataUrl(wt.laceEdge()),
       'curtain-lace.png':      texToDataUrl(wt.curtainLace()),
       'linen-albedo.png':      texToDataUrl(lin.map),

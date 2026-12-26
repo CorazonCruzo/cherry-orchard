@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { std, phys, G, SQUEEZE_GLSL } from '../render/shading.js';
 import { wood, linen, brass, applyRep, curtainLace, laceEdge, straw, tex } from '../world/textures.js';
 import { ASSETS } from '../world/assets.js';
-import { parquet, damask, nurseryPaper, stripes, sheet_, weave, foxing, porcelainPlateTex, seniPlaidTex, barometerDialTex } from './textures.js';
+import { parquet, damask, nurseryPaper, stripes, sheet_, weave, foxing, porcelainPlateTex, seniPlaidTex, barometerDialTex, bedThrowTex } from './textures.js';
 import { paintPortrait } from './portrait.js';
 
 const memo = {}, once = (k, f) => memo[k] ??= f(), v2 = (a, b) => new THREE.Vector2(a, b), v3 = (...a) => new THREE.Vector3(...a), v4 = (...a) => new THREE.Vector4(...a);
@@ -235,6 +235,8 @@ export const R = {
   get tableRunner() { return once('tableRunner', () => { const l = linen(); return std({ map: ASSETS.tableRunner ?? weave(), normalMap: l.normalMap, normalScale: v2(.24, .24), roughness: .90, transparent: true, alphaTest: .14, side: THREE.DoubleSide, vertexColors: false }, { room: true, glow: { back: .24, fwd: .18, pow: 2.6 } }); }); },
   get print() { return once('print', () => std({ map: sheet_(), roughness: .66, side: THREE.DoubleSide, vertexColors: true }, { room: true, gloss: true })); },
   get weave() { return once('weave', () => { const l = linen(); return std({ map: weave(), roughness: .97, side: THREE.DoubleSide, vertexColors: true }, { room: true, uniforms: { tLinen: { value: l.map } }, fPars: 'uniform sampler2D tLinen; float gAO;', fColor: 'diffuseColor.rgb *= .74 + .32*texture2D(tLinen, vWPos.xz*vec2(4.5) + vWPos.y*2.8).r; if (vWPos.y < .03) diffuseColor.rgb *= mix(.36, 1., floorAO(vWPos.xz));' }); }); },
+  // Авторское натуральное тканое покрывало кровати в детской (Зорвед, IV тетрадь) с рельефом льняной нити
+  get bedThrow() { return once('bedThrow', () => { const l = linen(); return std({ map: bedThrowTex(), normalMap: l.normalMap, normalScale: v2(.36, .36), roughness: .94, side: THREE.DoubleSide, vertexColors: false }, { room: true, glow: { back: .16, fwd: .12, pow: 2.8 } }); }); },
   // Нежное ажурное кружево наволочек подушек (настоящие фестоны и прошва с прозрачностью, не плотный кусок ткани!)
   get pillowLace() { return once('pillowLace', () => std({ map: laceEdge(), transparent: true, alphaTest: .04, depthWrite: false, side: THREE.DoubleSide, roughness: .94, color: 0xfbf8f0 }, { room: true, glow: { back: .55, fwd: .45, pow: 2.2 } })); },
   // Полупрозрачная марля-кисея для детского сачка для бабочек

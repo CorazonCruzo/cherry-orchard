@@ -244,6 +244,7 @@ def mul_tex_with_color(nt, tex_sock, base_col, factor=1.0, gain=1.0):
 
 IMG_SHEET       = load_image('sheet.png', baked=True)
 IMG_WEAVE       = load_image('weave.png', baked=True)
+IMG_BED_THROW   = load_image('bed-throw.png', baked=True)
 IMG_LACE_EDGE   = load_image('lace-edge.png', baked=True)
 IMG_CURTAIN     = load_image('curtain-lace.png', baked=True)
 IMG_LINEN       = load_image('linen-albedo.png', baked=True)
@@ -282,17 +283,27 @@ for mat in bpy.data.materials:
             nt.nodes.active = t
             nt.links.new(mul_tex_with_color(nt, t.outputs['Color'], base_col), bsdf.inputs['Base Color'])
 
+    elif bin_name == 'bedThrow':
+        set_input(bsdf, 'Roughness', 0.92)
+        if IMG_BED_THROW:
+            t = nt.nodes.new('ShaderNodeTexImage')
+            t.image = IMG_BED_THROW
+            nt.nodes.active = t
+            nt.links.new(t.outputs['Color'], bsdf.inputs['Base Color'])
+
     elif bin_name == 'cloth':
         set_input(bsdf, 'Roughness', 0.90)
-        if IMG_LINEN:
+        # Для светлого натурального льна (простыня, одеяло, белая подушка) показываем фактуру льна,
+        # а для цветных тканей (мишка, селадоновая подушка, жилетка зайца, бант) не вешаем серый Image-нод,
+        # чтобы Workbench (Solid + Texture) показывал их настоящий живой цвет!
+        is_light_linen = (base_col[0] > 0.72 and base_col[1] > 0.70 and base_col[2] > 0.62
+                          and (max(base_col[:3]) - min(base_col[:3])) < 0.14)
+        if IMG_LINEN and is_light_linen:
             t = nt.nodes.new('ShaderNodeTexImage')
             t.image = IMG_LINEN
             nt.links.new(make_uv(nt, (4.0, 4.0, 1.0)), t.inputs['Vector'])
             nt.links.new(mul_tex_with_color(nt, t.outputs['Color'], base_col, factor=0.55), bsdf.inputs['Base Color'])
-            # Для цветной ткани (платье куклы, барабан) оставляем цвет base_col активным в Workbench,
-            # а для белой льняной ткани показываем текстуру льна
-            if base_col[0] > 0.72 and base_col[1] > 0.70 and base_col[2] > 0.62:
-                nt.nodes.active = t
+            nt.nodes.active = t
 
     elif bin_name == 'pillowLace':
         set_input(bsdf, 'Roughness', 0.92)
