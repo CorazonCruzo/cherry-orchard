@@ -535,3 +535,77 @@ export const porcelainPlateTex = () => once('porcelainPlateTex', () => {
 
   return tex(cv, { wrap: false });
 });
+
+/** Антикварный шерстяной дорожный плед в спокойную кремово-овсяную клетку (для сундука в сенях в духе Ясной Поляны). */
+export const seniPlaidTex = () => once('seniPlaidTex', () => {
+  const S = 512, [cv, c] = canvas(S, S), r = rng(712);
+  c.fillStyle = '#ddd3be'; c.fillRect(0, 0, S, S);
+  // Мягкие тканые полосы крупной усадебной клетки (тёплый овсяный, песочный и мягкий орехово-тауповый)
+  const stripes = [
+    { pos: 0, w: 34, col: 'rgba(136,114,88,.34)' },
+    { pos: 46, w: 10, col: 'rgba(120,98,74,.28)' },
+    { pos: 128, w: 42, col: 'rgba(154,134,106,.24)' },
+    { pos: 184, w: 10, col: 'rgba(116,120,102,.24)' },
+    { pos: 256, w: 34, col: 'rgba(136,114,88,.34)' },
+    { pos: 302, w: 10, col: 'rgba(120,98,74,.28)' },
+    { pos: 384, w: 42, col: 'rgba(154,134,106,.24)' },
+    { pos: 440, w: 10, col: 'rgba(116,120,102,.24)' },
+  ];
+  for (const s of stripes) {
+    c.fillStyle = s.col;
+    c.fillRect(s.pos, 0, s.w, S);
+    c.fillRect(0, s.pos, S, s.w);
+  }
+  // Тончайшее саржевое переплетение шерстяной нити
+  c.strokeStyle = 'rgba(255,250,240,.14)'; c.lineWidth = 1.2;
+  for (let i = -S; i < S * 2; i += 6) {
+    c.beginPath(); c.moveTo(i, 0); c.lineTo(i + S, S); c.stroke();
+  }
+  for (let i = 0; i < 3200; i++) {
+    c.fillStyle = r() < .5 ? 'rgba(92,74,54,.08)' : 'rgba(255,252,244,.10)';
+    c.fillRect(r() * S, r() * S, r.range(2, 10), r.range(1, 2.5));
+  }
+  return tex(cv, { wrap: true });
+});
+
+/** Старинный русский настенный барометр-анероид конца XIX века (эмалевый циферблат со шкалой давления). */
+export const barometerDialTex = () => once('barometerDialTex', () => {
+  const S = 512, [cv, c] = canvas(S, S), cx = S / 2, cy = S / 2, R = S * .46;
+  c.fillStyle = '#ede5d2'; c.fillRect(0, 0, S, S);
+  const bg = c.createRadialGradient(cx, cy, 12, cx, cy, R);
+  bg.addColorStop(0, '#f4eedf'); bg.addColorStop(.78, '#eae0ca'); bg.addColorStop(1, '#d3c4a6');
+  c.fillStyle = bg; c.beginPath(); c.arc(cx, cy, R, 0, TAU); c.fill();
+  // Концентрические тонкие круги шкалы
+  c.strokeStyle = '#2d261e'; c.lineWidth = 2.2;
+  for (const fr of [.93, .84, .68, .28]) { c.beginPath(); c.arc(cx, cy, R * fr, 0, TAU); c.stroke(); }
+  // Деления шкалы давления (710..790 мм рт. ст. по верхней дуге)
+  for (let i = 0; i <= 80; i++) {
+    const a = (-2.35 + (i / 80) * 4.70) - Math.PI / 2;
+    const major = i % 10 === 0, mid = i % 5 === 0;
+    const r0 = R * (major ? .76 : mid ? .80 : .84), r1 = R * .92;
+    c.strokeStyle = '#262018'; c.lineWidth = major ? 2.6 : mid ? 1.8 : 1.1;
+    c.beginPath(); c.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0); c.lineTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1); c.stroke();
+  }
+  // Подписи старой орфографией вдоль верхней дуги
+  c.fillStyle = '#2a221a'; c.textAlign = 'center'; c.textBaseline = 'middle';
+  const labels = [[-1.65, 'БУРЯ'], [-.92, 'ДОЖДЬ'], [0, 'ПЕРЕМѢННО'], [.95, 'ЯСНО'], [1.65, 'СУШЬ']];
+  c.font = `600 18px ${SERIF}`;
+  for (const [ang, txt] of labels) {
+    c.save(); c.translate(cx, cy); c.rotate(ang); c.fillText(txt, 0, -R * .57); c.restore();
+  }
+  c.font = `italic 15px ${SERIF}`;
+  c.fillStyle = '#4e4234'; c.fillText('Барометръ-Анероидъ', cx, cy + R * .48);
+  // Центральная латунная розетка и две тонкие стрелки (воронёная сталь и латунный указатель)
+  c.save(); c.translate(cx, cy); c.rotate(.52);
+  c.strokeStyle = '#1b1d24'; c.lineWidth = 4.5;
+  c.beginPath(); c.moveTo(0, R * .22); c.lineTo(0, -R * .80); c.stroke();
+  c.fillStyle = '#1b1d24'; c.beginPath(); c.moveTo(0, -R * .86); c.lineTo(-7, -R * .74); c.lineTo(7, -R * .74); c.closePath(); c.fill();
+  c.restore();
+  c.save(); c.translate(cx, cy); c.rotate(.36);
+  c.strokeStyle = '#9a7838'; c.lineWidth = 2.6;
+  c.beginPath(); c.moveTo(0, R * .14); c.lineTo(0, -R * .78); c.stroke();
+  c.restore();
+  c.fillStyle = '#a88442'; c.beginPath(); c.arc(cx, cy, 14, 0, TAU); c.fill();
+  c.strokeStyle = '#5a421e'; c.lineWidth = 2; c.stroke();
+  return tex(cv, { wrap: false });
+});

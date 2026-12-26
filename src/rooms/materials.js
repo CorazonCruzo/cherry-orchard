@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { std, phys, G, SQUEEZE_GLSL } from '../render/shading.js';
 import { wood, linen, brass, applyRep, curtainLace, laceEdge, straw, tex } from '../world/textures.js';
 import { ASSETS } from '../world/assets.js';
-import { parquet, damask, nurseryPaper, stripes, sheet_, weave, foxing, porcelainPlateTex } from './textures.js';
+import { parquet, damask, nurseryPaper, stripes, sheet_, weave, foxing, porcelainPlateTex, seniPlaidTex, barometerDialTex } from './textures.js';
 import { paintPortrait } from './portrait.js';
 
 const memo = {}, once = (k, f) => memo[k] ??= f(), v2 = (a, b) => new THREE.Vector2(a, b), v3 = (...a) => new THREE.Vector3(...a), v4 = (...a) => new THREE.Vector4(...a);
@@ -251,6 +251,49 @@ export const R = {
   green: (u, y) => std({ color: 0x0e4a26, roughness: .10, side: THREE.DoubleSide }, { room: true, gloss: true, ...lit(u, [.030, .185, .045], y) }),
   pane: (u, y) => std({ color: 0xcfd6cf, roughness: .10, transparent: true, opacity: .34, side: THREE.DoubleSide, depthWrite: false }, { room: true, gloss: true, ...lit(u, [1.1, .55, .18], y) }),
   flame: u => new THREE.ShaderMaterial({ transparent: true, depthWrite: false, premultipliedAlpha: true, uniforms: { uSqueeze: G.uSqueeze, uTime: G.uTime, uLit: u }, vertexShader: 'varying float vY; varying vec3 vN, vV; uniform float uTime, uLit; void main(){ vY = uv.y; vec4 m = modelViewMatrix*vec4(position,1.); vN = normalize(normalMatrix*normal); vV = normalize(-m.xyz); gl_Position = projectionMatrix*m; }', fragmentShader: SQUEEZE_GLSL + 'varying float vY; varying vec3 vN, vV; uniform float uTime, uLit; void main(){ float f = pow(abs(dot(vN, vV)), .8); vec3 c = mix(vec3(6.5,3.6,1.1), vec3(6.,2.2,.35), vY); gl_FragColor = spark(c*f*uLit*(.92 + .08*sin(uTime*11.))); }' }),
+  // Антикварный дорожный клетчатый плед, циферблат барометра и старинное фацетное овальное зеркало для сеней
+  get seniPlaid() { return once('seniPlaid', () => { const l = linen(); return std({ map: seniPlaidTex(), normalMap: l.normalMap, normalScale: v2(.36, .36), roughness: .94, side: THREE.DoubleSide }, { room: true, glow: { back: .16, fwd: .14, pow: 2.8 } }); }); },
+  get barometerDial() { return once('barometerDial', () => std({ map: barometerDialTex(), roughness: .32 }, { room: true, gloss: true })); },
+  get seniMirror() {
+    return once('seniMirror', () => std({ color: 0xffffff, metalness: .94, roughness: .04 }, {
+      room: true, uniforms: { tFox: { value: foxing() } }, vPars: 'varying vec2 vMu;', vMain: 'vMu = uv;', fPars: 'uniform sampler2D tFox; varying vec2 vMu;',
+      fEnd: /* glsl */`{
+        vec4 k = texture2D(tFox, vMu);
+        vec3 wn = normalize(inverseTransformDirection(normal, viewMatrix));
+        vec3 vw = normalize(cameraPosition - vWPos);
+        vec3 rw = reflect(-vw, wn);
+        // Глубокое амальгамное антикварное зеркало: холодно-серебристая глубина с мягким отражением противоположной зелёной панели,
+        // светлого дверного проёма на крыльцо с цветущим садом и тёплого фацета по овальному краю
+        vec2 q = vMu * 2. - 1.;
+        float r = length(q);
+        // Внутренний косой фацет стекла по овальному контуру
+        float bevel = smoothstep(.82, .94, r) * (1. - smoothstep(.95, 1.0, r));
+        // Отражённая перспектива комнаты (переключаем координаты по углу взгляда — живой параллакс при повороте камеры!)
+        vec2 refP = vec2(vMu.x + rw.z * .38, vMu.y + rw.y * .42);
+        // Нижняя шалфейная панель и верхняя светлая штукатурка противоположной стены
+        float isUpper = smoothstep(.34, .42, refP.y);
+        vec3 wallRef = mix(vec3(.24, .30, .25), vec3(.56, .52, .44), isUpper);
+        // Светлый проём открытой двери на крыльцо с мягким белым цветом вишен и зеленью
+        float doorX = smoothstep(.18, .26, refP.x) * (1. - smoothstep(.70, .78, refP.x));
+        float doorY = smoothstep(.14, .22, refP.y) * (1. - smoothstep(.84, .92, refP.y));
+        float skyGrad = smoothstep(.35, .86, refP.y);
+        vec3 gardenRef = mix(vec3(.34, .42, .30), vec3(.86, .88, .86), skyGrad);
+        // Мягкий крест переплёта остеклённой двери в отражении
+        float barX = 1. - smoothstep(.015, .040, abs(refP.x - .48));
+        float barY = 1. - smoothstep(.015, .040, abs(refP.y - .56));
+        gardenRef = mix(gardenRef, vec3(.32, .36, .31), max(barX, barY) * .45);
+        vec3 refl = mix(wallRef, gardenRef, doorX * doorY * .78);
+        // Тонкий диагональный стеклянный блик, бегущий по стеклу при движении камеры
+        float sheen = exp(-pow((refP.x * .85 - refP.y * .65 + .10) * 4.5, 2.)) * .22;
+        float fres = .22 + .58 * pow(1. - abs(dot(vw, wn)), 2.5);
+        vec3 envScale = max(roomE(wn) * 1.10, vec3(.38, .39, .36));
+        vec3 glass = (refl * vec3(.90, .94, .92) + vec3(.95, .94, .88) * sheen) * envScale * (.68 + .32 * fres);
+        // Деликатная старинная серебристо-тёмная патина амальгамы у самой рамы
+        float patina = k.r * (1. - .28 * smoothstep(.78, 1.0, r));
+        outgoingLight = mix(vec3(.07, .065, .058) * envScale, glass, patina) + vec3(.38, .39, .36) * envScale * bevel * .42;
+      }`,
+    }));
+  },
   mirror: (tex, mat4) => std({ color: 0xffffff, metalness: 1, roughness: .02 }, { room: true, uniforms: { tMirror: tex, tFox: { value: foxing() }, uMirrorM: mat4 }, vPars: 'varying vec2 vMu; varying vec4 vMClip; uniform mat4 uMirrorM;', vMain: 'vMu = uv; vMClip = uMirrorM * modelMatrix * vec4(position, 1.);', fPars: 'uniform sampler2D tMirror; uniform sampler2D tFox; varying vec2 vMu; varying vec4 vMClip;',
     fEnd: '{ vec4 k = texture2D(tFox, vMu); vec3 wn = normalize(inverseTransformDirection(normal, viewMatrix)); vec2 muv = clamp(vMClip.xy / max(vMClip.w, 1e-4) * .5 + .5, vec2(.002), vec2(.998)); vec3 c = min(texture2D(tMirror, muv).rgb, vec3(7.)); float fres = .025 + .055 * pow(1. - abs(dot(normalize(vViewPosition), normal)), 3.); outgoingLight = mix(vec3(.07,.062,.052)*roomE(wn), c * vec3(.97, .96, .94), k.r) + roomE(wn) * (.005 * k.g + fres * .035); }' }),
 };
