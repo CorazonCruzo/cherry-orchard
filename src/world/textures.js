@@ -203,30 +203,112 @@ export const turf = () => once('turf', () => {
   return { map: tex(cv) };
 });
 
-// ── Плетёное сиденье венского стула (цельный непрозрачный 1024px ротанг с глубокой тенью под плетением — 0 альфа-ряби при вращении!), солома ──
+/** Камчатный костромской столовый лён для главной скатерти веранды: тончайшее переплетение неотбеленного льна +
+ * деликатный жаккардовый «тон-в-тон» дамаст (атласный блеск узора против матового полотна — благородно играет на солнце!). */
+export const damaskCloth = () => once('damaskCloth', () => {
+  const n = 1024, r = rng(1896);
+  const [cv, c] = canvas(n, n), [rcv, rc] = canvas(n, n), [hcv, hc] = canvas(n, n);
+  // 1. Тёплая матовая основа костромского льна (мягкий оттенок топлёного льна по палитре Матюшина, табл. 27)
+  c.fillStyle = '#eee6d6'; c.fillRect(0, 0, n, n);
+  rc.fillStyle = '#efeff0'; rc.fillRect(0, 0, n, n); // ~0.94 матовое полотно
+  hc.fillStyle = '#707070'; hc.fillRect(0, 0, n, n);
+
+  // Живая тонкая льняная нить (уток + основа с редкими утолщениями натурального волокна)
+  for (let i = 0; i < n; i += 4) {
+    const a = r.range(.025, .075) + (r() < .08 ? .045 : 0);
+    c.fillStyle = r() < .5 ? `rgba(176,162,138,${a})` : `rgba(255,252,244,${a * .9})`;
+    c.fillRect(i, 0, 2, n);
+    hc.fillStyle = r() < .5 ? 'rgba(138,138,138,.22)' : 'rgba(92,92,92,.22)';
+    hc.fillRect(i, 0, 2, n);
+  }
+  for (let j = 0; j < n; j += 4) {
+    const a = r.range(.025, .075) + (r() < .08 ? .045 : 0);
+    c.fillStyle = r() < .5 ? `rgba(176,162,138,${a})` : `rgba(255,252,244,${a * .9})`;
+    c.fillRect(0, j, n, 2);
+    hc.fillStyle = r() < .5 ? 'rgba(134,134,134,.20)' : 'rgba(94,94,94,.20)';
+    hc.fillRect(0, j, n, 2);
+  }
+
+  // 2. Благородный жаккардовый дамаст «тон-в-тон» (атласное плетение: чуть светлее на 3.5%, заметно шелковистее в roughness ~0.62!)
+  const drawMotif = (ctx, col, lw = 1) => {
+    ctx.fillStyle = col; ctx.strokeStyle = col;
+    const drawAt = (cx, cy, s = 1) => {
+      ctx.save(); ctx.translate(cx, cy); ctx.scale(s, s);
+      // Центральный цветочный ромб-медальон в духе русских усадебных камчатных скатертей конца XIX века
+      for (let k = 0; k < 8; k++) {
+        ctx.save(); ctx.rotate(k * TAU / 8);
+        ctx.beginPath(); ctx.ellipse(0, -34, 9.5, 22, 0, 0, TAU); ctx.fill();
+        ctx.beginPath(); ctx.ellipse(0, -68, 5.5, 11, 0, 0, TAU); ctx.fill();
+        ctx.restore();
+      }
+      ctx.beginPath(); ctx.arc(0, 0, 12, 0, TAU); ctx.fill();
+      // Четыре тонких растительных завитка-листа по диагоналям медальона
+      for (let k = 0; k < 4; k++) {
+        ctx.save(); ctx.rotate(k * Math.PI / 2 + Math.PI / 4);
+        ctx.lineWidth = 5 * lw;
+        ctx.beginPath(); ctx.moveTo(0, -82); ctx.quadraticCurveTo(32, -108, 0, -144); ctx.quadraticCurveTo(-32, -108, 0, -82); ctx.stroke();
+        for (const side of [-1, 1]) {
+          ctx.beginPath(); ctx.ellipse(side * 24, -102, 7.5, 18, side * .65, 0, TAU); ctx.fill();
+          ctx.beginPath(); ctx.ellipse(side * 16, -132, 6, 14, side * .45, 0, TAU); ctx.fill();
+        }
+        ctx.restore();
+      }
+      // Тонкая ажурная ромбическая решётка, мягко связывающая медальоны
+      ctx.lineWidth = 3.2 * lw;
+      ctx.beginPath(); ctx.moveTo(0, -172); ctx.lineTo(172, 0); ctx.lineTo(0, 172); ctx.lineTo(-172, 0); ctx.closePath(); ctx.stroke();
+      ctx.restore();
+    };
+    // Шахматная бесшовная раскладка по 512×512 (повтор 2×2 на 1024px)
+    const pts = [[256, 256], [768, 256], [256, 768], [768, 768], [0, 0], [512, 0], [1024, 0], [0, 512], [512, 512], [1024, 512], [0, 1024], [512, 1024], [1024, 1024]];
+    for (const [x, y] of pts) drawAt(x, y, .86);
+  };
+  // В цвете — едва уловимая шёлковая жемчужность (+3.5% тона), в шероховатости — шелковистый атласный перелив (0.64 vs 0.94), в рельефе — мягкая тканая выпуклость!
+  drawMotif(c, 'rgba(255,251,242,.38)', 1.0);
+  drawMotif(rc, '#a2a2a2', 1.0);
+  drawMotif(hc, 'rgba(182,182,182,.55)', 1.0);
+
+  // Мягкая продольная атласная полоска-«мережка» в ткани (классика русского камчатного льна)
+  for (const x of [128, 384, 640, 896]) {
+    c.fillStyle = 'rgba(255,252,245,.20)'; c.fillRect(x - 6, 0, 12, n);
+    rc.fillStyle = 'rgba(168,168,168,.55)'; rc.fillRect(x - 6, 0, 12, n);
+    hc.fillStyle = 'rgba(155,155,155,.35)'; hc.fillRect(x - 6, 0, 12, n);
+  }
+  const hd = hc.getImageData(0, 0, n, n).data, H = new Float32Array(n * n);
+  for (let i = 0; i < n * n; i++) H[i] = hd[i * 4] / 255;
+  const rep = [2.2, 2.2];
+  return {
+    map: tex(cv, { srgb: true, repeat: rep }),
+    roughnessMap: tex(rcv, { srgb: false, repeat: rep }),
+    normalMap: Object.assign(normalFrom(H, n, n, .55), {}),
+    rep,
+  };
+});
+
+// ── Плетёное сиденье венского стула (цельный непрозрачный 1024px ротанг в спокойном сцепляющем тоне zorved #C9AA87 — 0 резкого акцента и 0 альфа-ряби!), солома ──
 export const cane = () => once('cane', () => {
   const n = 1024, [cv, c] = canvas(n, n), [hcv, hc] = canvas(n, n);
   const s = n / 4; c.lineCap = 'butt'; hc.lineCap = 'butt';
-  // Глубокий тёплый затенённый фон под плетением (убирает альфа-дырки и муар при повороте камеры!)
-  c.fillStyle = '#2d1c0f'; c.fillRect(0, 0, n, n);
-  hc.fillStyle = '#080808'; hc.fillRect(0, 0, n, n);
+  // Спокойная тёплая тень под плетением (мягкий тауп вместо резкого чёрного — сиденье гармонично растворяется в остове стула!)
+  c.fillStyle = '#5e4e3d'; c.fillRect(0, 0, n, n);
+  hc.fillStyle = '#141414'; hc.fillRect(0, 0, n, n);
   const drawStrip = (x0, y0, x1, y1, w, col, hi, hval) => {
-    c.strokeStyle = 'rgba(42,24,10,.88)'; c.lineWidth = w + 10; c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y1); c.stroke();
+    c.strokeStyle = 'rgba(84,68,52,.72)'; c.lineWidth = w + 9; c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y1); c.stroke();
     c.strokeStyle = col; c.lineWidth = w; c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y1); c.stroke();
     c.strokeStyle = hi; c.lineWidth = w * .34; c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y1); c.stroke();
     hc.strokeStyle = hval; hc.lineWidth = w; hc.beginPath(); hc.moveTo(x0, y0); hc.lineTo(x1, y1); hc.stroke();
   };
+  // Приглушённый белёный антикварный ротанг по сцепляющему цвету Матюшина (#C9AA87 / #BBAFA1 — без кричащей жёлтой горчицы!)
   for (let i = -5; i < 10; i++) {
-    drawStrip(i * s, 0, i * s + n, n, 30, '#bd9354', 'rgba(244,218,164,.42)', '#888');
-    drawStrip(i * s, n, i * s + n, 0, 30, '#c89e5d', 'rgba(248,224,172,.45)', '#a0a0a0');
+    drawStrip(i * s, 0, i * s + n, n, 30, '#b9a68b', 'rgba(232,220,198,.34)', '#888');
+    drawStrip(i * s, n, i * s + n, 0, 30, '#c2b096', 'rgba(238,226,204,.36)', '#a0a0a0');
   }
   for (let i = 0; i < 4; i++) for (const d of [-28, 28]) {
-    drawStrip(0, i * s + s / 2 + d, n, i * s + s / 2 + d, 26, '#d1ab6d', 'rgba(252,232,184,.48)', '#c8c8c8');
-    drawStrip(i * s + s / 2 + d, 0, i * s + s / 2 + d, n, 26, '#c49b5c', 'rgba(244,218,166,.44)', '#e0e0e0');
+    drawStrip(0, i * s + s / 2 + d, n, i * s + s / 2 + d, 26, '#c8b89d', 'rgba(242,232,212,.38)', '#c8c8c8');
+    drawStrip(i * s + s / 2 + d, 0, i * s + s / 2 + d, n, 26, '#bda98e', 'rgba(234,222,200,.34)', '#e0e0e0');
   }
   const hd = hc.getImageData(0, 0, n, n).data, H = new Float32Array(n * n);
   for (let i = 0; i < n * n; i++) H[i] = hd[i * 4] / 255;
-  return { map: tex(cv), normalMap: normalFrom(H, n, n, .75) };
+  return { map: tex(cv), normalMap: normalFrom(H, n, n, .65) };
 });
 export const straw = () => once('straw', () => {
   const w = 512, h = 256, [cv, c] = canvas(w, h), r = rng(9); c.fillStyle = '#b98f4e'; c.fillRect(0, 0, w, h);

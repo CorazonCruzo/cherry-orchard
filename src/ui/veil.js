@@ -2,6 +2,8 @@
 // Среда B = #3D395D, Сцепляющий I = #564D98 (строго между фоном и знаком), Основной M = #F6F1E6 (APCA −90).
 // Пять разных живых акварельно-вуальных лепестков и нежная тычиночная сердцевина раскрываются синхронно с загрузкой.
 
+import { i18n } from '../core/i18n.js';
+
 const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
 const ARC_LEN = 2 * Math.PI * 85; // r = 85 в viewBox 240×240
 
@@ -11,6 +13,8 @@ class Veil {
     this.bar = document.getElementById('veil-bar');
     this.arc = document.getElementById('veil-arc');
     this.note = document.getElementById('veil-note');
+    this.title = document.querySelector('.veil-title');
+    if (this.title) this.title.textContent = i18n.t.veil.title;
     this.pct = document.getElementById('veil-pct');
     this.heart = document.getElementById('veil-heart');
     this.petals = [...document.querySelectorAll('#veil-blossom .v-pet')];
@@ -55,8 +59,9 @@ class Veil {
       this.heart.style.opacity = (.28 + .72 * h).toFixed(3);
       this.heart.style.transform = `scale(${(.76 + .24 * h).toFixed(3)})`;
     }
-    if (text && this.note && this.note.textContent !== text) {
-      this.note.textContent = text;
+    if (text && this.note) {
+      const loc = i18n.stepText(text);
+      if (this.note.textContent !== loc) this.note.textContent = loc;
     }
   }
 

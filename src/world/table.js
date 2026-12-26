@@ -5,7 +5,7 @@ import { rng, V, merge, put, beam, lathe, latheHard, tube, sheet, mesh, smooth, 
 import { TABLE as T, SAMOVAR } from './layout.js';
 import { std, phys, enliven, shadowTwin, G } from '../render/shading.js';
 import { M } from './materials.js';
-import { laceEdge, linen, applyRep, bookPage, letterPage, lemon } from './textures.js';
+import { laceEdge, damaskCloth, applyRep, bookPage, letterPage, lemon } from './textures.js';
 import { petalTex } from './flora-textures.js';
 import { cards, cardMaterial } from './trees.js';
 import { Steam } from './steam.js';
@@ -41,11 +41,14 @@ function clothGeometry() {
 }
 function cloth() {
   const move = { vPars: 'attribute float aW; attribute vec2 aO; varying float vHang;', vMain: /* glsl */`{ vec3 wp = (modelMatrix*vec4(position,1.)).xyz; float s = swayAt(wp.xz), k = aW*aW; float w = s*.055*(.6 + .4*sin(uTime*1.9 + wp.x*3.1 + wp.z*4.3)) + uWind.z*.012*sin(uTime*3.7 + wp.x*8. - wp.z*6.); transformed.xz += (aO*w + uWind.xy*s*.035)*k; transformed.y += abs(w)*k*.22; vHang = aW; }` };
-  const l = applyRep(linen()), [g, e] = clothGeometry();
-  const mat = std({ map: l.map, normalMap: l.normalMap, normalScale: new THREE.Vector2(.42, .42), roughness: .93, color: new THREE.Color(1, .985, .955), side: THREE.DoubleSide }, { shade: false, taps: [9, 18], ...move, glow: { back: .30, fwd: .24, pow: 3 }, fPars: 'varying float vHang;',
-    fNormal: /* glsl */`{ vec2 q = vMapUv/5.; vec2 c = (fract(q/vec2(.44,.375) + .5) - .5)*vec2(.44,.375); vec2 n = -c/.0042*exp(-c*c/(2.*.0042*.0042))*.16; float wv = sin(q.x*21. + 2.*sin(q.y*9.))*.012 + sin(q.y*27. + 1.7*sin(q.x*7.))*.012; normal = normalize(normal + (1. - min(1., vHang*4.))*((viewMatrix*vec4(1.,0.,0.,0.)).xyz*(n.x + wv) + (viewMatrix*vec4(0.,0.,1.,0.)).xyz*(n.y + wv))); }` });
+  // Камчатная костромская скатерть тон-в-тон: благородное шёлковое сияние тканого дамаста, тёплая палитра топлёного льна (Матюшин, табл. 27)
+  // и одна мягкая продольная глаженая складка вместо жёсткой «клетчатой» сетки заломов!
+  const d = applyRep(damaskCloth()), [g, e] = clothGeometry();
+  const clothTone = new THREE.Color(.975, .952, .912);
+  const mat = std({ map: d.map, normalMap: d.normalMap, roughnessMap: d.roughnessMap, normalScale: new THREE.Vector2(.36, .36), roughness: 1.0, color: clothTone, side: THREE.DoubleSide }, { shade: false, taps: [9, 18], ...move, glow: { back: .32, fwd: .26, pow: 3 }, fPars: 'varying float vHang;',
+    fNormal: /* glsl */`{ vec2 q = vMapUv / 2.2; float fold = -q.y / .0085 * exp(-q.y * q.y / (2. * .0085 * .0085)) * .075; float wv = sin(q.x * 9.5 + 1.4 * sin(q.y * 5.2)) * .010 + sin(q.y * 12. + 1.2 * sin(q.x * 4.5)) * .010; normal = normalize(normal + (1. - min(1., vHang * 4.)) * ((viewMatrix * vec4(1., 0., 0., 0.)).xyz * wv + (viewMatrix * vec4(0., 0., 1., 0.)).xyz * (fold + wv))); }` });
   const m = mesh(g, mat, { name: 'скатерть' }); m.customDepthMaterial = shadowTwin(mat);
-  const lace = std({ map: laceEdge(), transparent: true, alphaTest: .03, depthWrite: false, roughness: .9, color: new THREE.Color(1, .985, .955), side: THREE.DoubleSide }, { shade: false, ...move, glow: { back: .42, fwd: .34, pow: 3 }, fPars: 'varying float vHang;' });
+  const lace = std({ map: laceEdge(), transparent: true, alphaTest: .03, depthWrite: false, roughness: .9, color: new THREE.Color(.985, .964, .926), side: THREE.DoubleSide }, { shade: false, ...move, glow: { back: .42, fwd: .34, pow: 3 }, fPars: 'varying float vHang;' });
   const n = mesh(e, lace, { name: 'кружево' }); n.renderOrder = 3; n.customDepthMaterial = shadowTwin(lace, { map: laceEdge(), alphaTest: .28 }); return [m, n];
 }
 
@@ -442,10 +445,10 @@ function buildBook() {
 }
 
 function buildBouquet(q) {
-  const g = new THREE.Group(); g.name = 'пионы и вишнёвые ветки';
+  const g = new THREE.Group(); g.name = 'букет пионов';
   const vase = mesh(lathe([[0, .003], [.034, .003], [.036, 0], [.039, .001], [.040, .008], [.050, .034], [.0525, .066], [.045, .102], [.0325, .130], [.0310, .148], [.0400, .166], [.0385, .1668], [.0295, .148], [.031, .130], [.043, .101], [.0500, .066], [.047, .036], [0, .012]], 36, { smoothPts: 36 }), phys({ color: new THREE.Color(.40, .50, .56), roughness: .24, clearcoat: .55, clearcoatRoughness: .16 }, { shade: true, fColor: 'diffuseColor.rgb *= .84 + .22*sin(vWPos.y*70. + sin(vWPos.x*50.)*1.2);' })); g.add(vase);
   const pm = std({ vertexColors: true, roughness: .82, side: THREE.DoubleSide }, { shade: true, glow: { back: .38, fwd: .30, pow: 3.2 }, thin: .30 });
-  const fl = [], st = [], cal = [], stam = [], chWood = [], chPet = [], chCore = [], chLeaf = [];
+  const fl = [], st = [], cal = [], stam = [];
   const orient = (x, y, z) => { const d = V(x, y - .13, z).normalize(); return new THREE.Euler().setFromQuaternion(new THREE.Quaternion().setFromUnitVectors(V(0, 1, 0), V(d.x * .9, d.y + .25, d.z * .9).normalize()), 'YXZ'); };
   const at = (x, y, z, s, seed, bl, open = false) => {
     const e = orient(x, y, z);
@@ -454,130 +457,29 @@ function buildBouquet(q) {
     if (open) stam.push(put(new THREE.SphereGeometry(.010 * s, 10, 8), [x, y + .012 * s, z], [e.x, e.y, e.z], [1, .6, 1]));
     st.push(tube([[x * .1, .07, z * .1], [x * .32, .16, z * .32], [x * .75, y * .72 + .03, z * .75], [x, y + .002, z]], .0026, 6, { steps: 12 }));
   };
-  // Нежные пастельные садовые пионы (без ярко-розовых бутонов)
-  at(-.078, .236, .052, 1.04, 5, .28, true); at(.066, .248, .056, 1.00, 8, .12, true); at(-.014, .292, -.026, 1.06, 12, .42);
-  at(.004, .202, .108, .90, 21, .20); at(-.108, .202, -.048, .86, 33, .14); at(.108, .218, -.044, .86, 41, .34); at(.020, .234, -.104, .84, 52, .26);
+  // Пышный, собранный, живописный букет садовых пионов (без торчащих веток — только нежные цветы и глянцевые листья!)
+  at(-.078, .236, .054, 1.04, 5, .28, true);
+  at(.068, .248, .056, 1.00, 8, .10, true);
+  at(-.012, .306, -.018, 1.08, 12, .38);
+  at(.048, .292, -.058, .94, 17, .06);
+  at(-.064, .288, -.056, .92, 27, .18, true);
+  at(.004, .202, .108, .92, 21, .20);
+  at(-.108, .204, -.044, .88, 33, .12);
+  at(.108, .216, -.042, .88, 41, .34);
+  at(.014, .244, -.106, .88, 52, .24);
   g.add(mesh(merge(fl), pm, { name: 'лепестки пионов' }));
   if (stam.length) g.add(mesh(merge(stam), std({ color: 0xe6ba42, roughness: .75 }, { shade: true }), { cast: false, name: 'тычинки пионов' }));
-  // Скульптурные глянцевые листья пиона вокруг горлышка вазы (0 альфа-тестовых карточек — 0 ряби!)
+  // Скульптурные глянцевые листья пиона, мягко обрамляющие букет вокруг горлышка вазы
   const leafGeo = (len, w) => sheet(6, 5, (u, v) => {
     const t = (u - .5) * 2, wid = Math.sin(Math.pow(v, .68) * Math.PI) * w;
     return V(t * wid, Math.sin(v * Math.PI * .78) * len * .28 - v * v * len * .36 + t * t * .0035, v * len);
   });
-  for (let i = 0; i < 22; i++) {
-    const a = i * 2.39996 + q.range(-.15, .15), r0 = .026 + q() * .020, y0 = .156 + q() * .056;
-    const len = q.range(.062, .102), w = len * q.range(.24, .34);
-    cal.push(put(leafGeo(len, w), [Math.sin(a) * r0, y0, Math.cos(a) * r0], [q.range(-.30, .26), a, q.range(-.22, .22)]));
+  for (let i = 0; i < 26; i++) {
+    const a = i * 2.39996 + q.range(-.15, .15), r0 = .026 + q() * .022, y0 = .156 + q() * .062;
+    const len = q.range(.064, .108), w = len * q.range(.24, .34);
+    cal.push(put(leafGeo(len, w), [Math.sin(a) * r0, y0, Math.cos(a) * r0], [q.range(-.30, .24), a, q.range(-.22, .22)]));
   }
   g.add(mesh(merge(cal), std({ color: 0x395129, roughness: .48, side: THREE.DoubleSide }, { shade: true, glow: { back: .24, fwd: .20, pow: 3 } }), { name: 'листья и чашелистики пионов' }));
-
-  // ── Живые плавные ботанические ветки цветущей вишни (Prunus cerasus): мягко поникающие дуги, округлые 5-лепестковые чашечки в зонтиках по 2–3, бутоны и изогнутые листочки! ──
-  const addCherryBlossom = (anchor, dir, sz) => {
-    const stemLen = q.range(.011, .020);
-    const mid = anchor.clone().addScaledVector(dir, stemLen * .55).add(V(q.gauss() * .002, .002, q.gauss() * .002));
-    const c = anchor.clone().addScaledVector(dir, stemLen);
-    chLeaf.push(tube([anchor, mid, c], .00072, 5, { steps: 5 }));
-    const m = new THREE.Quaternion().setFromUnitVectors(V(0, 1, 0), dir), spin = q() * TAU;
-    // Зелёная звёздочка-чашелистик у основания цветка
-    chLeaf.push(put(new THREE.SphereGeometry(sz * .22, 6, 5), [c.x - dir.x * sz * .06, c.y - dir.y * sz * .06, c.z - dir.z * sz * .06], [0, 0, 0], [1, .6, 1]));
-    // 5 по-настоящему округлых обратнояйцевидных лепестков вишни с нежной выемкой на кончике и тёплым румянцем у основания!
-    for (let pi = 0; pi < 5; pi++) {
-      const a = spin + pi * TAU / 5 + q.range(-.06, .06);
-      const pg = sheet(6, 5, (u, v) => {
-        const t = (u - .5) * 2;
-        // Классический округлый профиль лепестка вишни: узкий ноготок у центра → широкая округлая пластинка → нежная выемка на вершинке
-        const widen = Math.pow(Math.sin(Math.pow(v, .55) * Math.PI), .72) * (.42 + .58 * smooth(0, .48, v));
-        const notch = 1 - .13 * Math.exp(-t * t * 11) * smooth(.65, 1, v);
-        const w = sz * .60 * widen;
-        const r_ = sz * (.06 + v * .96 * notch);
-        const cup = sz * (.30 * Math.sin(v * Math.PI * .70) + .09 * (1 - t * t) * Math.sin(v * Math.PI));
-        return V(t * w, cup + pi * .00022, r_);
-      });
-      const col = new Float32Array(pg.attributes.position.count * 3), uv = pg.attributes.uv;
-      for (let k = 0; k < col.length / 3; k++) {
-        const vv = uv.getY(k);
-        // Нежнейший кремово-розоватый оттенок в глубине венчика → чистый белый к краю лепестка
-        const f = smooth(.05, .62, vv);
-        col[k * 3]     = lerp(.94, .99, f);
-        col[k * 3 + 1] = lerp(.84, .97, f);
-        col[k * 3 + 2] = lerp(.83, .95, f);
-      }
-      pg.setAttribute('color', new THREE.BufferAttribute(col, 3));
-      pg.rotateY(a); pg.applyQuaternion(m); pg.translate(c.x, c.y, c.z); chPet.push(pg);
-    }
-    // Пышный пучок тонких тычинок с золотистыми пыльниками
-    for (let si = 0; si < 6; si++) {
-      const sa = si * TAU / 6 + q.range(-.2, .2), spread = sz * .30;
-      const tip = V(Math.cos(sa) * spread, sz * .38, Math.sin(sa) * spread).applyQuaternion(m).add(c);
-      chCore.push(put(new THREE.SphereGeometry(sz * .078, 5, 4), [tip.x, tip.y, tip.z]));
-    }
-    chCore.push(put(new THREE.SphereGeometry(sz * .15, 6, 5), [c.x + dir.x * sz * .10, c.y + dir.y * sz * .10, c.z + dir.z * sz * .10], [0, 0, 0], [1, .6, 1]));
-  };
-  const addCherryUmbel = (node, mainDir, count, scale = 1) => {
-    for (let u = 0; u < count; u++) {
-      // Направляем цветки в естественной чашеобразной полусфере (немного наружу и вверх к зрителю, не сплющенно в небо)
-      const d = mainDir.clone().add(V(q.gauss() * .68, q.range(-.08, .55), q.range(-.35, .65))).normalize();
-      if (u === count - 1 && q() < .22) {
-        // Округлый кремово-розовый нераспустившийся бутон на тонкой ножке
-        const bp = node.clone().addScaledVector(d, .012);
-        chLeaf.push(tube([node, bp], .0007, 4, { steps: 3 }));
-        const bg = put(new THREE.SphereGeometry(.0062 * scale, 10, 8), [bp.x, bp.y, bp.z], [0, 0, 0], [1, 1.22, 1]);
-        const bc = new Float32Array(bg.attributes.position.count * 3);
-        for (let k = 0; k < bc.length / 3; k++) { bc[k * 3] = .96; bc[k * 3 + 1] = .86; bc[k * 3 + 2] = .86; }
-        bg.setAttribute('color', new THREE.BufferAttribute(bc, 3));
-        chPet.push(bg);
-      } else {
-        addCherryBlossom(node, d, q.range(.0165, .0220) * scale);
-      }
-    }
-  };
-  // 5 изящно восходящих, естественно изогнутых веток вишни компактного букетного силуэта (пышное живое соцветие над пионами, без торчащих вбок «усов»!)
-  const cherrySpecs = [
-    [[0, .10, 0], [.012, .22, -.016], [.042, .33, -.032], [.088, .42, -.026], [.138, .465, -.008], [.172, .458, .010]],
-    [[0, .10, 0], [-.014, .22, -.014], [-.048, .32, -.034], [-.098, .40, -.042], [-.146, .430, -.032], [-.174, .412, -.018]],
-    [[0, .10, 0], [.014, .21, .018], [.056, .30, .042], [.104, .36, .048], [.148, .372, .036], [.170, .354, .024]],
-    [[0, .10, 0], [-.008, .23, -.010], [-.014, .35, -.026], [.014, .45, -.038], [.048, .505, -.042], [.076, .502, -.034]],
-    [[0, .10, 0], [-.018, .21, .014], [-.062, .295, .034], [-.112, .352, .042], [-.148, .354, .030]],
-  ];
-  for (let bi = 0; bi < cherrySpecs.length; bi++) {
-    const pts = cherrySpecs[bi].map(p => V(...p)), crv = new THREE.CatmullRomCurve3(pts);
-    chWood.push(tube(pts, t => .0028 - .0019 * Math.pow(t, .85), 7, { steps: 26 }));
-    // 2 коротких естественных боковых веточки, плотно усыпанных цветущими зонтиками
-    for (const [t0, sideSign, lift] of [[.44, bi % 2 ? -1 : 1, .048], [.70, bi % 2 ? 1 : -1, .038]]) {
-      const a = crv.getPoint(t0), tang = crv.getTangent(t0);
-      const out = V(tang.x * .38 + sideSign * .034, lift, tang.z * .38 + q.range(-.024, .024));
-      const b = a.clone().add(out), mid = a.clone().lerp(b, .52).add(V(0, .012, 0));
-      const tip = b.clone().add(V(sideSign * .014, -.004, q.range(-.010, .010)));
-      chWood.push(tube([a, mid, b, tip], t => .0016 - .0009 * t, 6, { steps: 12 }));
-      const sub = new THREE.CatmullRomCurve3([a, mid, b, tip]);
-      for (const st_ of [.30, .62, .94]) {
-        const p = sub.getPoint(st_), td = sub.getTangent(st_);
-        addCherryUmbel(p, V(td.x * .35, .75, .28).normalize(), st_ > .8 ? 3 : 3, .95);
-      }
-      for (const lt_ of [.48, .86]) {
-        const p = sub.getPoint(lt_), ld = V(q.gauss() * .7, q.range(.2, .8), q.gauss() * .7).normalize();
-        const lm = new THREE.Quaternion().setFromUnitVectors(V(0, 1, 0), ld);
-        const lf = leafGeo(q.range(.032, .046), q.range(.010, .014));
-        lf.rotateX(-Math.PI / 2); lf.applyQuaternion(lm); lf.translate(p.x, p.y, p.z); chLeaf.push(lf);
-      }
-    }
-    // Пышные букетные соцветия-зонтики вдоль всей цветущей части дуги ветки
-    for (const mt of [.32, .45, .58, .71, .84, .96]) {
-      const p = crv.getPoint(mt), td = crv.getTangent(mt);
-      addCherryUmbel(p, V(td.x * .30, .78, .32).normalize(), mt > .90 ? 3 : 4, mt > .88 ? .90 : 1.0);
-    }
-    // 2 юных листочка у верхушки главной ветки
-    for (const lt of [.72, .94]) {
-      const p = crv.getPoint(lt), ld = V(q.gauss() * .8, q.range(.15, .75), q.gauss() * .8).normalize();
-      const lm = new THREE.Quaternion().setFromUnitVectors(V(0, 1, 0), ld);
-      const lf = leafGeo(q.range(.038, .054), q.range(.012, .016));
-      lf.rotateX(-Math.PI / 2); lf.applyQuaternion(lm); lf.translate(p.x, p.y, p.z); chLeaf.push(lf);
-    }
-  }
   g.add(mesh(merge(st), std({ color: 0x455329, roughness: .78 }, { shade: true }), { cast: false, name: 'стебли' }));
-  g.add(mesh(merge(chWood), std({ color: 0x4d3428, roughness: .72 }, { shade: true }), { cast: false, name: 'вишнёвые ветки' }));
-  g.add(mesh(merge(chPet), std({ vertexColors: true, roughness: .62, side: THREE.DoubleSide }, { shade: true, glow: { back: .46, fwd: .38, pow: 3.0 } }), { cast: false, name: 'цветки вишни в вазе' }));
-  g.add(mesh(merge(chCore), std({ color: 0xe8bf52, roughness: .74 }, { shade: true }), { cast: false, name: 'тычинки вишни' }));
-  g.add(mesh(merge(chLeaf), std({ color: 0x5c7838, roughness: .54, side: THREE.DoubleSide }, { shade: true, glow: { back: .28, fwd: .22, pow: 3 } }), { cast: false, name: 'листья вишни в вазе' }));
   return g;
 }

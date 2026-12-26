@@ -26,42 +26,40 @@ export function buildChairs() {
   const g = new THREE.Group(), [w, s] = chairParts(); g.name = 'венские стулья';
   CHAIRS.forEach(c => { const q = new THREE.Group(); q.add(mesh(w, M.bent), mesh(s, M.cane)); q.position.set(c.x, .0005, c.z); q.rotation.y = c.ry; if (c.shawl) q.add(shawl()); if (c.hat) q.add(hat()); g.add(q); }); return g;
 }
-/** Мягкая старинная кремовая кашемирово-пуховая усадебная шаль XIX века, небрежно накинутая на плечо гнутой спинки стула. */
+/** Мягкая старинная кремовая кашемирово-пуховая усадебная шаль XIX века, небрежно накинутая через дугу спинки стула. */
 function shawl() {
   const g = new THREE.Group();
   // Точный профиль наклона венской спинки стула по высоте y (внешняя дуга: z=.172 при y=.455 → z=.282 при y=.948)
   const chairZ = y => .172 + .110 * clamp((y - .455) / .493, 0, 1);
-  // Асимметричная мягкая драпировка через ПРАВОЕ плечо спинки стула (x ≈ -0.08..+0.21):
-  // чисто обходит обе гнутые дуги с запасом ≥ 2.4 см (ноль проступания дерева!) и спадает мягким скруглённым мыском!
+  // Точная геометрия верхнего гнутого обода спинки для x ∈ [-0.158..+0.158] (совпадает с Catmull-Rom до 0.1 мм)
+  const hoopY = x => .948 - .083 * Math.pow(clamp(Math.abs(x) / .158, 0, 1), 2.65);
+  const hoopZ = x => .282 - .020 * Math.pow(clamp(Math.abs(x) / .158, 0, 1), 2.65);
+  // Шаль мягко накинута с лёгкой асимметрией вправо (x ∈ [-0.104 .. +0.144], строго ВНУТРИ боковых стоек ±0.180!):
+  // радиус огибания r = .026 > радиуса трубки .016 гарантирует чистый зазор 10+ мм сверху, спереди и сзади — ни единого проступания дерева!
   const cloth = (u, v) => {
-    const a = u * 2 - 1; // -1..+1 по ширине накинутой шали
-    // Смещено к правому плечу спинки (выглядит непринуждённо, не «капюшоном» по центру!)
-    const archX = .062 + a * .142;
-    const clampedX = clamp(archX / .180, -1, 1);
-    // Верхняя дуга спинки + полный радиус гнутого бука (.016) + мягкий воздушный зазор ткани (.010)
-    const crestY = .950 - .140 * Math.pow(Math.abs(clampedX), 2.15) + .024 + .004 * Math.sin(u * 20);
-    const crestZ = chairZ(crestY - .024);
-    // Спереди шаль короче (спадает мягким диагональным треугольником), сзади — длиннее и пластичнее
+    const a = u * 2 - 1; // -1..+1 по ширине шали
+    const archX = .020 + a * .124;
+    const hY = hoopY(archX) + .002 * Math.sin(u * 18);
+    const hZ = hoopZ(archX);
     const tipShape = Math.pow(Math.max(0, Math.cos(a * 1.15)), 1.25);
-    const frontLen = (.12 + .19 * tipShape) * (.72 + .42 * u);
-    const backLen = (.20 + .28 * Math.pow(Math.max(0, Math.cos((a - .08) * 1.10)), 1.20)) * (.76 + .38 * u);
+    const frontLen = (.14 + .20 * tipShape) * (.78 + .34 * u);
+    const backLen = (.19 + .25 * Math.pow(Math.max(0, Math.cos((a - .06) * 1.10)), 1.20)) * (.82 + .30 * u);
     const s = lerp(-frontLen, backLen, v);
     const hang = Math.abs(s), back = s > 0 ? 1 : -1;
-    // Плавный мягкий перегиб ткани через верхнюю гнутую перекладину радиусом 2.8 см (гарантированно снаружи дерева!)
-    const r = .028, th = clamp(s / r, -1.48, 1.48);
-    if (hang < r * 1.48) {
-      return V(archX, crestY + r * (Math.cos(th) - 1) + .004, crestZ + r * Math.sin(th));
+    const r = .0265, thMax = 1.48, th = clamp(s / r, -thMax, thMax);
+    if (hang < r * thMax) {
+      return V(archX, hY + r * Math.cos(th), hZ + r * Math.sin(th));
     }
-    const d = hang - r * 1.48, k = smooth(0, .20, d);
-    const gather = 1 - .30 * k * (back > 0 ? 1 : .82);
-    const py = crestY - r + r * Math.cos(1.48) - d;
-    const baseZ = chairZ(py);
-    const swayX = .018 * k * (back > 0 ? 1 : .45) + .008 * Math.sin(d * 11 + u * 6.5) * k;
-    const fold = Math.sin(u * 18 + .7 * Math.sin(d * 9 + u * 4.5)) * .58 + Math.sin(u * 31 + 1.2) * .22;
-    const px = .062 + a * .142 * gather + swayX;
-    // Передняя и задняя полосы шали гарантированно держатся строго перед/за наклоном спинки chairZ(py) с безопасным зазором!
-    const clear = r + .004 + .018 * k;
-    const pz = baseZ + back * (clear + k * .018 * fold) + (back > 0 ? .020 * k : -.014 * k);
+    const d = hang - r * thMax, k = smooth(0, .20, d);
+    const gather = 1 - .18 * k * (back > 0 ? 1 : .82);
+    const py0 = hY + r * Math.cos(thMax);
+    const py = py0 - d;
+    const baseZ = hZ + (chairZ(py) - chairZ(py0));
+    const swayX = .007 * k * (back > 0 ? 1 : .45) + .005 * Math.sin(d * 11 + u * 6.5) * k;
+    const fold = Math.sin(u * 18 + .7 * Math.sin(d * 9 + u * 4.5)) * .52 + Math.sin(u * 31 + 1.2) * .20;
+    const px = .020 + a * .124 * gather + swayX;
+    const clear = r * Math.sin(thMax) + .016 * k;
+    const pz = baseZ + back * (clear + k * .014 * fold) + (back > 0 ? .016 * k : -.014 * k);
     return V(px, py, pz);
   };
   const geo = sheet(46, 36, cloth, { uv: (u, v) => [u, v] });

@@ -47,7 +47,7 @@ export class Rooms {
       const n = index(l.room); U.uLampP.value[n].set(...l.p, 0); U.uLampC.value[n].set(...FLAME.map(c => c * l.power), l.shade); U.uLampO.value[n].set(...l.top.slice(0, 4)); U.uLampY.value[n] = l.top[4]; }); this.glow = glow;
     this.stove = diningStoveLive(R); this.groups.dining.add(this.stove.group);
     this.clock = clockWorks(R); this.groups.study.add(this.clock.group);
-    this.horse = rockingHorseLive(R); this.groups.nursery.add(this.horse.group);
+    this.horse = rockingHorseLive(R, { onCreak: v => this.onHorseCreak?.(v) }); this.groups.nursery.add(this.horse.group);
     this.top = spinningTopLive(R, { onBounce: v => this.onTopBounce?.(v) }); this.yula = yulaLive(R);
     this.groups.nursery.add(this.top.group, this.yula.group);
     this.annex = buildAnnex(); this.attic = mesh(new THREE.BoxGeometry(15.0, 1.15, 8.7).translate(0, 4.02, 6.8), new THREE.MeshBasicMaterial(), { name: 'чердак' }); this.log = mesh(logWalls(), new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }), { name: 'сруб' }); this.root.add(this.attic, this.log);

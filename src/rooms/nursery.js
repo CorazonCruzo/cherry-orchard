@@ -560,7 +560,7 @@ function embroideryHoop(kit, x, y, z, ry) {
 }
 
 /** Живая лошадка-качалка: математически точное качение параболических полозьев по полу БЕЗ проскальзывания и БЕЗ единого миллиметра провала в пол! */
-export function rockingHorseLive(R) {
+export function rockingHorseLive(R, { onCreak } = {}) {
   const k = new Kit();
   rockingHorse(k, 0, 0, 0);
   const g = k.build('лошадка', R);
@@ -568,7 +568,7 @@ export function rockingHorseLive(R) {
   root.position.set(...HORSE_AT); root.rotation.y = HORSE_RY;
   const pivot = new THREE.Group(); pivot.add(g); root.add(pivot);
   // Геометрия нижней дуги полозьев: y_bot(z) = y0 + K * z^2 (y0 = .012, K = .20, z ∈ [-.56, .56])
-  const y0 = .012, K = .20, floorY = .0015;
+  const y0 = .012, K = .20, floorY = .0015, MAX_A = .195;
   const applyRoll = th => {
     const c = Math.cos(th), s = Math.sin(th), t = Math.tan(th);
     // Точка касания с полом на параболе полоза: dy'/dz = 2*K*z*cos(th) - sin(th) = 0 -> z* = tan(th) / (2*K)
@@ -580,12 +580,30 @@ export function rockingHorseLive(R) {
     pivot.position.y = floorY - yMin; // нижняя касательная точка ВСЕГДА строго на y = floorY (0.000 мм провала!)
     pivot.position.z = zStar - zRot;  // честное качение без скольжения
   };
-  let angle = 0, vel = 0;
+  let angle = 0, vel = 0, lean = 0, lastSign = 0, steppedThisFrame = false;
+  const _eyeW = V(), _lookW = V();
   applyRoll(0);
+  const stepPhysics = dt => {
+    if (Math.abs(angle) < 1e-4 && Math.abs(vel) < 1e-4 && Math.abs(lean) < 1e-4) return;
+    const step = Math.min(dt, .04);
+    const edgePush = Math.abs(angle) > MAX_A * .78 ? -Math.sign(angle) * (Math.abs(angle) - MAX_A * .78) * 28 : 0;
+    const acc = -7.2 * angle - .62 * vel + edgePush;
+    vel += acc * step;
+    angle += vel * step;
+    if (angle > MAX_A) { angle = MAX_A; if (vel > 0) vel = -vel * .42; }
+    else if (angle < -MAX_A) { angle = -MAX_A; if (vel < 0) vel = -vel * .42; }
+    const s = Math.sign(vel);
+    if (s !== 0 && s !== lastSign && Math.abs(angle) > .055) { onCreak?.(Math.min(1, Math.abs(angle) / MAX_A)); }
+    if (s !== 0) lastSign = s;
+    lean *= Math.max(0, 1 - step * 6.5);
+    applyRoll(angle);
+  };
   return {
     group: root,
     get angle() { return angle; },
-    setAngle(th) { angle = Math.max(-.14, Math.min(.14, th)); vel = 0; applyRoll(angle); },
+    get velocity() { return vel; },
+    get lean() { return lean; },
+    setAngle(th) { angle = Math.max(-MAX_A, Math.min(MAX_A, th)); vel = 0; applyRoll(angle); },
     /** Минимальная мировая координата Y всей дуги полозьев (проверка: 0.000 мм провала под пол!). */
     rockerMinWorldY() {
       root.updateMatrixWorld(true);
@@ -596,13 +614,35 @@ export function rockingHorseLive(R) {
       }
       return m;
     },
-    kick(v = .58) { vel = Math.sign(vel || 1) * Math.min(.88, Math.abs(vel) + v); },
+    /** Мягкий живой толчок лошадки: упругий маятник с честным разворотом без залипания на упоре! */
+    kick(v = .42) {
+      const dir = Math.abs(vel) > .04 ? Math.sign(vel) : (angle > .02 ? -1 : 1);
+      vel = Math.max(-.54, Math.min(.54, vel + dir * v));
+    },
+    /** Импульс таза / перенос веса верхом (dir: +1 вперёд ↑, −1 назад ↓): качается в резонанс, как настоящая деревянная качалка! */
+    pump(dir, dt) {
+      const targetLean = dir * .085;
+      lean += (targetLean - lean) * Math.min(1, dt * 11);
+      if (dir !== 0) {
+        const inPhase = vel * dir >= -.03 ? 1.35 : .88;
+        vel += dir * 1.55 * inPhase * dt;
+        vel = Math.max(-.62, Math.min(.62, vel));
+      }
+      stepPhysics(dt);
+      steppedThisFrame = true;
+    },
+    /** Точная мировая позиция и взгляд всадника в седле (прямо поверх ушек и гривы в комнату — синхронно кадр в кадр!). */
+    riderPose(outEye = _eyeW, outLook = _lookW) {
+      root.updateMatrixWorld(true);
+      outEye.set(0, 1.135 - Math.abs(lean) * .14, -.12 + lean * .50).applyMatrix4(pivot.matrixWorld);
+      outLook.set(0, .90 - lean * .30, 1.55).applyMatrix4(pivot.matrixWorld);
+      const dx = outLook.x - outEye.x, dy = outLook.y - outEye.y, dz = outLook.z - outEye.z;
+      const horiz = Math.hypot(dx, dz) || 1;
+      return { eye: outEye, look: outLook, yaw: Math.atan2(dx, -dz), pitch: Math.atan2(dy, horiz) - angle * .35 };
+    },
     update(dt) {
-      if (Math.abs(angle) < 1e-4 && Math.abs(vel) < 1e-4) return;
-      const acc = -5.4 * angle - .56 * vel;
-      vel += acc * dt;
-      angle = Math.max(-.14, Math.min(.14, angle + vel * dt));
-      applyRoll(angle);
+      if (steppedThisFrame) { steppedThisFrame = false; return; }
+      stepPhysics(dt);
     },
   };
 }

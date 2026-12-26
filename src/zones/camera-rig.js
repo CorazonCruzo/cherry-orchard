@@ -33,7 +33,7 @@ export function canStand(x, z) {
 
 export class CameraRig {
   constructor(camera, dom, { reduced = false } = {}) {
-    this.cam = camera; this.dom = dom; this.reduced = reduced; this.eye = V(); this.base = { eye: V(), yaw: 0, pitch: 0, dist: 4 }; this.off = { yaw: 0, pitch: 0, zoom: 0, lift: 0 }; this.goal = { yaw: 0, pitch: 0, zoom: 0, lift: 0 }; this.zone = null; this.flight = null; this.keys = new Set(); this.shift = false; this.vel = V(); this.lens = { fov: 46, focus: 4, aperture: .4 }; this.t = 0; this.dtSmooth = .016; this.onChange = null; this.enabled = true; this.speedScale = 1; this.bind();
+    this.cam = camera; this.dom = dom; this.reduced = reduced; this.eye = V(); this.base = { eye: V(), yaw: 0, pitch: 0, dist: 4 }; this.off = { yaw: 0, pitch: 0, zoom: 0, lift: 0 }; this.goal = { yaw: 0, pitch: 0, zoom: 0, lift: 0 }; this.zone = null; this.flight = null; this.ride = null; this.keys = new Set(); this.shift = false; this.vel = V(); this.lens = { fov: 46, focus: 4, aperture: .4 }; this.t = 0; this.dtSmooth = .016; this.onChange = null; this.enabled = true; this.speedScale = 1; this.bind();
   }
   bind() {
     const d = this.dom, pts = new Map(); let pinch = 0; this.moved = 0;
@@ -44,6 +44,7 @@ export class CameraRig {
     addEventListener('keydown', e => {
       if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') { this.shift = true; return; }
       if (e.ctrlKey || e.metaKey || e.altKey || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName ?? '')) return;
+      if (e.code === 'Escape' && this.ride) { this.ride.onExit?.(); e.preventDefault(); return; }
       this.shift = !!e.shiftKey;
       if (navCodes.has(e.code)) { this.keys.add(e.code); e.preventDefault(); }
     });
@@ -86,9 +87,21 @@ export class CameraRig {
   zoom(k) { this.goal.zoom = clamp(this.goal.zoom + k, -.42, .26); }
   poseOf(z) { const eye = V(...z.eye), d = V(...z.look).sub(eye), dist = d.length(); return { eye, dist, ...angles(d.normalize()), fov: z.fov, focus: z.focus, aperture: z.aperture }; }
   /** Поставить камеру в зону немедленно (честно завершая незавершённый перелёт). */
-  set(z) { const prev = this.flight; this.flight = null; prev?.done(false); const p = this.poseOf(z); this.zone = z; this.base = p; this.eye.copy(p.eye); this.off = { yaw: 0, pitch: 0, zoom: 0, lift: 0 }; this.goal = { yaw: 0, pitch: 0, zoom: 0, lift: 0 }; this.lens = { fov: p.fov, focus: p.focus, aperture: p.aperture }; this.place(0); }
+  set(z) { if (this.ride) { const r = this.ride; this.ride = null; r.onExit?.(true); } const prev = this.flight; this.flight = null; prev?.done(false); const p = this.poseOf(z); this.zone = z; this.base = p; this.eye.copy(p.eye); this.off = { yaw: 0, pitch: 0, zoom: 0, lift: 0 }; this.goal = { yaw: 0, pitch: 0, zoom: 0, lift: 0 }; this.lens = { fov: p.fov, focus: p.focus, aperture: p.aperture }; this.place(0); }
+  /** Сесть верхом на интерактивный объект (например, лошадку-качалку от первого лица). */
+  mount(ride) {
+    const prev = this.flight; this.flight = null; prev?.done(false);
+    this.vel.set(0, 0, 0);
+    this.ride = ride;
+    this.zone = { yaw: [-.95, .95], pitch: [-.42, .45], orbit: 0 };
+    this.off = { yaw: 0, pitch: 0, zoom: 0, lift: 0 };
+    this.goal = { yaw: 0, pitch: 0, zoom: 0, lift: 0 };
+    this.lens = { fov: ride.fov ?? 54, focus: 2.2, aperture: .08 };
+  }
+  dismount() { this.ride = null; }
   /** Перелёт в зону или к произвольной позе {eye, look, fov, focus, aperture}. */
   fly(z, { seconds } = {}) {
+    if (this.ride) { const r = this.ride; this.ride = null; r.onExit?.(true); }
     if (this.reduced || seconds === 0) { this.set(z); return Promise.resolve(); }
     const from = { eye: this.eye.clone(), yaw: this.base.yaw + this.off.yaw, pitch: this.base.pitch + this.off.pitch, ...this.lens }, to = this.poseOf(z), way = [from.eye]; const A = areaOf(from.eye), B = areaOf(to.eye), home = !['garden', 'veranda'].includes(A) || !['garden', 'veranda'].includes(B); for (const p of wayBetween(A, B)) { const q = V(...p); if (q.distanceTo(way[way.length - 1]) > .35 && q.distanceTo(to.eye) > .25) way.push(q); } way.push(to.eye);
     const curve = new THREE.CatmullRomCurve3(way, false, 'centripetal', .5), len = curve.getLength(); to.yaw = near(from.yaw, to.yaw); const prev = this.flight; this.flight = null; prev?.done(false); this.vel.set(0, 0, 0);
@@ -173,6 +186,19 @@ export class CameraRig {
   update(dt) {
     const sdt = dt > 0 ? (this.dtSmooth = lerp(this.dtSmooth, clamp(dt, .001, .05), .35)) : 0;
     this.t += sdt;
+    // Режим верхом на лошадке-качалке: ↑/↓ (W/S) раскачивают импульсами таза, ←/→ и мышь дают оглядеться!
+    if (this.ride) {
+      const [fb, lr] = this.dirAxes();
+      const pose = this.ride.step(sdt, fb, lr);
+      if (lr && !this.shift) this.turn(lr * 1.15 * sdt, 0);
+      for (const k of ['yaw', 'pitch', 'zoom']) this.off[k] = damp(this.off[k], this.goal[k], this.reduced ? 30 : 9.2, sdt);
+      this.base.eye.copy(pose.eye);
+      this.base.yaw = pose.yaw;
+      this.base.pitch = pose.pitch;
+      this.off.lift = 0; this.goal.lift = 0;
+      this.place(sdt);
+      return;
+    }
     // Нажатие стрелок или WASD сразу перехватывает управление из перелёта — без паузы и задержки
     if (this.flight && this.enabled && this.keys.size) { const prev = this.flight; this.flight = null; this.zone = null; this.strolling = true; this.onChange?.(null); prev.done(false); }
     const f = this.flight;

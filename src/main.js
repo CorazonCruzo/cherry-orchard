@@ -1,6 +1,7 @@
 // Сборка усадьбы и главный цикл. Здесь только порядок и связи; каждая вещь описана в своём модуле.
 import * as THREE from 'three';
 import { breathe, paintFrame, V, clamp, damp, smooth } from './core/util.js';
+import { i18n } from './core/i18n.js';
 import { Quality } from './core/quality.js';
 import { G } from './render/shading.js';
 import { Pipeline } from './render/pipeline.js';
@@ -121,7 +122,7 @@ async function open() {
   stage.applyMoodSide = (id, sec) => { const m = MOODS[id]; stage.mix = m; if (!stage.windTouched) director.setWind(m.wind); touch.petalsGoal = m.petals; touch.motesGoal = m.motes; lamp.set(m.lamp); rooms.moodLamps(m.lamp, !sec); for (const k of ['mist', 'dew']) director.transform(k, m[k], { seconds: sec }); if (!sec) { touch.petals = m.petals; touch.motes = m.motes; lamp.level = m.lamp; wind.level = wind.target; } };
   stage.touchTeapot = () => {
     if (samovar.isBrewing) return director.samovar.brew(false);
-    if (cups.pour.level > .92) { ui.hint('Чашка полна — сначала отпейте чаю'); stage.hintUntil = performance.now() + 2400; return; }
+    if (cups.pour.level > .92) { ui.hint(i18n.t.items.cupFullDrink); stage.hintUntil = performance.now() + 2400; return; }
     if (samovar.tapOpen) director.samovar.tap(false);
     director.samovar.brew(true);
   };
@@ -130,30 +131,29 @@ async function open() {
     if (cups.pour.level > .9) { cups.pour.drink = true; audio.china(); director.emit('samovar', { act: 'drink' }); return; }
     if (samovar.water <= .02) {
       director.samovar.refill();
-      ui.hint('Вода долита — можно снова греть самовар'); stage.hintUntil = performance.now() + 2800;
+      ui.hint(i18n.t.items.refill); stage.hintUntil = performance.now() + 2800;
       return;
     }
     if (samovar.isBrewing) director.samovar.brew(false);
     audio.metal(.05);
     director.samovar.tap(true);
-    if (samovar.temp < 82) { ui.hint('Вода ещё не закипела — поддуйте угли'); stage.hintUntil = performance.now() + 2800; }
-    else if (cups.pour.teaAmt < .04) { ui.hint('Чистый кипяток — налейте заварки из чайника сверху'); stage.hintUntil = performance.now() + 3000; }
+    if (samovar.temp < 82) { ui.hint(i18n.t.items.waterCold); stage.hintUntil = performance.now() + 2800; }
+    else if (cups.pour.teaAmt < .04) { ui.hint(i18n.t.items.pureBoilHint); stage.hintUntil = performance.now() + 3000; }
   };
   director.channel('bloom', { value: 1, apply: v => { if (G.uBloomAmt.value !== v) atmosphere.bloomed(); G.uBloomAmt.value = v; } }).channel('petals', { value: 1, max: 3, apply: v => touch.petalsK = v }).channel('fade', { apply: v => { atmosphere.trim.fade = v; atmosphere.apply(); } }).channel('mist', { apply: v => { atmosphere.trim.mist = v; if (atmosphere.state) atmosphere.hush(); } }).channel('dew', { apply: v => G.uDew.value = v }).channel('warmth', { apply: v => { atmosphere.trim.warmth = v; atmosphere.apply(); } }).channel('silence', { apply: v => { audio.volume = .8 * (1 - v); if (audio.on) audio.enabled = true; } });
 
-  // ── Предметы ──
+  // ── Предметы (все подписи живые через i18n!) ──
   const w = (x, y, z) => { const p = V(x, y, z).applyAxisAngle(V(0, 1, 0), sr).add(V(sx + TABLE.x, sy + TABLE.y, sz + TABLE.z)); return [p.x, p.y, p.z]; }, L = table.lampAt, tp = (x, y, z) => [x + TABLE.x, y + TABLE.y, z + TABLE.z];
-  const hotWaterWord = () => samovar.temp >= 82 ? 'кипятка' : 'тёплой воды';
   const cupCanDrink = () => cups.pour.level > .9 || (cups.pour.waterAmt > .14 && cups.pour.level > .28);
-  registry.item({ id: 'teapot', at: w(0, .505, 0), size: [.095], reach: 3.8, label: () => samovar.isBrewing ? 'Поставить заварник на место' : cups.pour.teaAmt < .04 ? 'Налить заварки в чашку' : 'Добавить заварки', act: stage.touchTeapot })
-    .item({ id: 'tap', at: w(0, TAP.y + .02, .165), size: [.048], reach: 3.6, label: () => samovar.tapOpen ? 'Закрыть краник' : cups.pour.level > .9 ? 'Чашка полна — выпить чай' : samovar.water <= .02 ? 'Долить воды в самовар' : cups.pour.teaAmt < .04 ? `Налить ${hotWaterWord()}` : `Долить ${hotWaterWord()}`, act: stage.touchTap, hover: v => stage.hint.tap = v ? 1 : 0 })
-    .item({ id: 'cup', at: w(0, .035, TAP.z), size: [.048], reach: 3.2, label: () => samovar.tapOpen ? 'Закрыть краник' : samovar.isBrewing ? 'Поставить заварник на место' : cupCanDrink() ? 'Выпить чай' : cups.pour.teaAmt < .06 ? 'Налить заварки' : samovar.water <= .02 ? 'Долить воды в самовар' : `Долить ${hotWaterWord()}`, act: () => { if (samovar.tapOpen) director.samovar.tap(false); else if (samovar.isBrewing) director.samovar.brew(false); else if (cupCanDrink()) { cups.pour.drink = true; audio.china(); } else if (cups.pour.teaAmt < .06) stage.touchTeapot(); else stage.touchTap(); } })
-    .item({ id: 'fire', at: w(0, .075, .01), size: [.19, .13, .17], ry: sr, reach: 4, label: () => samovar.draftOpen ? 'Прикрыть поддувало' : samovar.fire > .12 ? 'Поддуть угли' : 'Растопить самовар', act: () => director.samovar.toggleDraft(), hover: v => stage.hint.door = v ? 1 : 0 })
-    .item({ id: 'body', at: w(0, .30, 0), size: [.15], reach: 3.4, label: () => samovar.temp < 45 ? 'Вода ещё холодная. Растопить' : `Вода ${Math.round(samovar.temp)} °C`, act: () => samovar.fire < .12 ? director.samovar.stoke() : audio.metal(.05) })
-    .item({ id: 'lamp', at: tp(L[0], .25, L[2]), size: [.24, .46, .24], reach: 7, label: () => lamp.target > .5 ? 'Прикрутить фитиль' : 'Зажечь лампу', act: () => director.lamp(), hover: v => stage.hint.lamp = v ? 1 : 0 })
-    .item({ id: 'book', at: tp(-.60, .02, .245), size: [.27, .06, .20], ry: .16, reach: 2.6, label: () => 'Перевернуть страницу', act: () => { table.book.flick = 1; audio.page(); director.emit('item', { id: 'book' }); } })
-    .item({ id: 'blanket', at: [BLANKET_AT.x, -.62, BLANKET_AT.z], size: [1.55, .28, 1.25], ry: .42, reach: 14, label: () => director.current.zone === 'grass' ? 'Встать с травы' : 'Прилечь в траве и посмотреть на небо', act: () => director.goTo(director.current.zone === 'grass' ? 'orchard' : 'grass') })
-    .item({ id: 'bench', at: [.15, -.34, -7.75], size: [1.65, .78, .65], ry: Math.PI - .42, reach: 14, label: () => director.current.zone === 'bench' ? 'Встать со скамьи' : 'Присесть на скамью в саду', act: () => director.goTo(director.current.zone === 'bench' ? 'orchard' : 'bench') });
+  registry.item({ id: 'teapot', at: w(0, .505, 0), size: [.095], reach: 3.8, label: () => { const t = i18n.t.items; return samovar.isBrewing ? t.putTeapot : cups.pour.teaAmt < .04 ? t.pourTeaCup : t.moreTea; }, act: stage.touchTeapot })
+    .item({ id: 'tap', at: w(0, TAP.y + .02, .165), size: [.048], reach: 3.6, label: () => { const t = i18n.t.items, hot = samovar.temp >= 82; return samovar.tapOpen ? t.closeTap : cups.pour.level > .9 ? t.cupFullDrink : samovar.water <= .02 ? t.refill : cups.pour.teaAmt < .04 ? t.pourHot(hot) : t.topUpHot(hot); }, act: stage.touchTap, hover: v => stage.hint.tap = v ? 1 : 0 })
+    .item({ id: 'cup', at: w(0, .035, TAP.z), size: [.048], reach: 3.2, label: () => { const t = i18n.t.items, hot = samovar.temp >= 82; return samovar.tapOpen ? t.closeTap : samovar.isBrewing ? t.putTeapot : cupCanDrink() ? t.drinkTea : cups.pour.teaAmt < .06 ? t.pourTea : samovar.water <= .02 ? t.refill : t.topUpHot(hot); }, act: () => { if (samovar.tapOpen) director.samovar.tap(false); else if (samovar.isBrewing) director.samovar.brew(false); else if (cupCanDrink()) { cups.pour.drink = true; audio.china(); } else if (cups.pour.teaAmt < .06) stage.touchTeapot(); else stage.touchTap(); } })
+    .item({ id: 'fire', at: w(0, .075, .01), size: [.19, .13, .17], ry: sr, reach: 4, label: () => { const t = i18n.t.items; return samovar.draftOpen ? t.closeDraft : samovar.fire > .12 ? t.stoke : t.kindleSamovar; }, act: () => director.samovar.toggleDraft(), hover: v => stage.hint.door = v ? 1 : 0 })
+    .item({ id: 'body', at: w(0, .30, 0), size: [.15], reach: 3.4, label: () => { const t = i18n.t.items; return samovar.temp < 45 ? t.waterCold : t.waterTemp(Math.round(samovar.temp)); }, act: () => samovar.fire < .12 ? director.samovar.stoke() : audio.metal(.05) })
+    .item({ id: 'lamp', at: tp(L[0], .25, L[2]), size: [.24, .46, .24], reach: 7, label: () => lamp.target > .5 ? i18n.t.items.dimLamp : i18n.t.items.lightLamp, act: () => director.lamp(), hover: v => stage.hint.lamp = v ? 1 : 0 })
+    .item({ id: 'book', at: tp(-.60, .02, .245), size: [.27, .06, .20], ry: .16, reach: 2.6, label: () => i18n.t.items.turnPage, act: () => { table.book.flick = 1; audio.page(); director.emit('item', { id: 'book' }); } })
+    .item({ id: 'blanket', at: [BLANKET_AT.x, -.62, BLANKET_AT.z], size: [1.55, .28, 1.25], ry: .42, reach: 14, label: () => director.current.zone === 'grass' ? i18n.t.items.standGrass : i18n.t.items.lieGrass, act: () => director.goTo(director.current.zone === 'grass' ? 'orchard' : 'grass') })
+    .item({ id: 'bench', at: [.15, -.34, -7.75], size: [1.65, .78, .65], ry: Math.PI - .42, reach: 14, label: () => director.current.zone === 'bench' ? i18n.t.items.standBench : i18n.t.items.sitBench, act: () => director.goTo(director.current.zone === 'bench' ? 'orchard' : 'bench') });
 
   // Локальное встряхивание конкретной вишни (2 независимых слота: упругий отскок ветви + россыпь лепестков только с этого дерева)
   const shakes = [
@@ -163,7 +163,6 @@ async function open() {
   let shakeNext = 0;
   const shakeBough = (at, id) => {
     const slot = shakes.find(s => !s.active) ?? shakes[shakeNext++ % shakes.length];
-    // Направление толчка поперёк взгляда камеры — так колебание ветви читается максимально живо
     const vx = at[0] - camera.position.x, vz = at[2] - camera.position.z, len = Math.hypot(vx, vz) || 1;
     slot.dx = -vz / len; slot.dz = vx / len; slot.t = 0; slot.active = true;
     G[slot.pKey].value.set(at[0], at[1], at[2], 3.4);
@@ -175,19 +174,48 @@ async function open() {
   for (const [i, h] of HEROES.entries()) {
     const p = layout.heroes[i].p;
     const at = [h.x, p.y + 2.35, h.z];
-    registry.item({ id: `bough-${i + 1}`, at, size: [1.45, 1.35, 1.45], reach: 14.5, label: () => 'Встряхнуть вишнёвую ветку', act: () => shakeBough(at, i + 1) });
+    registry.item({ id: `bough-${i + 1}`, at, size: [1.45, 1.35, 1.45], reach: 14.5, label: () => i18n.t.items.shakeBough, act: () => shakeBough(at, i + 1) });
   }
   stage.shakeBough = idx => { const h = HEROES[idx] ?? HEROES[0], p = layout.heroes[idx]?.p ?? layout.heroes[0].p; shakeBough([h.x, p.y + 2.35, h.z], idx + 1); };
 
-  for (const it of registry.items.values()) it.enabled = () => !rooms.area || looksOut(); // сквозь стену до самовара не дотянуться
-  const inRoom = id => () => rooms.area === id, LAMP_WORDS = { dining: ['Зажечь висячую лампу', 'Прикрутить фитиль'], seni: ['Зажечь фонарь', 'Погасить фонарь'], nursery: ['Зажечь ночник', 'Погасить ночник'], study: ['Зажечь лампу на столе', 'Погасить лампу'] };
-  for (const q of Rooms.lampSpots) registry.item({ id: `lamp-${q.id}`, at: q.at, size: q.id === 'nursery' ? [.12] : [.24, .42, .24], reach: 7, enabled: inRoom(q.room), label: () => LAMP_WORDS[q.id][rooms.isLit(q.id) ? 1 : 0], act: () => director.lamp(undefined, q.id) });
-  registry.item({ id: 'clock', at: [CLOCK_AT[0], 1.1, CLOCK_AT[2]], size: [.5, 2.2, .34], reach: 7, enabled: inRoom('study'), label: () => { const h = rooms.hour % 24, m = Math.floor(h % 1 * 60); return `На часах ${Math.floor(h)}:${String(m).padStart(2, '0')}`; }, act: () => audio.strike(((Math.round(rooms.hour) + 11) % 12) + 1) })
-    .item({ id: 'stove', at: [STOVE_AT[0] - .36, .62, STOVE_AT[1]], size: [.48, .92, .68], reach: 6.5, enabled: inRoom('dining'), label: () => rooms.stove?.isOpen ? 'Прикрыть дверцу печи' : 'Открыть топку и затопить печь', act: () => { const on = rooms.stove?.toggle(); audio.stoveFire(on); director.emit('item', { id: 'stove', open: on }); } })
-    .item({ id: 'cupboard', at: [-4.38, 1.2, room('nursery').z0 + .26], size: [1.5, 2.3, .5], reach: 6, enabled: inRoom('nursery'), label: () => '«Дорогой, многоуважаемый шкаф!»', act: () => { audio.wood(true); director.emit('item', { id: 'cupboard' }); } })
-    .item({ id: 'horse', at: [HORSE_AT[0], .52, HORSE_AT[2]], size: [.48, .92, 1.05], ry: HORSE_RY, reach: 6.5, enabled: inRoom('nursery'), label: () => 'Качнуть лошадку', act: () => { rooms.horse?.kick(.58); audio.wood(true); director.emit('item', { id: 'horse' }); } })
-    .item({ id: 'top', at: [TOP_AT[0], .06, TOP_AT[2]], size: [.24, .20, .24], reach: 6.5, enabled: inRoom('nursery'), label: () => rooms.top?.spinning ? 'Зажать и потянуть — подкрутить волчок' : 'Зажать и потянуть — запустить волчок', act: () => { rooms.top?.spin(); audio.spinTop(false, .55); director.emit('item', { id: 'top' }); } })
-    .item({ id: 'yula', at: [YULA_AT[0], .09, YULA_AT[2]], size: [.24, .22, .24], reach: 6.5, enabled: inRoom('nursery'), label: () => rooms.yula?.spinning ? 'Нажать на юлу ещё раз' : 'Запустить юлу', act: () => { rooms.yula?.spin(); audio.spinTop(true, .8); director.emit('item', { id: 'yula' }); } });
+  // ── Катание на лошадке-качалке от первого лица (импульсы таза клавишами ↑ и ↓!) ──
+  const rockHorse = () => { rooms.horse?.kick(.42); audio.wood(true); ui.setHorsePanel(true, !!rig.ride); director.emit('item', { id: 'horse' }); };
+  const dismountHorse = (viaFly = false) => {
+    if (!rig.ride) return;
+    rig.dismount();
+    ui.setHorsePanel(rooms.area === 'nursery', false);
+    if (!viaFly) director.goTo('nursery', { seconds: .85 });
+  };
+  const mountHorse = () => {
+    if (!rooms.horse || rig.ride) return;
+    rooms.horse.kick(.34);
+    audio.wood(true);
+    rig.mount({
+      fov: 54,
+      step: (dt, fb) => {
+        rooms.horse.pump(fb, dt);
+        return rooms.horse.riderPose();
+      },
+      onExit: viaFly => dismountHorse(viaFly),
+    });
+    ui.setHorsePanel(true, true);
+    ui.hint(i18n.t.horseCard.hintRiding);
+    stage.hintUntil = performance.now() + 3400;
+    director.emit('item', { id: 'horse-ride' });
+  };
+  stage.rockHorse = rockHorse;
+  stage.mountHorse = mountHorse;
+  stage.dismountHorse = dismountHorse;
+  rooms.onHorseCreak = v => { if (v > .42) audio.wood(true); };
+
+  for (const it of registry.items.values()) it.enabled = () => !rooms.area || looksOut();
+  const inRoom = id => () => rooms.area === id;
+  for (const q of Rooms.lampSpots) registry.item({ id: `lamp-${q.id}`, at: q.at, size: q.id === 'nursery' ? [.12] : [.24, .42, .24], reach: 7, enabled: inRoom(q.room), label: () => i18n.t.items.lamps[q.id][rooms.isLit(q.id) ? 1 : 0], act: () => director.lamp(undefined, q.id) });
+  registry.item({ id: 'clock', at: [CLOCK_AT[0], 1.1, CLOCK_AT[2]], size: [.5, 2.2, .34], reach: 7, enabled: inRoom('study'), label: () => { const h = rooms.hour % 24, m = Math.floor(h % 1 * 60); return i18n.t.items.clockTime(Math.floor(h), String(m).padStart(2, '0')); }, act: () => audio.strike(((Math.round(rooms.hour) + 11) % 12) + 1) })
+    .item({ id: 'stove', at: [STOVE_AT[0] - .36, .62, STOVE_AT[1]], size: [.48, .92, .68], reach: 6.5, enabled: inRoom('dining'), label: () => rooms.stove?.isOpen ? i18n.t.items.stoveClose : i18n.t.items.stoveOpen, act: () => { const on = rooms.stove?.toggle(); audio.stoveFire(on); director.emit('item', { id: 'stove', open: on }); } })
+    .item({ id: 'horse', at: [HORSE_AT[0], .52, HORSE_AT[2]], size: [.52, .96, 1.08], ry: HORSE_RY, reach: 6.8, enabled: () => rooms.area === 'nursery' && !rig.ride, label: () => i18n.t.horseCard.hintOutside, act: rockHorse })
+    .item({ id: 'top', at: [TOP_AT[0], .06, TOP_AT[2]], size: [.24, .20, .24], reach: 6.5, enabled: () => rooms.area === 'nursery' && !rig.ride, label: () => rooms.top?.spinning ? i18n.t.items.topSpinning : i18n.t.items.topIdle, act: () => { rooms.top?.spin(); audio.spinTop(false, .55); director.emit('item', { id: 'top' }); } })
+    .item({ id: 'yula', at: [YULA_AT[0], .09, YULA_AT[2]], size: [.24, .22, .24], reach: 6.5, enabled: () => rooms.area === 'nursery' && !rig.ride, label: () => rooms.yula?.spinning ? i18n.t.items.yulaAgain : i18n.t.items.yulaSpin, act: () => { rooms.yula?.spin(); audio.spinTop(true, .8); director.emit('item', { id: 'yula' }); } });
   rooms.onTopBounce = v => audio.woodKnock(v);
   stage.toggleStove = () => { const on = rooms.stove?.toggle(); audio.stoveFire(on); return on; };
   stage.spinTop = () => { rooms.top?.spin(); audio.spinTop(false, .55); };
@@ -196,10 +224,16 @@ async function open() {
   const toggleBreeze = () => { const on = wind.target < .5; stage.windTouched = true; director.setWind(on ? .72 : .24); };
   for (const [id, rm, opId] of [['win-dining', 'dining', 'dining'], ['win-nursery', 'nursery', 'nursery-1'], ['win-study', 'study', 'study']]) {
     const o = opening(opId), r = room(rm), at = o.axis === 'x' ? [r.x0 + .12, (o.y0 + o.y1) / 2, o.c] : [o.c, (o.y0 + o.y1) / 2, r.z0 + .12];
-    registry.item({ id, at, size: o.axis === 'x' ? [.35, 1.4, o.w] : [o.w, 1.4, .35], reach: 7.5, enabled: inRoom(rm), label: () => wind.target < .5 ? 'Впустить ветерок из сада' : 'Притихнуть ветерок', act: toggleBreeze });
+    registry.item({ id, at, size: o.axis === 'x' ? [.35, 1.4, o.w] : [o.w, 1.4, .35], reach: 7.5, enabled: inRoom(rm), label: () => wind.target < .5 ? i18n.t.items.winOpen : i18n.t.items.winCalm, act: toggleBreeze });
   }
 
-  let soundOn = false; const setSound = v => { soundOn = v; audio.enabled = v; ui.setSound(v); }; const ui = stage.ui = new Interface(document.getElementById('ui'), director, { zones: ZONES, onSound: () => setSound(!soundOn), off: query.get('ui') === '0' }); ui.wind.addEventListener('pointerdown', () => stage.windTouched = true); ui.wind.addEventListener('keydown', () => stage.windTouched = true);
+  let soundOn = false; const setSound = v => { soundOn = v; audio.enabled = v; ui.setSound(v); };
+  const ui = stage.ui = new Interface(document.getElementById('ui'), director, {
+    zones: ZONES, onSound: () => setSound(!soundOn),
+    onRockHorse: rockHorse, onMountHorse: mountHorse, onDismountHorse: () => dismountHorse(false),
+    off: query.get('ui') === '0',
+  });
+  ui.wind.addEventListener('pointerdown', () => stage.windTouched = true); ui.wind.addEventListener('keydown', () => stage.windTouched = true);
   rig.onChange = () => { director.current.zone = null; ui.mark(ui.zones, null); }; let firstTouch = true; const ndc = new THREE.Vector2(), mouse = { x: 0, y: 0, in: false }; const hit = () => { ndc.set(mouse.x / innerWidth * 2 - 1, 1 - mouse.y / innerHeight * 2); return registry.pick(ndc, camera); };
   // Физический интерактивный запуск волчка: зажим + направление/длина потяга проецируются на пол детской!
   let topGrab = null;
@@ -217,8 +251,7 @@ async function open() {
       const power = clamp(.22 + hold * .55 + dist / 165, .22, 1);
       const [wx, wz] = topFloorVec(dx, dy);
       rooms.top?.aim(power, wx, wz);
-      const word = power < .45 ? 'мягко' : power < .78 ? 'уверенно' : 'сильно';
-      ui.hint(`Запуск волчка (${word}) — отпустите`); stage.hintUntil = performance.now() + 900;
+      ui.hint(i18n.t.items.topPower(power)); stage.hintUntil = performance.now() + 900;
     }
   });
   canvas.addEventListener('pointerleave', () => mouse.in = false);
@@ -231,7 +264,7 @@ async function open() {
         topGrab = { t0: performance.now(), x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY };
         rig.blockDrag = true;
         rooms.top?.aim(.25, 0, 0);
-        ui.hint('Потяните в сторону запуска и отпустите…'); stage.hintUntil = performance.now() + 2000;
+        ui.hint(i18n.t.items.topAim); stage.hintUntil = performance.now() + 2000;
       }
     }
   });
@@ -245,7 +278,7 @@ async function open() {
       rooms.top?.launch(power, wx, wz);
       audio.spinTop(false, power);
       director.emit('item', { id: 'top', power, dir: [wx, wz] });
-      ui.hint(power > .72 ? 'Волчок пущен сильно!' : 'Волчок запущен'); stage.hintUntil = performance.now() + 1600;
+      ui.hint(i18n.t.items.topLaunched(power > .72)); stage.hintUntil = performance.now() + 1600;
       return;
     }
     if (rig.moved > 7) return;
@@ -261,7 +294,7 @@ async function open() {
     rig.off.pitch = rig.goal.pitch = .045;
     rig.place(0);
   }
-  canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); renderer.setAnimationLoop(null); veil.show('Видеокарта взяла паузу. Сад откроется снова.'); }); canvas.addEventListener('webglcontextrestored', () => location.reload());
+  canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); renderer.setAnimationLoop(null); veil.show(i18n.t.veil.gpuLost); }); canvas.addEventListener('webglcontextrestored', () => location.reload());
   // Холст и буферы получают размер здесь и больше нигде. Новое окно подхватывается в начале ближайшего кадра и тут же рисуется: пустого холста зритель не увидит.
   let resized = false; const fit = () => { resized = false; const [W, H] = quality.size(); if (canvas.width !== W || canvas.height !== H) renderer.setSize(W, H, false); pipeline.setSize(W, H, W, H); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); }; fit(); addEventListener('resize', () => resized = true); if (query.get('q') === 'low') grass.setDensity(.65);
 
