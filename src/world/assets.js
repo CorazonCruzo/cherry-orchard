@@ -1,6 +1,7 @@
 // Предзагрузка художественных ассетов (ботанические атласы с альфой и антикварные PBR-текстуры).
 // Грузится параллельно под акварельной завесой (~60 мс локально); ботаника сразу получает coverage-preserving мипы.
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { ANISO } from './textures.js';
 import { foliageTexAsync } from './flora-textures.js';
 import { paintFrame } from '../core/util.js';
@@ -31,6 +32,7 @@ export const ASSETS = {
   letterPage: null,
   tableRunner: null,
   wallpaperNursery: null,
+  rockingHorseGltf: null,
 };
 
 function loadImage(url) {
@@ -104,8 +106,12 @@ export async function preloadAssets(onProgress) {
     tableRunner: './assets/table-runner.webp',
     wallpaperNursery: './assets/wallpaper-nursery.webp',
   };
+  const gltfPromise = new GLTFLoader()
+    .loadAsync('./assets/rocking-horse.glb')
+    .catch(e => { console.warn(e?.message || e); return null; });
   const entries = await Promise.all(Object.entries(urls).map(async ([k, u]) => [k, await safeLoad(u)]));
   const im = Object.fromEntries(entries);
+  ASSETS.rockingHorseGltf = await gltfPromise;
   onProgress?.(.06); await paintFrame();
 
   const steps = [

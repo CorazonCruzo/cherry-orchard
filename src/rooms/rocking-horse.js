@@ -15,6 +15,9 @@ import { occupy } from './plan.js';
 import { C, bar, plane, V, put, lathe, tube, sheet, lerp, clamp, TAU, Kit } from './kit.js';
 import { BRASS, ball } from './furnish.js';
 import { horseCoatMaterials } from './horse-coat.js';
+import { std, phys } from '../render/shading.js';
+import { ASSETS } from '../world/assets.js';
+import { ANISO } from '../world/textures.js';
 import { smooth } from '../core/util.js';
 
 const PI = Math.PI;
@@ -1309,12 +1312,125 @@ export function rockingHorse(kit, x = 0, z = 0, ry = 0) {
   });
 }
 
+/** Обёртка материалов скульптурного GLB-ассета лошадки в живой свет комнаты (без ряби и потери текстур). */
+function buildSculptedHorseMesh(gltfScene) {
+  const g = gltfScene.clone(true);
+  g.name = 'лошадка';
+  const matCache = new Map();
+  const wrapMat = (src, meshName) => {
+    const key = src?.name || meshName || 'default';
+    if (matCache.has(key)) return matCache.get(key);
+    const map = src?.map ?? null;
+    if (map) {
+      map.colorSpace = THREE.SRGBColorSpace;
+      map.anisotropy = ANISO;
+      map.needsUpdate = true;
+    }
+    const col = src?.color ? src.color.clone() : new THREE.Color(0xffffff);
+    let m;
+    switch (key) {
+      case 'Horse_Coat':
+        m = phys({
+          color: 0xffffff, map, roughness: .42,
+          clearcoat: .26, clearcoatRoughness: .30, envMapIntensity: .90,
+        }, { room: true, gloss: true, glow: { back: .14, fwd: .10, pow: 2.8 } });
+        break;
+      case 'Horse_Hair':
+        m = std({
+          color: 0xffffff, map, roughness: .64, side: THREE.DoubleSide,
+        }, {
+          room: true,
+          glow: { back: .22, fwd: .14, pow: 2.5 },
+          fEnd: `{
+            vec3 Vv = normalize(vViewPosition);
+            float rim = pow(1. - clamp(abs(dot(Vv, normal)), 0., 1.), 2.2);
+            outgoingLight += diffuseColor.rgb * vec3(.16, .14, .10) * rim;
+          }`,
+        });
+        break;
+      case 'Horse_Eye_Iris':
+      case 'Horse_Eye_Pupil':
+        m = phys({
+          color: col, roughness: .04,
+          clearcoat: 1.0, clearcoatRoughness: .04, envMapIntensity: 1.35,
+        }, { room: true, gloss: true });
+        break;
+      case 'Horse_Eye_Glint':
+        m = std({
+          color: 0xffffff, emissive: 0xfffcf2, emissiveIntensity: .60, roughness: .04,
+        }, { room: true });
+        break;
+      case 'Horse_Eyelid':
+        m = std({ color: col, roughness: .52 }, { room: true });
+        break;
+      case 'Saddle_Velvet':
+        m = std({ color: col, roughness: .91, side: THREE.DoubleSide }, {
+          room: true,
+          glow: { back: .14, fwd: .10, pow: 3.0 },
+          fColor: `{
+            float nap = rn(vWPos.xy * 13. + vWPos.z * 11.) * .6 + rn(vWPos.xz * 26.) * .4;
+            diffuseColor.rgb *= .92 + .16 * nap;
+          }`,
+          fEnd: `{
+            vec3 Vv = normalize(vViewPosition);
+            float graz = pow(1. - clamp(abs(dot(Vv, normal)), 0., 1.), 2.3);
+            vec3 velvetSheen = diffuseColor.rgb * vec3(1.55, .95, 1.02) + vec3(.055, .012, .016);
+            outgoingLight += velvetSheen * graz * .30;
+          }`,
+        });
+        break;
+      case 'Saddle_Leather':
+        m = phys({
+          color: 0xffffff, map, roughness: .44,
+          clearcoat: .22, clearcoatRoughness: .38, envMapIntensity: .85, side: THREE.DoubleSide,
+        }, { room: true, gloss: true });
+        break;
+      case 'Saddle_Trim':
+        m = std({ color: col, metalness: .56, roughness: .34 }, { room: true, gloss: true });
+        break;
+      case 'Tack_Leather':
+        m = phys({
+          color: col, roughness: .44, clearcoat: .18, clearcoatRoughness: .42, envMapIntensity: .80,
+        }, { room: true, gloss: true });
+        break;
+      case 'Tack_Brass':
+        m = std({ color: col, metalness: .88, roughness: .24 }, { room: true, gloss: true });
+        break;
+      case 'Rocker_Wood':
+      default:
+        m = std({ color: col, map, roughness: .52 }, {
+          room: true,
+          fColor: `{
+            float pat = rn(vWPos.xz * 4.5 + vWPos.y * 3.5);
+            diffuseColor.rgb *= .93 + .14 * pat;
+          }`,
+        });
+        break;
+    }
+    m.name = key;
+    matCache.set(key, m);
+    return m;
+  };
+  g.traverse(obj => {
+    if (!obj.isMesh) return;
+    obj.castShadow = true;
+    obj.receiveShadow = true;
+    obj.material = wrapMat(obj.material, obj.name);
+  });
+  return g;
+}
+
 /** Живая лошадка-качалка: математически точное качение параболических полозьев по полу БЕЗ проскальзывания и БЕЗ провала в пол! */
 export function rockingHorseLive(R, { onCreak, materials = null } = {}) {
-  const k = new Kit();
-  rockingHorse(k, 0, 0, 0);
-  const horseMats = materials ?? new Proxy(horseCoatMaterials(), { get: (t, key) => t[key] ?? R[key] });
-  const g = k.build('лошадка', horseMats);
+  let g;
+  if (!materials && ASSETS.rockingHorseGltf?.scene) {
+    g = buildSculptedHorseMesh(ASSETS.rockingHorseGltf.scene);
+  } else {
+    const k = new Kit();
+    rockingHorse(k, 0, 0, 0);
+    const horseMats = materials ?? new Proxy(horseCoatMaterials(), { get: (t, key) => t[key] ?? R[key] });
+    g = k.build('лошадка', horseMats);
+  }
   const root = new THREE.Group(); root.name = 'лошадка-качалка';
   root.position.set(...HORSE_AT); root.rotation.y = HORSE_RY;
   const pivot = new THREE.Group(); pivot.add(g); root.add(pivot);
@@ -1417,8 +1533,8 @@ export function rockingHorseLive(R, { onCreak, materials = null } = {}) {
     },
     riderPose(outEye = _eyeW, outLook = _lookW) {
       root.updateMatrixWorld(true);
-      outEye.set(-leanSide * .25, 1.155 - Math.abs(lean) * .14, -.11 + lean * .50).applyMatrix4(pivot.matrixWorld);
-      outLook.set(0, .92 - lean * .30, 1.55).applyMatrix4(pivot.matrixWorld);
+      outEye.set(-leanSide * .25, 1.135 - Math.abs(lean) * .14, -.10 + lean * .50).applyMatrix4(pivot.matrixWorld);
+      outLook.set(0, .90 - lean * .30, 1.55).applyMatrix4(pivot.matrixWorld);
       const dx = outLook.x - outEye.x, dy = outLook.y - outEye.y, dz = outLook.z - outEye.z;
       const horiz = Math.hypot(dx, dz) || 1;
       return { eye: outEye, look: outLook, yaw: Math.atan2(dx, -dz), pitch: Math.atan2(dy, horiz) - angle * .35 };

@@ -182,6 +182,62 @@ for obj in imported:
 if walls_to_split is not None:
     split_walls_into_sides(walls_to_split)
 
+# 3B. Подменяем OBJ-лошадку на скульптурный музейный GLB-ассет assets/rocking-horse.glb
+#     (со всеми 12 упакованными материалами и запечённой 1024px росписью «серая в яблоках»,
+#      натуральной волнистой гривой, стёганым седлом и резными волютами полозьев!)
+HORSE_GLB_PATH = os.path.join(ASSETS_DIR, "rocking-horse.glb")
+GLB_HORSE_MATS = set()
+if os.path.exists(HORSE_GLB_PATH):
+    if "Rocking_Horse" in bpy.data.objects:
+        bpy.data.objects.remove(bpy.data.objects["Rocking_Horse"], do_unlink=True)
+    before_objs = set(bpy.data.objects)
+    before_mats = set(bpy.data.materials)
+    bpy.ops.import_scene.gltf(filepath=HORSE_GLB_PATH)
+    new_objs = [o for o in bpy.data.objects if o not in before_objs]
+    GLB_HORSE_MATS = {m.name for m in bpy.data.materials if m not in before_mats}
+    mesh_parts = [o for o in new_objs if o.type == 'MESH']
+    non_meshes = [o for o in new_objs if o.type != 'MESH']
+
+    bpy.ops.object.select_all(action='DESELECT')
+    for o in mesh_parts:
+        o.select_set(True)
+    if mesh_parts:
+        bpy.context.view_layer.objects.active = mesh_parts[0]
+        bpy.ops.object.join()
+        horse_obj = bpy.context.view_layer.objects.active
+        horse_obj.name = "Rocking_Horse"
+        # Удаляем лишние пустые корневые узлы glTF, если были
+        for em in non_meshes:
+            if em.name in bpy.data.objects:
+                bpy.data.objects.remove(em, do_unlink=True)
+        # Точная мировая позиция и поворот HORSE_AT = (-3.08, 0, 3.88), HORSE_RY = -0.78, floorY = 0.0015!
+        horse_obj.parent = None
+        horse_obj.rotation_mode = 'XYZ'
+        horse_obj.rotation_euler = (0.0, 0.0, -0.78)
+        horse_obj.location = Vector((-3.08, -3.88, -0.0105))
+        bpy.context.view_layer.update()
+        # Переводим в систему координат комнаты (вычитаем ROOM_CENTER) с пивотом ровно по низу полозьев!
+        recenter_and_set_origin(horse_obj, ROOM_CENTER, center_z=False)
+        for c in list(horse_obj.users_collection):
+            c.objects.unlink(horse_obj)
+        objects_col.objects.link(horse_obj)
+        # Убеждаемся, что для Workbench (Solid + Texture) активна текстурная нода на всех текстурных материалах GLB
+        # и корректный diffuse_color на однотонных материалах (бархат, кожа, латунь, полозья, глаза)!
+        for m in horse_obj.data.materials:
+            if not m or not m.node_tree:
+                continue
+            nt = m.node_tree
+            bsdf = next((n for n in nt.nodes if n.type == 'BSDF_PRINCIPLED'), None)
+            tex = next((n for n in nt.nodes if n.type == 'TEX_IMAGE' and n.image is not None), None)
+            if tex is not None:
+                nt.nodes.active = tex
+            if bsdf is not None:
+                c = tuple(bsdf.inputs['Base Color'].default_value)
+                m.diffuse_color = (c[0], c[1], c[2], 1.0)
+                m.roughness = float(bsdf.inputs['Roughness'].default_value)
+                m.metallic = float(bsdf.inputs['Metallic'].default_value)
+        print(f"=== Скульптурная лошадка GLB встроена в сцену ({len(horse_obj.data.polygons)} полигонов, {len(GLB_HORSE_MATS)} материалов) ===")
+
 # 4. Материалы: подключаем все 11 цветовых текстур БЕЗ nt.nodes.clear() (0 утечек памяти и 0 падений Vulkan!)
 img_cache = {}
 
@@ -256,7 +312,7 @@ IMG_ESTATE_ART  = load_image('estate-watercolor.webp', baked=False)
 IMG_WALLPAPER   = load_image('wallpaper-nursery.webp', baked=False)
 
 for mat in bpy.data.materials:
-    if not mat.node_tree:
+    if not mat.node_tree or mat.name in GLB_HORSE_MATS:
         continue
     nt, bsdf = get_bsdf(mat)
     name = mat.name
