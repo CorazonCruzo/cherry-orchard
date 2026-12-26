@@ -49,7 +49,7 @@ export const R = {
   get bricks() { return once('bricks', () => boards([.25, .17, .10], [.30, .21, .13], [[2.06, 8, 2.6, 9.6], [2.6, 9.6, 3.8, 10.2], [0, 0, 0, 0]], { w: .21, wear: .72, x: 1, gap: .48 })); },
   // стены
   get damask() { return once('damask', () => paper(damask(), .54, { top: 3.2, age: [.80, .68, .48] })); },
-  get floral() { return once('floral', () => paper(nurseryPaper(), .48, { top: 3.1, age: [.84, .74, .56] })); },
+  get floral() { return once('floral', () => paper(ASSETS.wallpaperNursery ?? nurseryPaper(), ASSETS.wallpaperNursery ? .68 : .48, { top: 3.1, age: [.86, .78, .64] })); },
   get stripes() { return once('stripes', () => paper(stripes(), .44, { top: 3.2, age: [.84, .78, .66], ghost: [-3.10, 2.20, .31, .25] })); },
   // Побелка и штукатурка: высокочастотный шум и трещины затухают по fwidth и дистанции — без зернистой ряби в сенях
   get plaster() { return once('plaster', () => std({ color: 0xffffff, roughness: .95, vertexColors: true }, { room: true, fColor: '{ float dist = length(vWPos - cameraPosition), near = 1. - smoothstep(2.2, 7.5, dist); float a = rn(vWPos.xz*1.1 + vWPos.y*1.7)*.55 + rn(vWPos.xy*4.3 + vWPos.z*3.1)*.45; float brush = rn(vec2(vWPos.x*12. + vWPos.z*12., vWPos.y*5.5)), b = rn(vWPos.xy*24. + vWPos.zz*22.); diffuseColor.rgb *= (.90 + .14*a) * mix(1., (.97 + .055*brush)*(.985 + .03*b), near); float cr = abs(rn(vWPos.xz*.9 + vWPos.y*.8 + 7.) - .5 + (rn(vWPos.xz*6. + vWPos.y*5.) - .5)*.08); float cfw = max(.012, fwidth(cr)*2.2); diffuseColor.rgb *= 1. - .15*(1. - smoothstep(.0, cfw, cr))*smoothstep(.50, .74, a)*near; }' })); },

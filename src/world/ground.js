@@ -15,10 +15,42 @@ const onSteps = (x, z, m = 0) => x > HOUSE.steps.x0 - .1 - m && x < HOUSE.steps.
 /** −: на дорожке, +: в траве (метры до кромки). */
 export const pathEdge = (x, z) => z > -3 && z < 0 ? Math.max(Math.abs(x - 3.5) - 1.15, 0) - (z > -3.4 ? 0 : 0) : Math.abs(x - pathX(z)) - pathHalf(z) + (fbm2(x * 1.7, z * 1.7, 3) - .5) * .55;
 
+/** Узенькая заросшая земляная тропинка от главной дорожки прямо к садовой скамье (.15, -7.75) + чистая примятая полянка под и перед скамьёй. */
+const BENCH_PTS = [[2.35, -6.25], [1.45, -6.58], [.78, -6.92], [.22, -7.26], [-.10, -7.42]];
+function benchTrailDist(x, z) {
+  let best = 1e9;
+  for (let i = 0; i < BENCH_PTS.length - 1; i++) {
+    const [ax, az] = BENCH_PTS[i], [bx, bz] = BENCH_PTS[i + 1];
+    const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz;
+    const t = clamp(((x - ax) * dx + (z - az) * dz) / l2, 0, 1);
+    const d = Math.hypot(x - (ax + dx * t), z - (az + dz * t));
+    if (d < best) best = d;
+  }
+  return best + (fbm2(x * 2.6 + 5, z * 2.6 + 3, 2) - .5) * .12;
+}
+/** Координаты точки в системе скамьи (x=.15, z=-7.75, ry=PI-.42): |bx|<1.08 && |bz|<.58 — зона самой лавки (0 травы сквозь доски!). */
+function benchLocal(x, z) {
+  const dx = x - .15, dz = z + 7.75, a = -(Math.PI - .42), ca = Math.cos(a), sa = Math.sin(a);
+  return [dx * ca - dz * sa, dx * sa + dz * ca];
+}
+
 function maskTexture(trees) {
   const n = 512, d = new Uint8Array(n * n * 4), shade = new Float32Array(n * n), fall = new Float32Array(n * n);
   for (const t of trees) { const R = 2.7 * t.s, x0 = ((t.p.x - REG.x) / REG.w * n) | 0, y0 = ((t.p.z - REG.z) / REG.h * n) | 0, k = Math.ceil(R * 1.5 / REG.w * n); for (let j = -k; j <= k; j++) for (let i = -k; i <= k; i++) { const X = x0 + i, Y = y0 + j; if (X < 0 || Y < 0 || X >= n || Y >= n) continue; const q = Math.hypot(i / n * REG.w, j / n * REG.h) / R, o = Y * n + X; shade[o] = Math.max(shade[o], smooth(1.35, .2, q)); fall[o] += Math.exp(-q * q * 1.3); } }
-  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const x = REG.x + (i + .5) / n * REG.w, z = REG.z + (j + .5) / n * REG.h, o = (j * n + i) * 4; const pathFade = smooth(-30, -17.5, z + (fbm2(x * .45, z * .45, 2) - .5) * 3.8); d[o] = smooth(.16, -.14, pathEdge(x, z)) * pathFade * 255; d[o + 1] = shade[o / 4] * 255; d[o + 2] = clamp(fall[o / 4] * .8) * 255; const wall = Math.max(smooth(.9, 0, Math.max(HOUSE.front - z, HOUSE.x0 - x, x - HOUSE.x1)), inHouse(x, z) ? 1 : 0); d[o + 3] = wall * 255; }
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    const x = REG.x + (i + .5) / n * REG.w, z = REG.z + (j + .5) / n * REG.h, o = (j * n + i) * 4;
+    const pathFade = smooth(-30, -17.5, z + (fbm2(x * .45, z * .45, 2) - .5) * 3.8);
+    const mainP = smooth(.16, -.14, pathEdge(x, z)) * pathFade;
+    // Утоптанная узенькая земляная тропка к скамье и примятый кусочек под ногами у лавки (к.r ≈ 0.34..0.46 -> мягкая земля без жёсткого гравия!)
+    const td = benchTrailDist(x, z);
+    const [bx, bz] = benchLocal(x, z);
+    const benchPad = smooth(.72, .22, Math.hypot(bx * .62, (bz - .26) * 1.15));
+    const footTrail = Math.max(smooth(.42, .08, td) * .46, benchPad * .42);
+    d[o] = Math.max(mainP, footTrail) * 255;
+    d[o + 1] = shade[o / 4] * 255; d[o + 2] = clamp(fall[o / 4] * .8) * 255;
+    const wall = Math.max(smooth(.9, 0, Math.max(HOUSE.front - z, HOUSE.x0 - x, x - HOUSE.x1)), inHouse(x, z) ? 1 : 0);
+    d[o + 3] = wall * 255;
+  }
   return dataTex(d, n, n, { wrap: false });
 }
 
@@ -183,9 +215,16 @@ export function buildGrass(treesNear) {
         if (pathBand && pathHere > 1.35 && z < -3.0) return;
         // Прямо под пледом в траве (-2.25, -6.55) мягкая примятая прогалина, а по её краям — высокая мягкая трава вровень со взглядом
         const dBlanket = Math.hypot(x + 2.25, z + 6.55); if (dBlanket < .62) return;
+        // Садовая скамья (.15, -7.75): полностью очищаем полосу под сиденьем и спинкой (ни одной травинки сквозь лавку!) и приминаем узенькую заросшую тропку к ней
+        const [bx, bz] = benchLocal(x, z);
+        if (Math.abs(bx) < 1.12 && bz > -.58 && bz < .72) return;
+        const dTrail = benchTrailDist(x, z);
+        if (dTrail < (useMat === cloverMat ? .14 : .25)) return;
+        const trailTaper = smooth(.14, .68, dTrail);
+        const benchEdge = smooth(.58, 1.18, Math.max(Math.abs(bx) - .68, Math.abs(bz - .06) - .18));
         const meadow = fbm2(x * .35 + 7, z * .35, 3), edgeTaper = smooth(-.08, .92, pathHere), tall = (.42 + .58 * edgeTaper) * (.58 + .94 * smooth(.26, .74, meadow));
         const blanketEdge = smooth(.60, 1.05, dBlanket);
-        const sy = r.range(...hs) * (.52 + .68 * tall) * (.70 + .30 * blanketEdge), sx = r.range(...ws) * (.85 + .34 * tall), sz = sx * r.range(.84, 1.20);
+        const sy = r.range(...hs) * (.52 + .68 * tall) * (.70 + .30 * blanketEdge) * (.32 + .68 * trailTaper) * (.48 + .52 * benchEdge), sx = r.range(...ws) * (.85 + .34 * tall), sz = sx * r.range(.84, 1.20);
         q.setFromAxisAngle(up, r() * TAU);
         m.compose(V(x, groundY(x, z) - .026, z), q, V(sx, sy, sz));
         const key = `${Math.floor(x / cell)}_${Math.floor(z / cell)}`;

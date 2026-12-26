@@ -30,6 +30,7 @@ export const ASSETS = {
   estateArt: null,
   letterPage: null,
   tableRunner: null,
+  wallpaperNursery: null,
 };
 
 function loadImage(url) {
@@ -101,6 +102,7 @@ export async function preloadAssets(onProgress) {
     estateArt: './assets/estate-watercolor.webp',
     letterPage: './assets/letter-page.webp',
     tableRunner: './assets/table-runner.webp',
+    wallpaperNursery: './assets/wallpaper-nursery.webp',
   };
   const entries = await Promise.all(Object.entries(urls).map(async ([k, u]) => [k, await safeLoad(u)]));
   const im = Object.fromEntries(entries);
@@ -161,5 +163,6 @@ export async function preloadAssets(onProgress) {
   if (im.estateArt) ASSETS.estateArt = pbrTex(im.estateArt, { srgb: true, wrapS: THREE.ClampToEdgeWrapping, wrapT: THREE.ClampToEdgeWrapping });
   if (im.letterPage) ASSETS.letterPage = pbrTex(im.letterPage, { srgb: true, wrapS: THREE.ClampToEdgeWrapping, wrapT: THREE.ClampToEdgeWrapping });
   if (im.tableRunner) ASSETS.tableRunner = pbrTex(im.tableRunner, { srgb: true, wrapS: THREE.ClampToEdgeWrapping, wrapT: THREE.ClampToEdgeWrapping });
+  if (im.wallpaperNursery) ASSETS.wallpaperNursery = pbrTex(im.wallpaperNursery, { srgb: true, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping });
   return ASSETS;
 }

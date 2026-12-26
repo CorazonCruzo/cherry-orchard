@@ -203,13 +203,30 @@ export const turf = () => once('turf', () => {
   return { map: tex(cv) };
 });
 
-// ── Плетёное сиденье, солома ────────────────────────────────────────────────
+// ── Плетёное сиденье венского стула (цельный непрозрачный 1024px ротанг с глубокой тенью под плетением — 0 альфа-ряби при вращении!), солома ──
 export const cane = () => once('cane', () => {
-  const n = 256, [cv, c] = canvas(n, n); const s = n / 4; c.lineCap = 'butt';
-  const strip = (x0, y0, x1, y1, w, col) => { c.strokeStyle = 'rgba(70,40,16,.9)'; c.lineWidth = w + 3; c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y1); c.stroke(); c.strokeStyle = col; c.lineWidth = w; c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y1); c.stroke(); };
-  for (let i = -5; i < 10; i++) { strip(i * s, 0, i * s + n, n, 8, '#c39a5c'); strip(i * s, n, i * s + n, 0, 8, '#cfa869'); }
-  for (let i = 0; i < 4; i++) for (const d of [-7, 7]) { strip(0, i * s + s / 2 + d, n, i * s + s / 2 + d, 7, '#d8b57a'); strip(i * s + s / 2 + d, 0, i * s + s / 2 + d, n, 7, '#caa264'); }
-  return tex(cv);
+  const n = 1024, [cv, c] = canvas(n, n), [hcv, hc] = canvas(n, n);
+  const s = n / 4; c.lineCap = 'butt'; hc.lineCap = 'butt';
+  // Глубокий тёплый затенённый фон под плетением (убирает альфа-дырки и муар при повороте камеры!)
+  c.fillStyle = '#2d1c0f'; c.fillRect(0, 0, n, n);
+  hc.fillStyle = '#080808'; hc.fillRect(0, 0, n, n);
+  const drawStrip = (x0, y0, x1, y1, w, col, hi, hval) => {
+    c.strokeStyle = 'rgba(42,24,10,.88)'; c.lineWidth = w + 10; c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y1); c.stroke();
+    c.strokeStyle = col; c.lineWidth = w; c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y1); c.stroke();
+    c.strokeStyle = hi; c.lineWidth = w * .34; c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y1); c.stroke();
+    hc.strokeStyle = hval; hc.lineWidth = w; hc.beginPath(); hc.moveTo(x0, y0); hc.lineTo(x1, y1); hc.stroke();
+  };
+  for (let i = -5; i < 10; i++) {
+    drawStrip(i * s, 0, i * s + n, n, 30, '#bd9354', 'rgba(244,218,164,.42)', '#888');
+    drawStrip(i * s, n, i * s + n, 0, 30, '#c89e5d', 'rgba(248,224,172,.45)', '#a0a0a0');
+  }
+  for (let i = 0; i < 4; i++) for (const d of [-28, 28]) {
+    drawStrip(0, i * s + s / 2 + d, n, i * s + s / 2 + d, 26, '#d1ab6d', 'rgba(252,232,184,.48)', '#c8c8c8');
+    drawStrip(i * s + s / 2 + d, 0, i * s + s / 2 + d, n, 26, '#c49b5c', 'rgba(244,218,166,.44)', '#e0e0e0');
+  }
+  const hd = hc.getImageData(0, 0, n, n).data, H = new Float32Array(n * n);
+  for (let i = 0; i < n * n; i++) H[i] = hd[i * 4] / 255;
+  return { map: tex(cv), normalMap: normalFrom(H, n, n, .75) };
 });
 export const straw = () => once('straw', () => {
   const w = 512, h = 256, [cv, c] = canvas(w, h), r = rng(9); c.fillStyle = '#b98f4e'; c.fillRect(0, 0, w, h);
@@ -218,15 +235,42 @@ export const straw = () => once('straw', () => {
   return tex(cv);
 });
 
-// ── Фарфор: кобальтовая и золотая отводка, мелкая веточка ───────────────────
+// ── Фарфор (2048×1024): чёткая кузнецовская кобальтовая и золотая отводка, ювелирная цветочная веточка по гладкому костяному фарфору ──
 export const porcelain = (kind = 'cup') => once('porc' + kind, () => {
-  const w = 1024, h = 512, [cv, c] = canvas(w, h), r = rng(kind.length * 7); c.fillStyle = '#f6f2ea'; c.fillRect(0, 0, w, h);
-  const cob = '#1f2f6e', gold = '#b98a3a';
+  const w = 2048, h = 1024, [cv, c] = canvas(w, h), r = rng(kind.length * 7);
+  c.fillStyle = '#faf6ee'; c.fillRect(0, 0, w, h);
+  const cob = '#1e2f6e', cobSoft = '#2d458d', gold = '#be903b', goldHi = '#d8b460';
   const band = (y, t, col) => { c.fillStyle = col; c.fillRect(0, y * h - t / 2, w, t); };
-  const flower = (x, y, s) => { c.save(); c.translate(x, y); c.rotate(r.range(-.5, .5)); c.scale(s, s); c.strokeStyle = 'rgba(38,58,120,.85)'; c.fillStyle = 'rgba(44,66,138,.82)'; c.lineWidth = 2.2; c.beginPath(); c.moveTo(-26, 24); c.quadraticCurveTo(-6, 8, 0, 0); c.moveTo(24, 26); c.quadraticCurveTo(8, 12, 0, 0); c.stroke(); for (const [a, b, t] of [[-18, 14, -.7], [17, 17, .8], [-24, 26, -1.2], [27, 25, 1.1]]) { c.beginPath(); c.ellipse(a, b, 3.4, 8.5, t, 0, TAU); c.fill(); } for (let i = 0; i < 5; i++) { c.save(); c.rotate(i * TAU / 5); c.beginPath(); c.ellipse(0, -8, 5.2, 6.6, 0, 0, TAU); c.fill(); c.restore(); } c.fillStyle = gold; c.beginPath(); c.arc(0, 0, 3.4, 0, TAU); c.fill(); c.restore(); };
-  if (kind === 'cup') { band(.485, 5, gold); band(.52, 19, cob); band(.55, 3, gold); band(.80, 5, gold); band(.43, 3, gold); for (let i = 0; i < 6; i++) flower(85 + i * 171, .67 * h, 1.05); }
-  else if (kind === 'saucer') { band(.525, 6, gold); band(.555, 18, cob); band(.59, 3, gold); band(.86, 3, gold); for (let i = 0; i < 9; i++) flower(57 + i * 114, .70 * h, .8); }
-  else { band(.03, 6, gold); band(.09, 18, cob); band(.13, 3, gold); band(.95, 6, gold); for (let i = 0; i < 5; i++) flower(100 + i * 205, .50 * h, 1.7); }
+  const flower = (x, y, s) => {
+    c.save(); c.translate(x, y); c.rotate(r.range(-.35, .35)); c.scale(s, s);
+    c.strokeStyle = cobSoft; c.fillStyle = cobSoft; c.lineWidth = 3.2; c.lineCap = 'round';
+    c.beginPath();
+    c.moveTo(-46, 44); c.quadraticCurveTo(-12, 16, 0, 0);
+    c.moveTo(44, 48); c.quadraticCurveTo(16, 22, 0, 0);
+    c.stroke();
+    for (const [a, b, t] of [[-34, 28, -.7], [32, 32, .8], [-46, 50, -1.2], [50, 48, 1.1]]) {
+      c.beginPath(); c.ellipse(a, b, 6.2, 15.5, t, 0, TAU); c.fill();
+    }
+    for (let i = 0; i < 5; i++) {
+      c.save(); c.rotate(i * TAU / 5);
+      c.fillStyle = i % 2 ? cob : cobSoft;
+      c.beginPath(); c.ellipse(0, -15, 9.6, 12.2, 0, 0, TAU); c.fill();
+      c.restore();
+    }
+    c.fillStyle = gold; c.beginPath(); c.arc(0, 0, 6.2, 0, TAU); c.fill();
+    c.fillStyle = goldHi; c.beginPath(); c.arc(-1.5, -1.5, 2.4, 0, TAU); c.fill();
+    c.restore();
+  };
+  if (kind === 'cup') {
+    band(.485, 9, gold); band(.52, 34, cob); band(.552, 6, gold); band(.80, 9, gold); band(.43, 5, gold);
+    for (let i = 0; i < 6; i++) flower(170 + i * 342, .67 * h, 1.05);
+  } else if (kind === 'saucer') {
+    band(.525, 11, gold); band(.555, 32, cob); band(.59, 6, gold); band(.86, 6, gold);
+    for (let i = 0; i < 9; i++) flower(114 + i * 228, .70 * h, .82);
+  } else {
+    band(.03, 11, gold); band(.09, 34, cob); band(.13, 6, gold); band(.95, 11, gold);
+    for (let i = 0; i < 5; i++) flower(200 + i * 410, .50 * h, 1.68);
+  }
   const t = tex(cv); t.flipY = true; return t;
 });
 

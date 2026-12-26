@@ -174,8 +174,8 @@ export function plantGrove(stand, birches, willows) {
   }
   if (willows.length && ASSETS.weepingWillow) {
     const wForms = [
-      relief(ASSETS.weepingWillow, 11.2, 11.2, .3842, .0136, { isCherry: false, swayAmp: .46, swayFreq: .86, tint: [.92, .97, .94], alphaCut: [.10, .64] }),
-      ...(ASSETS.weepingWillow2 ? [relief(ASSETS.weepingWillow2, 11.0, 11.0, .5696, .0152, { isCherry: false, swayAmp: .48, swayFreq: .84, tint: [.84, .92, .88], alphaCut: [.10, .64] })] : []),
+      relief(ASSETS.weepingWillow, 11.2, 11.2, .3842, .0136, { isCherry: false, swayAmp: .46, swayFreq: .86, tint: [.92, .97, .94], alphaCut: [.24, .72] }),
+      ...(ASSETS.weepingWillow2 ? [relief(ASSETS.weepingWillow2, 11.0, 11.0, .5696, .0152, { isCherry: false, swayAmp: .48, swayFreq: .84, tint: [.84, .92, .88], alphaCut: [.24, .72] })] : []),
     ];
     const wGroups = wForms.map(() => []);
     willows.forEach((t, idx) => wGroups[idx % wForms.length].push(t));

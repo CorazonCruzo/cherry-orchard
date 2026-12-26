@@ -13,7 +13,7 @@ function chairParts() {
   wood.push(tube([[-.182, 0, .245], [-.171, .22, .200], [-.163, .455, .172], [-.172, .62, .198], [-.180, .74, .232], [-.158, .865, .262], [-.085, .932, .278], [0, .948, .282], [.085, .932, .278], [.158, .865, .262], [.180, .74, .232], [.172, .62, .198], [.163, .455, .172], [.171, .22, .200], [.182, 0, .245]], t => .0132 + .0028 * Math.sin(t * Math.PI) - .002 * smooth(.12, 0, Math.min(t, 1 - t)), 7, { steps: 56 }));
   wood.push(tube([[-.098, .462, .180], [-.108, .60, .196], [-.112, .70, .222], [-.088, .800, .246], [0, .846, .258], [.088, .800, .246], [.112, .70, .222], [.108, .60, .196], [.098, .462, .180]], .0105, 7, { steps: 36 }));
   for (const s of [-1, 1]) wood.push(tube([[s * .134, .450, -.140], [s * .146, .30, -.150], [s * .160, .12, -.170], [s * .178, 0, -.196]], t => .0158 - .0052 * t, 7, { steps: 12 }), put(lathe([[.012, 0], [.020, .003], [.021, .012], [.014, .018]], 10), [s * .134, .428, -.140]));
-  const seat = sheet(12, 12, (u, v) => { const a = u * 2 - 1, b = v * 2 - 1, x = a * Math.sqrt(1 - b * b / 2) * .186, z = b * Math.sqrt(1 - a * a / 2) * .186; return V(x, .4625 - .008 * (1 - (x * x + z * z) / .0346), z); }, { uv: (u, v) => [u * 7.5, v * 7.5], up: true }); void S; return [merge(wood), seat];
+  const seat = sheet(12, 12, (u, v) => { const a = u * 2 - 1, b = v * 2 - 1, x = a * Math.sqrt(1 - b * b / 2) * .186, z = b * Math.sqrt(1 - a * a / 2) * .186; return V(x, .4625 - .008 * (1 - (x * x + z * z) / .0346), z); }, { uv: (u, v) => [u * 5.2, v * 5.2], up: true }); void S; return [merge(wood), seat];
 }
 export const CHAIRS = [
   { x: .36, z: 1.04, ry: .34 },                  // со стороны дома, чуть отодвинут
@@ -26,12 +26,89 @@ export function buildChairs() {
   const g = new THREE.Group(), [w, s] = chairParts(); g.name = 'венские стулья';
   CHAIRS.forEach(c => { const q = new THREE.Group(); q.add(mesh(w, M.bent), mesh(s, M.cane)); q.position.set(c.x, .0005, c.z); q.rotation.y = c.ry; if (c.shawl) q.add(shawl()); if (c.hat) q.add(hat()); g.add(q); }); return g;
 }
-function shawl() { // лёгкая шаль на спинке: спереди короче, позади длиннее, край с кистями
-  const g = new THREE.Group(), cloth = (u, v) => { const a = u * 2 - 1, x0 = a * .205, top = .952 - .085 * Math.pow(Math.abs(a), 2.6) + .004 * Math.sin(u * 37), zt = .282 - .022 * a * a, L = lerp(.36, .54, .5 + .5 * a) + .07, q = v * (.27 + L), s = q - .27; const hang = Math.abs(s), back = s > 0 ? 1 : -1, fold = Math.sin(u * 23 + 1.2 * Math.sin(u * 9)) * .5 + Math.sin(u * 41 + 2) * .22, r = .017, th = clamp(s / r, -1.4, 1.4); if (hang < r * 1.4) return V(x0, top + r * Math.cos(th) - r * .1, zt + r * Math.sin(th)); const d = hang - r * 1.4, k = smooth(0, .22, d); return V(x0 * (1 - .20 * k * (back > 0 ? 1 : .6)) + .008 * Math.sin(d * 9 + u * 5), top - r * .1 + r * Math.cos(1.4) - d, zt + back * (r + .006 + k * (.013 + .020 * fold)) - (back < 0 ? .02 * k : -.028 * k)); };
-  const geo = sheet(36, 30, cloth, { uv: (u, v) => [u * .9, v * 1.0] }); const [cv, c] = canvas(512, 512); c.fillStyle = '#b7a3b0'; c.fillRect(0, 0, 512, 512); c.fillStyle = 'rgba(108,84,112,.55)'; c.fillRect(0, 18, 512, 12); c.fillRect(0, 482, 512, 12); c.fillStyle = 'rgba(232,214,204,.75)'; c.fillRect(0, 36, 512, 5); c.fillRect(0, 470, 512, 5); const R = rng(8); for (let j = 0; j < 6; j++) for (let i = 0; i < 6; i++) { c.save(); c.translate(42 + i * 86 + (j % 2) * 43, 86 + j * 68); c.rotate(R.range(-.5, .5)); c.fillStyle = 'rgba(132,92,112,.7)'; c.beginPath(); c.moveTo(0, -17); c.bezierCurveTo(17, -9, 13, 15, 0, 15); c.bezierCurveTo(-13, 15, -13, -5, 0, -17); c.fill(); c.fillStyle = 'rgba(236,218,202,.8)'; c.beginPath(); c.arc(1, 5, 4.6, 0, TAU); c.fill(); c.restore(); }
-  const sway = { vPars: '', vMain: '{ vec3 wp = (modelMatrix*vec4(position,1.)).xyz; float k = (1. - smoothstep(.45, .86, position.y)), s = swayAt(wp.xz); transformed.z += k*(s*.055*sin(uTime*1.7 + position.x*9.) + s*.02); transformed.x += k*s*.018*sin(uTime*1.3 + position.y*7.); }' };
-  const m = std({ map: tex(cv), roughness: .92, side: THREE.DoubleSide }, { ...sway, glow: { back: .7, fwd: .8, pow: 3 } }), a = mesh(geo, m, { name: 'шаль' }); a.customDepthMaterial = shadowTwin(m); g.add(a);
-  const fr = []; for (const v of [0, 1]) for (let i = 0; i < 42; i++) { const u = (i + .5) / 42, p = cloth(u, v), l = .052; fr.push(tube([[p.x, p.y + .002, p.z], [p.x + .003 * Math.sin(i * 3), p.y - l * .5, p.z + .003 * Math.cos(i * 5)], [p.x + .005 * Math.sin(i * 7), p.y - l, p.z]], .0012, 3, { caps: false })); } const fm = std({ color: 0xc8b6bc, roughness: .95 }, { ...sway, glow: { back: .6, fwd: .6 } }); g.add(mesh(merge(fr), fm, { name: 'кисти' })); return g;
+/** Мягкая старинная кремовая кашемирово-пуховая усадебная шаль XIX века, небрежно накинутая на плечо гнутой спинки стула. */
+function shawl() {
+  const g = new THREE.Group();
+  // Точный профиль наклона венской спинки стула по высоте y (внешняя дуга: z=.172 при y=.455 → z=.282 при y=.948)
+  const chairZ = y => .172 + .110 * clamp((y - .455) / .493, 0, 1);
+  // Асимметричная мягкая драпировка через ПРАВОЕ плечо спинки стула (x ≈ -0.08..+0.21):
+  // чисто обходит обе гнутые дуги с запасом ≥ 2.4 см (ноль проступания дерева!) и спадает мягким скруглённым мыском!
+  const cloth = (u, v) => {
+    const a = u * 2 - 1; // -1..+1 по ширине накинутой шали
+    // Смещено к правому плечу спинки (выглядит непринуждённо, не «капюшоном» по центру!)
+    const archX = .062 + a * .142;
+    const clampedX = clamp(archX / .180, -1, 1);
+    // Верхняя дуга спинки + полный радиус гнутого бука (.016) + мягкий воздушный зазор ткани (.010)
+    const crestY = .950 - .140 * Math.pow(Math.abs(clampedX), 2.15) + .024 + .004 * Math.sin(u * 20);
+    const crestZ = chairZ(crestY - .024);
+    // Спереди шаль короче (спадает мягким диагональным треугольником), сзади — длиннее и пластичнее
+    const tipShape = Math.pow(Math.max(0, Math.cos(a * 1.15)), 1.25);
+    const frontLen = (.12 + .19 * tipShape) * (.72 + .42 * u);
+    const backLen = (.20 + .28 * Math.pow(Math.max(0, Math.cos((a - .08) * 1.10)), 1.20)) * (.76 + .38 * u);
+    const s = lerp(-frontLen, backLen, v);
+    const hang = Math.abs(s), back = s > 0 ? 1 : -1;
+    // Плавный мягкий перегиб ткани через верхнюю гнутую перекладину радиусом 2.8 см (гарантированно снаружи дерева!)
+    const r = .028, th = clamp(s / r, -1.48, 1.48);
+    if (hang < r * 1.48) {
+      return V(archX, crestY + r * (Math.cos(th) - 1) + .004, crestZ + r * Math.sin(th));
+    }
+    const d = hang - r * 1.48, k = smooth(0, .20, d);
+    const gather = 1 - .30 * k * (back > 0 ? 1 : .82);
+    const py = crestY - r + r * Math.cos(1.48) - d;
+    const baseZ = chairZ(py);
+    const swayX = .018 * k * (back > 0 ? 1 : .45) + .008 * Math.sin(d * 11 + u * 6.5) * k;
+    const fold = Math.sin(u * 18 + .7 * Math.sin(d * 9 + u * 4.5)) * .58 + Math.sin(u * 31 + 1.2) * .22;
+    const px = .062 + a * .142 * gather + swayX;
+    // Передняя и задняя полосы шали гарантированно держатся строго перед/за наклоном спинки chairZ(py) с безопасным зазором!
+    const clear = r + .004 + .018 * k;
+    const pz = baseZ + back * (clear + k * .018 * fold) + (back > 0 ? .020 * k : -.014 * k);
+    return V(px, py, pz);
+  };
+  const geo = sheet(46, 36, cloth, { uv: (u, v) => [u, v] });
+  // Тончайшая антикварная кремово-экрю кашемировая шаль с шёлковым переплетением и приглушённым золотисто-розовым каймовым узором XIX века
+  const [cv, c] = canvas(1024, 1024);
+  c.fillStyle = '#ebe2cf'; c.fillRect(0, 0, 1024, 1024);
+  // Мягкое диагональное кашемировое саржевое переплетение
+  const R = rng(29);
+  for (let i = 0; i < 4200; i++) {
+    c.fillStyle = R() < .5 ? 'rgba(182,164,136,.07)' : 'rgba(255,252,244,.10)';
+    c.fillRect(R() * 1024, R() * 1024, R.range(4, 24), R.range(1, 3));
+  }
+  c.strokeStyle = 'rgba(188,172,144,.12)'; c.lineWidth = 1.5;
+  for (let i = -1024; i < 2048; i += 8) { c.beginPath(); c.moveTo(i, 0); c.lineTo(i + 1024, 1024); c.stroke(); }
+  // Деликатная классическая кайма вдоль обоих краёв (песочно-золотистая, пыльно-оливковая и тёплая роза XIX века)
+  for (const by of [38, 986]) {
+    const dir = by < 512 ? 1 : -1;
+    c.fillStyle = 'rgba(174,148,110,.36)'; c.fillRect(0, by, 1024, 12 * dir);
+    c.fillStyle = 'rgba(156,126,106,.28)'; c.fillRect(0, by + 20 * dir, 1024, 4 * dir);
+    c.fillStyle = 'rgba(136,148,124,.24)'; c.fillRect(0, by + 30 * dir, 1024, 3 * dir);
+    for (let x = 24; x < 1024; x += 48) {
+      c.save(); c.translate(x, by + 56 * dir); c.scale(1, dir);
+      c.strokeStyle = 'rgba(164,132,106,.34)'; c.lineWidth = 2.0;
+      c.beginPath(); c.moveTo(0, -15); c.bezierCurveTo(12, -10, 10, 10, 0, 14); c.bezierCurveTo(-10, 10, -8, -5, 0, -15); c.stroke();
+      c.fillStyle = 'rgba(192,150,136,.28)'; c.beginPath(); c.arc(0, 2, 4.5, 0, TAU); c.fill();
+      c.restore();
+    }
+  }
+  // Едва заметные тканые цветочки по кремовому полю
+  for (let j = 0; j < 7; j++) for (let i = 0; i < 7; i++) {
+    c.save(); c.translate(72 + i * 146 + (j % 2) * 73, 180 + j * 108); c.rotate(R.range(-.35, .35));
+    c.fillStyle = 'rgba(176,160,134,.14)';
+    for (let k = 0; k < 5; k++) { c.rotate(TAU / 5); c.beginPath(); c.ellipse(0, -8, 2.8, 6.5, 0, 0, TAU); c.fill(); }
+    c.restore();
+  }
+  const sway = { vPars: '', vMain: '{ vec3 wp = (modelMatrix*vec4(position,1.)).xyz; float k = (1. - smoothstep(.52, .88, position.y)), s = swayAt(wp.xz); transformed.z += k*(s*.042*sin(uTime*1.5 + position.x*8.) + s*.014); transformed.x += k*s*.014*sin(uTime*1.2 + position.y*6.); }' };
+  const m = std({ map: tex(cv), roughness: .94, side: THREE.DoubleSide }, { ...sway, glow: { back: .58, fwd: .65, pow: 3 } });
+  const a = mesh(geo, m, { name: 'шаль' }); a.customDepthMaterial = shadowTwin(m); g.add(a);
+  // Тонкая мягкая шёлковая бахрома цвета слоновой кости вдоль обоих скруглённых краёв
+  const fr = [];
+  for (const v of [0, 1]) for (let i = 1; i < 46; i++) {
+    const u = i / 46, p = cloth(u, v), l = .056 * (.75 + .25 * Math.sin(u * Math.PI));
+    fr.push(tube([[p.x, p.y + .002, p.z], [p.x + .0025 * Math.sin(i * 3), p.y - l * .5, p.z + .0025 * Math.cos(i * 5)], [p.x + .004 * Math.sin(i * 7), p.y - l, p.z]], .0010, 3, { caps: false }));
+  }
+  const fm = std({ color: 0xe2d8c0, roughness: .95 }, { ...sway, glow: { back: .5, fwd: .5 } });
+  g.add(mesh(merge(fr), fm, { name: 'кисти' }));
+  return g;
 }
 function hat() {
   const g = new THREE.Group(), prof = [[0, .098], [.030, .0985], [.060, .095], [.078, .084], [.0845, .062], [.0865, .030], [.0885, .012], [.100, .005], [.140, .0035], [.180, .008], [.2, .016]]; const geo = lathe(prof, 44, { smoothPts: 32, uvScale: [5, 1.4] }), p = geo.attributes.position; for (let i = 0; i < p.count; i++) { const x = p.getX(i), z = p.getZ(i), q = Math.hypot(x, z), a = Math.atan2(x, z); if (q > .09) p.setY(i, p.getY(i) + (q - .09) * (.20 * Math.sin(a * 2 + .5) + .07 * Math.sin(a * 5))); } geo.computeVertexNormals(); g.add(mesh(geo, M.straw, { name: 'соломенная шляпа' }));

@@ -73,8 +73,8 @@ export class Samovar {
   buildTeapot() {
     const p = new THREE.Group(); p.name = 'заварник'; const china = M.china('pot');
     const body = [lathe([[0, .002], [.026, .002], [.028, 0], [.030, .002], [.031, .006], [.044, .018], [.0545, .036], [.0555, .050], [.048, .066], [.036, .076], [.031, .0785], [.030, .080]], 36, { smoothPts: 24 })];
-    const plain = [tube([[.047, .026, 0], [.066, .032, 0], [.077, .052, 0], [.084, .071, 0], [.092, .078, 0]], t => .0125 - .0072 * t, 8, { steps: 12, flat: .85 }), tube([[-.046, .064, 0], [-.066, .074, 0], [-.083, .064, 0], [-.083, .044, 0], [-.068, .028, 0], [-.051, .026, 0]], t => .0042 + .001 * Math.sin(t * 3.14), 7, { steps: 16 }), lathe([[.0305, .080], [.0315, .082], [.029, .086], [.018, .092], [.006, .095], [.0045, .099], [.0085, .104], [.007, .110], [0, .112]], 28, { smoothPts: 18 })];
-    p.add(mesh(merge(body), china), mesh(merge(plain), M.white)); const gold = mesh(merge([put(new THREE.TorusGeometry(.0312, .0009, 6, 44), [0, .0818, 0], [Math.PI / 2, 0, 0]), put(new THREE.TorusGeometry(.0053, .0008, 6, 16), [.0925, .0785, 0], [Math.PI / 2, 0, -.9])]), M.brassDull, { cast: false }); p.add(gold);
+    const plain = [tube([[.047, .026, 0], [.066, .032, 0], [.077, .052, 0], [.084, .071, 0], [.092, .078, 0]], t => .0125 - .0074 * t, 14, { steps: 18, flat: .88 }), tube([[-.046, .064, 0], [-.066, .074, 0], [-.083, .064, 0], [-.083, .044, 0], [-.068, .028, 0], [-.051, .026, 0]], t => .0042 + .001 * Math.sin(t * 3.14), 8, { steps: 18 }), lathe([[.0305, .080], [.0315, .082], [.029, .086], [.018, .092], [.006, .095], [.0045, .099], [.0085, .104], [.007, .110], [0, .112]], 32, { smoothPts: 20 })];
+    p.add(mesh(merge(body), china), mesh(merge(plain), M.white)); const gold = mesh(put(new THREE.TorusGeometry(.0312, .0009, 6, 44), [0, .0818, 0], [Math.PI / 2, 0, 0]), M.brassDull, { cast: false }); p.add(gold);
     p.rotation.order = 'YXZ';
     p.position.set(POT_HOME.x, POT_HOME.y, POT_HOME.z); p.rotation.set(0, POT_HOME.ry, 0);
     this.group.add(p); this.teapot = p; p.updateMatrix();
