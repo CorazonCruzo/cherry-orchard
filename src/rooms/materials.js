@@ -22,22 +22,34 @@ const paper = (map, size, o = {}) => std({ map: clone(map, 1 / size, 1 / size), 
     if (uGhost.z > 0. && vWPos.z > 9.) { vec2 d = abs(vWPos.xy - uGhost.xy) - uGhost.zw; float e = max(d.x, d.y), in1 = (1. - smoothstep(-.018, .018, e)); diffuseColor.rgb = mix(diffuseColor.rgb*.92, diffuseColor.rgb*vec3(1.24,1.23,1.18), in1); diffuseColor.rgb *= 1. - .22*(1. - smoothstep(.0, .022, abs(e)))*(.6 + .4*rn(vWPos.xy*9.)); } }` });
 const lit = (u, col, y) => ({ uniforms: { uLit: u, uLitCol: { value: v3(...col) }, uLitY: { value: v2(...y) } }, fPars: 'uniform float uLit; uniform vec3 uLitCol; uniform vec2 uLitY; varying float vHy;', vPars: 'varying float vHy;', vMain: 'vHy = position.y;', fEmissive: `{ float rim = .50 + .50*abs(dot(normalize(vViewPosition), normal)), low = clamp((uLitY.x - vHy)/uLitY.y, 0., 1.); totalEmissiveRadiance += uLitCol*rim*uLit*(.34 + 1.5*low*low); }` });
 
-// Вспомогательная сборка антикварной древесины (орех/дуб) из фото-текстур с единым шейдером через uniform-параметры
-function antiqueWood(asset, { taps = null, nScale = .34, roughBase = .38, midTone = [.1257, .0435, .0162] } = {}) {
+// Вспомогательная сборка антикварной древесины (орех/дуб) из фото-текстур:
+// яркостное нормирование без выбеленной дымки и цианового сдвига в светлых лучах + мягкий вощёный сатин (clearcoat) и тактильная шероховатость в порах
+function antiqueWood(asset, { taps = null, nScale = .18, roughBase = .42, clearcoat = .26, clearcoatRoughness = .37, midTone = [.1257, .0435, .0162] } = {}) {
   if (asset) {
-    return std({
+    return phys({
       map: asset.map, normalMap: asset.normalMap, roughnessMap: asset.roughnessMap,
-      normalScale: v2(nScale, nScale), roughness: 1.0, vertexColors: true,
+      normalScale: v2(nScale, nScale), roughness: 1.0, clearcoat, clearcoatRoughness, envMapIntensity: .90, vertexColors: true,
     }, {
       room: true, gloss: true, taps,
-      uniforms: { uWoodMid: { value: v3(...midTone) }, uWoodRK: { value: roughBase / .40 } },
-      fPars: 'uniform vec3 uWoodMid; uniform float uWoodRK;',
-      fColor: '{ vec3 norm = clamp(diffuseColor.rgb / uWoodMid, vec3(.28), vec3(2.25)); float patina = rn(vWPos.xy * 2.1 + vWPos.z * 1.8); diffuseColor.rgb = mix(vec3(1.), norm, .88) * (.96 + .20 * patina); }',
-      fRough: 'roughnessFactor = clamp(roughnessFactor * uWoodRK + (rn(vWPos.xy * 2.8 + vWPos.z * 2.4) - .5) * .10, .24, .78);',
+      uniforms: { uWoodMid: { value: v3(...midTone) }, uWoodRK: { value: roughBase / .43 } },
+      fPars: 'uniform vec3 uWoodMid; uniform float uWoodRK; float gGrain;',
+      fColor: /* glsl */`{
+        float texLum = max(dot(diffuseColor.rgb, vec3(.2126, .7152, .0722)), 1e-4);
+        float midLum = max(dot(uWoodMid, vec3(.2126, .7152, .0722)), 1e-4);
+        float lumRatio = clamp(texLum / midLum, .30, 1.85);
+        gGrain = smoothstep(.52, 1.35, lumRatio);
+        vec3 texHue = (diffuseColor.rgb / texLum) / (uWoodMid / midLum);
+        texHue = mix(vec3(1.), clamp(texHue, vec3(.78), vec3(1.18)), .52);
+        vec3 depthWarm = mix(vec3(1.06, .95, .82), vec3(1.02, 1.00, .96), gGrain);
+        float patina = rn(vWPos.xy * 1.8 + vWPos.z * 1.5);
+        float wear = rn(vWPos.xz * 4.2 + vWPos.y * 3.1);
+        diffuseColor.rgb = vec3(lumRatio) * texHue * depthWarm * (.92 + .18 * patina) * (.97 + .06 * wear);
+      }`,
+      fRough: 'roughnessFactor = clamp(roughnessFactor * uWoodRK + mix(.07, -.06, gGrain) + (rn(vWPos.xy * 2.6 + vWPos.z * 2.2) - .5) * .08, .26, .72);',
     });
   }
   const w = W();
-  return std({ map: w.map, normalMap: w.normalMap, normalScale: v2(.20, .20), roughness: roughBase, vertexColors: true }, { room: true, gloss: true, taps, fColor: `{ vec3 g = texture2D(map, vMapUv).rgb/${GRAIN}; float a = rn(vWPos.xy*2.3 + vWPos.z*1.9); diffuseColor.rgb = mix(vec3(1.), g, .78)*(.84 + .28*a); }`, fRough: 'roughnessFactor = .34 + .22*rn(vWPos.xy*3.1 + vWPos.zz*2.7);' });
+  return phys({ map: w.map, normalMap: w.normalMap, normalScale: v2(.18, .18), roughness: roughBase, clearcoat, clearcoatRoughness, vertexColors: true }, { room: true, gloss: true, taps, fColor: `{ vec3 g = texture2D(map, vMapUv).rgb/${GRAIN}; float a = rn(vWPos.xy*2.3 + vWPos.z*1.9); diffuseColor.rgb = mix(vec3(1.), g, .78)*(.84 + .28*a); }`, fRough: 'roughnessFactor = .34 + .22*rn(vWPos.xy*3.1 + vWPos.zz*2.7);' });
 }
 
 export const R = {
@@ -72,11 +84,11 @@ export const R = {
       }`,
     }));
   },
-  // благородная мебель: антикварный орех (шкафы, бюро, часы — мягкая 24-точечная тень и приглушённый рельеф, ноль ряби внизу шкафа детской!) и четвертной старый дуб
-  get wood() { return once('wood', () => antiqueWood(ASSETS.walnut, { taps: [10, 24], nScale: .20, roughBase: .46, midTone: [.1257, .0435, .0162] })); },
-  get oak() { return once('oak', () => antiqueWood(ASSETS.oak, { nScale: .42, roughBase: .46, midTone: [.2888, .1125, .0330] })); },
-  // Нижняя часть буфета в столовой: четвертной старый дуб + 24-точечная фильтрация полутени без гребёнки
-  get buffetWood() { return once('buffetWood', () => antiqueWood(ASSETS.oak, { taps: [10, 24], nScale: .42, roughBase: .44, midTone: [.2888, .1125, .0330] })); },
+  // благородная мебель: антикварный вощёный орех (стулья, шкафы, бюро, часы) и спокойный четвертной старый дуб без шумной ряби рельефа
+  get wood() { return once('wood', () => antiqueWood(ASSETS.walnut, { taps: [10, 24], nScale: .17, roughBase: .42, clearcoat: .28, clearcoatRoughness: .36, midTone: [.1257, .0435, .0162] })); },
+  get oak() { return once('oak', () => antiqueWood(ASSETS.oak, { nScale: .18, roughBase: .41, clearcoat: .26, clearcoatRoughness: .38, midTone: [.2888, .1125, .0330] })); },
+  // Нижняя часть буфета в столовой: четвертной старый дуб в том же спокойном сатиновом рельефе + 24-точечная фильтрация полутени
+  get buffetWood() { return once('buffetWood', () => antiqueWood(ASSETS.oak, { taps: [10, 24], nScale: .18, roughBase: .41, clearcoat: .26, clearcoatRoughness: .38, midTone: [.2888, .1125, .0330] })); },
   // Антикварная тканая обивка стульев столовой и кресел (пыльно-терракотовый жаккардовый дамаст в чистом цвете без двойного затемнения)
   get upholstery() {
     return once('upholstery', () => {
@@ -148,41 +160,65 @@ export const R = {
       }`,
   }),
   get enamel() { return once('enamel', () => std({ color: 0xffffff, roughness: .42, vertexColors: true }, { room: true, gloss: true, fColor: '{ float near = 1. - smoothstep(2.5, 8., length(vWPos - cameraPosition)); float a = rn(vWPos.xy*8. + vWPos.z*6.), b = rn(vWPos.xz*24. + vWPos.y*22.); diffuseColor.rgb *= .91 + .12*a; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.10,.055,.030), smoothstep(.80,.87,b*.6 + a*.4)*.75*near); }' })); },
-  // Старинная игрушечная лошадка «в яблоках»: аккуратные, изящные круглые жемчужно-серые «яблоки» в честных 3D-координатах тела (без диагональных клякс и грязи!)
+  // Старинная игрушечная лошадка «в яблоках»: живописная музейная роспись конца XIX века в естественной боковой развёртке тела —
+  // гроздья мягких жемчужно-серебристых «яблок» на округлом крупе, бёдрах и плечах, растворяющиеся в чистой тёплой слоновой кости на шее, груди, мордочке и ногах
   get dapple() {
-    return once('dapple', () => std({ color: 0xffffff, roughness: .64, vertexColors: true }, {
+    return once('dapple', () => std({ color: 0xffffff, roughness: .62, vertexColors: true }, {
       room: true, glow: { back: .24, fwd: .16, pow: 2.6 },
       vPars: 'varying vec3 vObj;', vMain: 'vObj = position;', fPars: 'varying vec3 vObj;',
       fColor: /* glsl */`{
-        // Истинная 3D-сетка по корпусу и крупу: ровные круглые жемчужные «яблоки» без растяжки и пятен на морде
-        vec3 q = vObj * vec3(16.0, 17.0, 16.0);
-        float fw = max(length(fwidth(q)), .045);
-        vec3 ci = floor(q), cf = fract(q);
-        float dMin = 9., hBest = 0.;
-        for (int dz = -1; dz <= 1; dz++) for (int dy = -1; dy <= 1; dy++) for (int dx = -1; dx <= 1; dx++) {
-          vec3 n = ci + vec3(float(dx), float(dy), float(dz));
-          vec3 jitter = vec3(rh(n.xy + n.z * 7.1), rh(n.yz + n.x * 11.3), rh(n.zx + n.y * 17.7));
-          vec3 pt = vec3(float(dx), float(dy), float(dz)) + .22 + .56 * jitter;
-          float d = length(cf - pt);
-          if (d < dMin) { dMin = d; hBest = rh(n.xz * 3.1 + n.y * 5.7); }
+        // Анатомическая боковая развёртка с плавным разворотом по дуге округлого крупа — яблоки остаются круглыми без обрезаний и искажений
+        float midW = 1. - smoothstep(.16, .27, abs(vObj.z));
+        float phi = atan(vObj.y - .575, abs(vObj.x) + .025);
+        float sY = mix(vObj.y, .575 + .115 * phi, .55 * midW);
+        // Деликатная ручная асимметрия между левым и правым боками и мягкий живописный контур кисти
+        float side = vObj.x >= 0. ? 1. : -1.;
+        float pz = vObj.z + side * .0045 + (rn(vec2(vObj.z, sY) * 26. + vec2(3.1, 7.4)) - .5) * .0085;
+        float py = sY + side * .0035 * sin(vObj.z * 14.) + (rn(vec2(vObj.z, sY) * 26. + vec2(11.7, 2.3)) - .5) * .0085;
+        // Композиция музейных розеток: (z, sY, радиус, выразительность) — выразительные на крупе и бёдрах, изящная гроздь на плече, лёгкий переход под попоной
+        const vec4 SPOTS[19] = vec4[19](
+          vec4(-.156, .628, .0235, 1.00), vec4(-.200, .602, .0215, .96), vec4(-.138, .574, .0210, .95),
+          vec4(-.184, .548, .0205, .92),  vec4(-.110, .622, .0175, .80), vec4(-.170, .676, .0175, .80),
+          vec4(-.228, .562, .0170, .78),  vec4(-.212, .512, .0168, .76), vec4(-.164, .500, .0162, .72),
+          vec4(-.116, .526, .0155, .68),  vec4(-.194, .472, .0135, .52),
+          vec4( .144, .586, .0205, .90),  vec4( .118, .538, .0185, .84), vec4( .176, .546, .0168, .72),
+          vec4( .150, .634, .0162, .68),  vec4( .138, .498, .0145, .56),
+          vec4(-.072, .510, .0142, .48),  vec4(-.012, .496, .0132, .36), vec4( .068, .514, .0142, .50)
+        );
+        // Мягкое сизо-серебристое облако подмалёвка на крупе, верхнем бедре и плече
+        vec2 c0 = (vec2(vObj.z, sY) - vec2(-.168, .578)) / vec2(.088, .098);
+        vec2 c1 = (vec2(vObj.z, sY) - vec2(-.195, .490)) / vec2(.066, .068);
+        vec2 c2 = (vec2(vObj.z, sY) - vec2( .140, .560)) / vec2(.064, .080);
+        vec2 c3 = (vec2(vObj.z, sY) - vec2(-.005, .505)) / vec2(.120, .048);
+        float croupC = exp(-dot(c0, c0)), haunchC = exp(-dot(c1, c1)) * .62;
+        float shldrC = exp(-dot(c2, c2)) * .80, flankC = exp(-dot(c3, c3)) * .30;
+        float cloud = clamp(max(max(croupC, haunchC), max(shldrC, flankC)), 0., 1.);
+        // Чистая жемчужная слоновая кость на шее, груди, мордочке, нижней части живота и ног
+        float cleanZone = (1. - smoothstep(.182, .236, vObj.z)) * (1. - smoothstep(.685, .755, vObj.y)) * smoothstep(.39, .47, vObj.y);
+        float frontClean = 1. - (1. - smoothstep(.018, .058, abs(vObj.x))) * smoothstep(.09, .19, vObj.z);
+        float mask = cleanZone * frontClean;
+        float pearlSum = 0., haloSum = 0.;
+        for (int i = 0; i < 19; i++) {
+          vec4 sp = SPOTS[i];
+          float d = length(vec2((pz - sp.x) * .96, (py - sp.y) * 1.04)) / sp.z;
+          float dh = (d - 1.05) / .42;
+          pearlSum = max(pearlSum, exp(-d * d * 1.95) * sp.w);
+          haloSum += exp(-dh * dh) * sp.w * .55;
         }
-        // Нежное круглое светлое «яблочко» в центре + деликатное серебристо-серое колечко вокруг него
-        float appleCenter = 1. - smoothstep(.18 - fw, .34 + fw, dMin);
-        float appleRing = smoothstep(.24 - fw, .37 + fw, dMin) * (1. - smoothstep(.40 - fw, .55 + fw, dMin));
-        float present = smoothstep(.16, .52, hBest);
-        // Яблоки живут по крупу, бокам, спине и плечам, мягко сходя на нет к мордочке и нижней части ног
-        float bodyZone = smoothstep(.38, .54, vObj.y) * (1. - smoothstep(.75, .89, vObj.y))
-                       * smoothstep(-.30, -.16, vObj.z) * (1. - smoothstep(.22, .32, vObj.z));
-        float dap = present * bodyZone;
-        float silk = rn(vObj.zy * 6. + vObj.x * 4.) * .6 + rn(vObj.xz * 14.) * .4;
-        vec3 base = diffuseColor.rgb * (.91 + .10 * silk);
-        // Благородный серебристо-жемчужный контраст: яблоки читаются аккуратно и изящно при свете детской
-        base = mix(base, base * vec3(.60, .60, .62), appleRing * dap * .86);
-        base = mix(base, base * vec3(1.15, 1.14, 1.11), appleCenter * dap * .85);
-        // Мягкое естественное затемнение к щиколоткам ног и кончику морды
-        float legTint = (1. - smoothstep(.14, .44, vObj.y)) * .24;
-        float muzzle = smoothstep(.36, .48, vObj.z) * .12;
-        diffuseColor.rgb = mix(base, base * vec3(.74, .73, .72), clamp(legTint + muzzle, 0., .32));
+        float halo = (1. - exp(-haloSum * .85)) * (1. - pearlSum * .85) * mask;
+        float pearl = pearlSum * mask;
+        float stipple = rn(vec2(vObj.z, sY) * 55.) * .5 + rn(vec2(vObj.z, sY) * 115. + 4.2) * .5;
+        float cloudStip = cloud * mask * (.85 + .30 * stipple);
+        float silk = rn(vObj.zy * 6.5 + vObj.x * 4.) * .6 + rn(vObj.xz * 13.) * .4;
+        vec3 base = diffuseColor.rgb * (.94 + .09 * silk);
+        // Мягкое сизо-жемчужное облако и деликатный серебристый ореол вокруг тёплых светлых «яблок» (линейный RGB)
+        vec3 col = mix(base, base * vec3(.56, .565, .60), cloudStip);
+        col = mix(col, col * vec3(.58, .585, .62), halo);
+        col = mix(col, base * vec3(1.14, 1.13, 1.09), pearl * .58);
+        // Нежная антикварная тонировка к щиколоткам ног и кончику мордочки
+        float legTint = (1. - smoothstep(.15, .42, vObj.y)) * .22;
+        float muzzle = smoothstep(.37, .48, vObj.z) * .11;
+        diffuseColor.rgb = mix(col, col * vec3(.75, .74, .73), clamp(legTint + muzzle, 0., .30));
       }`,
     }));
   },

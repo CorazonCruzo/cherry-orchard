@@ -143,24 +143,118 @@ function rockingHorse(kit, x, z, ry) {
     const neck = sheet(36, 30, (u, v) => neckAt(v, ang(u)), { uv: (u, v) => [v * .5, u * .5] });
     const head = sheet(56, 60, (u, v) => headAt(v, ang(u)), { uv: (u, v) => [v * .4, u * .3] });
     // Усредняем нормали по продольному шву на спине, шее и голове — свет мягко и ровно обнимает форму!
-    for (const [g, m] of [[body, 36], [neck, 36], [head, 56]]) {
-      const n = g.attributes.normal, rows = n.count / (m + 1);
+    const seamSmooth = (g, cols) => {
+      const n = g.attributes.normal, rows = n.count / (cols + 1);
       for (let i = 0; i < rows; i++) {
-        const p = i * (m + 1), q = p + m, v = V(n.getX(p) + n.getX(q), n.getY(p) + n.getY(q), n.getZ(p) + n.getZ(q)).normalize();
+        const p = i * (cols + 1), q = p + cols, v = V(n.getX(p) + n.getX(q), n.getY(p) + n.getY(q), n.getZ(p) + n.getZ(q)).normalize();
         n.setXYZ(p, v.x, v.y, v.z); n.setXYZ(q, v.x, v.y, v.z);
       }
-    }
+      return g;
+    };
+    const flipWinding = g => {
+      const a = g.index.array;
+      for (let i = 0; i < a.length; i += 3) { const t = a[i]; a[i] = a[i + 1]; a[i + 1] = t; }
+      g.computeVertexNormals();
+      return g;
+    };
+    // Цельная бесшовная скульптурная нога: единая гладкая оболочка вдоль сплайна с анатомическим уплощением пясти и округлым выступом путового сустава сзади
+    const sculptedLeg = (points, radFn, backBulgeFn, sideFlatFn = () => 0, radial = 20, steps = 46) => {
+      const pts = new THREE.CatmullRomCurve3(points.map(p => V(...p)), false, 'centripetal').getPoints(steps);
+      const m = pts.length;
+      const T = pts.map((p, i) => pts[Math.min(m - 1, i + 1)].clone().sub(pts[Math.max(0, i - 1)]).normalize());
+      const g = sheet(radial, steps, (u, v, _i, j) => {
+        const t = v, a = u * TAU, ca = Math.cos(a), sa = Math.sin(a);
+        const r0 = radFn(t), flat = sideFlatFn(t);
+        const bulge = backBulgeFn(t) * Math.pow(Math.max(0, -ca), 1.8);
+        // Локальный ортонормированный базис: ось X вдоль ширины ноги, ось F — вперёд (+z в плоскости перпендикуляра к оси ноги)
+        const dir = T[j];
+        const sideV = V(1, 0, 0).addScaledVector(dir, -dir.x).normalize();
+        const fwdV = V(0, 0, 1).addScaledVector(dir, -dir.z);
+        if (fwdV.lengthSq() < 1e-4) fwdV.set(0, 1, 0);
+        fwdV.addScaledVector(sideV, -fwdV.dot(sideV)).normalize();
+        const rx = r0 * (1 - flat), rz = r0 * (1 + flat * .7) + bulge;
+        return pts[j].clone().addScaledVector(sideV, sa * rx).addScaledVector(fwdV, ca * rz);
+      });
+      // Гарантируем наружные нормали (проверяем радиальное направление в середине ноги)
+      const midRow = Math.floor(steps * .45) * (radial + 1);
+      const pa = g.attributes.position, na = g.attributes.normal;
+      const dv = V(pa.getX(midRow) - pts[Math.floor(steps * .45)].x, pa.getY(midRow) - pts[Math.floor(steps * .45)].y, pa.getZ(midRow) - pts[Math.floor(steps * .45)].z);
+      if (dv.x * na.getX(midRow) + dv.y * na.getY(midRow) + dv.z * na.getZ(midRow) < 0) flipWinding(g);
+      return seamSmooth(g, radial);
+    };
+    for (const [g, m] of [[body, 36], [neck, 36], [head, 56]]) seamSmooth(g, m);
+    // Анатомически изящные ноги (предплечье/голень → колено/скакательный сустав → тонкая пясть → округлый путовый сустав → наклонённая бабка → венчик)
+    const FRONT_R = [[0, .022], [.08, .044], [.20, .037], [.34, .0255], [.42, .0185], [.54, .0154], [.66, .0186], [.76, .0142], [.85, .0134], [.93, .0148], [1, .0126]];
+    const REAR_R  = [[0, .028], [.09, .056], [.22, .042], [.34, .0270], [.43, .0242], [.50, .0184], [.61, .0156], [.73, .0188], [.82, .0144], [.88, .0136], [.94, .0148], [1, .0126]];
+    const hoofContour = (a, v) => {
+      const ca = Math.cos(a), sa = Math.sin(a);
+      // Форма подошвы: округлый вытянутый зацеп (+z) и чуть суженная мягкая пятка (-z)
+      const bx = sa * (.0202 + .0016 * ca - .0010 * Math.cos(2 * a));
+      const bz = .0018 + .0204 * ca + .0008 * Math.cos(2 * a);
+      const h = .0285 + .0070 * ca; // наклонная линия венчика: выше на зацепе (~35.5 мм), ниже на пятке (~21.5 мм)
+      const edgeBevel = .975 + .028 * smooth(0, .08, v);
+      const wallTaper = lerp(1.0, .75, Math.pow(v, .92)) * (1 + .022 * Math.sin(v * PI));
+      const tuck = 1 - .05 * smooth(.88, 1, v);
+      const sc = edgeBevel * wallTaper * tuck;
+      const shiftZ = -.0145 * v;
+      return V(bx * sc, h * v, bz * sc + shiftZ);
+    };
+    const sculptedHoof = () => {
+      const seg = 30;
+      // Наружный обход (1 - u) * TAU даёт строго внешние нормали стенки копыта!
+      const wall = seamSmooth(sheet(seg, 12, (u, v) => hoofContour((1 - u) * TAU, v)), seg);
+      // Плоская подошва строго на y = 0 (нормаль вниз) и мягкая верхняя заглушка внутри венчика (нормаль вверх)
+      const sole = sheet(seg, 1, (u, v) => {
+        const p = hoofContour(u * TAU, 0);
+        return V(p.x * (1 - v), 0, p.z * (1 - v));
+      });
+      const cap = sheet(seg, 1, (u, v) => {
+        const p = hoofContour((1 - u) * TAU, 1);
+        return V(p.x * (1 - v), lerp(p.y, .0285, v), lerp(p.z, -.0132, v));
+      }, { up: true });
+      return [wall, sole, cap];
+    };
+    const coronetBand = () => {
+      const seg = 30;
+      // Наружный обход (1 - u) * TAU: деликатный, органичный ободок-венчик на границе бабки и копыта (чистый врез без копланарного z-fighting!)
+      return seamSmooth(sheet(seg, 8, (u, v) => {
+        const a = (1 - u) * TAU, ca = Math.cos(a), sa = Math.sin(a);
+        const p0 = hoofContour(a, lerp(.80, 1.0, v));
+        // Внизу (v = 0) уходит на -0.9 мм внутрь копыта под острым углом, мягко выгибается до +1.2 мм и плавно сходит в бабку
+        const roll = -.0009 * (1 - smooth(0, .24, v)) + .0013 * Math.sin(v * PI) - .0004 * smooth(.72, 1, v);
+        const lift = smooth(.18, 1, v);
+        return V(p0.x + sa * roll, p0.y + .0056 * lift, p0.z + ca * roll - .0029 * lift);
+      }), seg);
+    };
     const paint = [body, neck, head];
+    const coronets = [];
     for (const s of [-1, 1]) {
-      // Ноги точно приходят в верх копыта над перекладинами полозьев (передняя перекладина y_top = .125, задняя = .122 — ноль утопления!)
+      // Передняя и задняя ноги: единый плавный скульптурный силуэт от плеча/крупа через колено/скакательный сустав, тонкую пясть, выраженный путовый сустав и бабку точно в ось копыта (~60°)
       paint.push(
-        tube([[s * .066, .545, .176], [s * .070, .49, .204], [s * .082, .37, .262], [s * .074, .26, .345], [s * .076, .148, .420]], t => (.046 - .027 * smooth(.05, .58, t) + .004 * smooth(.8, 1, t)) * Math.sqrt(smooth(-.05, .17, t)), 14, { steps: 30 }),
-        tube([[s * .062, .585, -.168], [s * .070, .52, -.194], [s * .086, .39, -.230], [s * .076, .28, -.345], [s * .078, .145, -.400]], t => (.060 - .040 * smooth(.05, .58, t) + .003 * smooth(.8, 1, t)) * Math.sqrt(smooth(-.05, .19, t)), 14, { steps: 30 }),
+        sculptedLeg(
+          [[s * .065, .545, .176], [s * .071, .475, .210], [s * .079, .368, .266], [s * .075, .276, .326], [s * .075, .200, .374], [s * .075, .172, .392], [s * .075, .146, .407]],
+          t => curve(FRONT_R, t)[0],
+          t => .0058 * bump(t - .66, .062) + .0020 * bump(t - .34, .055),
+          t => .065 * smooth(.38, .48, t) * smooth(.65, .56, t),
+          20, 46,
+        ),
+        sculptedLeg(
+          [[s * .062, .585, -.168], [s * .072, .505, -.202], [s * .082, .412, -.254], [s * .078, .332, -.342], [s * .077, .264, -.394], [s * .077, .196, -.438], [s * .077, .169, -.424], [s * .077, .142, -.411]],
+          t => curve(REAR_R, t)[0],
+          t => .0062 * bump(t - .73, .058) + .0048 * bump(t - .43, .052),
+          t => .065 * smooth(.48, .56, t) * smooth(.72, .64, t),
+          20, 48,
+        ),
+      );
+      coronets.push(
+        put(coronetBand(), [s * .075, .12515, .420]),
+        put(coronetBand(), [s * .077, .12188, -.400]),
       );
       const e = headAt(.055, s * .74, -.004);
       paint.push(put(lathe([[.0085, 0], [.0128, .008], [.0150, .020], [.0138, .036], [.0092, .052], [.0036, .064], [.0004, .069]], 20, { shape: (a, t) => 1 - .62 * Math.exp(-((Math.min(a, TAU - a)) ** 2) / .55) * smooth(.02, .22, t) }), [e.x, e.y, e.z], [.04, s * .55, -s * .16], [1.16, .92, .95]));
     }
     kit.add('dapple', paint, grey);
+    kit.add('dapple', coronets, C('#e6dfd4'));
     // Тёмный живой глаз, веко, ноздри и линия губ
     kit.add('china', [-1, 1].map(s => { const p = headAt(.300, s * 1.16, -.0050); return ball(.0102, [p.x, p.y, p.z], 18); }), C('#1a100b'));
     kit.add('china', [-1, 1].map(s => { const p = headAt(.288, s * 1.10, .0040); return ball(.0014, [p.x, p.y, p.z], 8); }), C('#f5efe4'));
@@ -168,28 +262,91 @@ function rockingHorse(kit, x, z, ry) {
       kit.add('dapple', [tube([[.352, 1.20], [.338, 1.02], [.304, .945], [.268, 1.00], [.248, 1.17]].map(([t, a]) => headAt(t, s * a, .0010)), t => .0034 * Math.sin(Math.PI * (.10 + .80 * t)), 8, { steps: 20 }), tube([[.350, 1.22], [.325, 1.36], [.295, 1.38], [.262, 1.30], [.250, 1.18]].map(([t, a]) => headAt(t, s * a, .0002)), t => .0022 * Math.sin(Math.PI * (.10 + .80 * t)), 8, { steps: 18 })], C('#c6bfb2'));
       kit.add('paint', [tube([[.905, .98], [.922, 1.00], [.932, 1.10], [.924, 1.20]].map(([t, a]) => headAt(t, s * a, .0004)), t => .0021 * Math.sin(Math.PI * (.10 + .8 * t)), 6, { steps: 12 }), tube([.80, .84, .88, .92, .955].map(t => headAt(t, s * (2.02 + (t - .9) * .5), .0006)), t => .0011 * (.4 + .6 * t), 5, { steps: 12 })], C('#3a2a26'));
     }
-    // Аккуратные копыта, стоящие ровно НА перекладинах полозьев (y = .126 спереди и y = .122 сзади — ни миллиметра в текстуре!)
-    const hoofGeo = () => lathe([[0, 0], [.024, 0], [.025, .005], [.022, .024], [.018, .034], [0, .034]], 18, { shape: a => 1 + .16 * Math.cos(a) });
+    // Скульптурные деревянные копыта в тёплом графитово-роговом матовом тоне: плоская подошва стоит точно НА верхних гранях перекладин (.12528 и .12200)
+    const hoofTone = C('#504a44');
     kit.add('paint', [-1, 1].flatMap(s => [
-      put(hoofGeo(), [s * .076, .1255, .422]),
-      put(hoofGeo(), [s * .078, .1220, -.400]),
-    ]), dark);
-    // Пышная льняная грива, чёлка и хвост
-    const hair = [];
-    for (let i = 0; i < 116; i++) {
-      const t = lerp(.16, .97, r()), p = neckAt(t, 0, -.004), s = r() < .72 ? 1 : -1, l = r.range(.07, .13) * (1.05 - .25 * t);
-      const w1 = neckAt(t, s * 1.1, .007), w2 = neckAt(Math.max(0, t - l * 1.5), s * 1.5, .009);
-      hair.push(tube([[r.gauss() * .006, p.y, p.z], [s * .020, p.y + .001, p.z + .006], [w1.x, w1.y - l * .10 + r.gauss() * .004, w1.z + r.gauss() * .008], [w2.x + s * .004 * r(), p.y - l * .85, lerp(w1.z, w2.z, .4) + .010 + r.gauss() * .014]], .0025, 4, { steps: 7, caps: false }));
+      ...sculptedHoof().map(g => put(g, [s * .075, .12515, .420])),
+      ...sculptedHoof().map(g => put(g, [s * .077, .12188, -.400])),
+    ]), hoofTone);
+    // Пышная, шелковистая, плотно посаженная льняная грива: густой гребень-основание + тонкие плавно сходящие на нет расчёсанные пряди и мягкая чёлка
+    const hairRoot = [], hairMain = [], hairLight = [];
+    // 1. Плотная тонко-волокнистая подложка-гребень вдоль всей шеи и затылка до самого пространства между ушками (ноль лысины под любым углом!)
+    hairRoot.push(
+      sheet(20, 28, (u, v) => {
+        const s = u * 2 - 1, a = s * .78, t = lerp(.08, 1.0, v);
+        const arch = Math.pow(Math.max(0, Math.cos(s * PI * .5)), .70);
+        const taper = smooth(0, .12, v);
+        const ridge = .0015 * Math.sin(u * 40 + v * 5) * arch;
+        const off = lerp(-.0022, (.0128 + .0036 * Math.sin(v * PI)) * taper, arch) + ridge;
+        return neckAt(t, a, off);
+      }),
+      // Плавный затылочный гребешок между ушек, переходящий прямо в основание чёлки
+      sheet(14, 14, (u, v) => {
+        const s = u * 2 - 1, arch = Math.cos(s * PI * .5);
+        const z = lerp(.244, .300, v);
+        const halfW = lerp(.020, .0122, smooth(.18, .85, v));
+        const baseY = lerp(.928, .936, v) + .0065 * Math.sin(v * PI);
+        const lift = (.0128 * Math.pow(arch, .75) + .0013 * Math.sin(u * 30 + v * 4) * arch) * smooth(0, .14, v) * smooth(1, .80, v);
+        return V(s * halfW, baseY + lift - .0045 * (1 - arch), z);
+      }, { up: true }),
+    );
+    // 2. Тонкие шелковистые пряди прямо вдоль центра гребня шеи — мягко перекрывают центр без прямого пробора!
+    for (let i = 0; i < 96; i++) {
+      const t = lerp(.09, .995, (i + r.range(.10, .90)) / 96);
+      const s = i % 3 === 0 ? -1 : 1;
+      // Часть прядей начинается чуть по ту сторону гребня (-s) и мягко перекидывается через центр — живой естественный гребень без линии пробора
+      const a0 = i % 4 === 0 ? -s * r.range(.08, .20) : r.gauss() * .14;
+      const l = r.range(.050, .098) * (1.04 - .24 * t);
+      const p0 = neckAt(t, a0, r.range(.007, .011));
+      const p1 = neckAt(Math.min(1, t + .005), i % 4 === 0 ? s * r.range(.12, .28) : a0 + s * r.range(.22, .42), r.range(.013, .017));
+      const p2 = neckAt(Math.max(.02, t - l * .62), s * r.range(.86, 1.18), r.range(.009, .013));
+      const p3 = neckAt(Math.max(0, t - l * 1.25), s * r.range(1.26, 1.54), r.range(.007, .011));
+      p2.y -= l * .16; p3.y -= l * .50; p3.z += r.gauss() * .007;
+      const g = tube([p0, p1, p2, p3], q => lerp(.0024, .0007, Math.pow(q, 1.35)), 5, { steps: 7, caps: false });
+      (i % 3 === 1 ? hairLight : hairMain).push(g);
     }
-    for (let i = 0; i < 20; i++) {
-      const f = r.gauss() * .34, a0 = headAt(.02, f * .5, .002), a1 = headAt(.12, f * .8, .006), a2 = headAt(r.range(.24, .33), f, .004);
-      hair.push(tube([[a0.x, a0.y + .004, a0.z], [a1.x, a1.y, a1.z], [a2.x, a2.y, a2.z]], .0024, 4, { steps: 6, caps: false }));
+    // 3. Многослойные длинные шелковистые пряди гривы по обеим сторонам шеи с мягко сходящими на нет кончиками
+    for (let i = 0; i < 130; i++) {
+      const t = lerp(.09, .988, (i + r.range(.10, .90)) / 130);
+      const s = r() < .68 ? 1 : -1;
+      const l = r.range(.072, .135) * (1.06 - .26 * t);
+      const p0 = neckAt(t, s * r.range(-.06, .24), r.range(.005, .009));
+      const p1 = neckAt(t, s * r.range(.50, .80), r.range(.010, .015));
+      const p2 = neckAt(Math.max(.01, t - l * .72), s * r.range(1.08, 1.34), r.range(.008, .013));
+      const p3 = neckAt(Math.max(0, t - l * 1.48), s * r.range(1.42, 1.66), r.range(.006, .011));
+      p1.y -= l * .04; p2.y -= l * .22 + r.gauss() * .003; p2.z += r.gauss() * .006;
+      p3.y -= l * .62 + r.gauss() * .005; p3.z += .007 + r.gauss() * .010;
+      const g = tube([p0, p1, p2, p3], q => lerp(.0026, .0007, Math.pow(q, 1.3)), 5, { steps: 7, caps: false });
+      (i % 4 === 0 ? hairLight : hairMain).push(g);
     }
-    for (let i = 0; i < 48; i++) {
+    // 4. Аккуратные затылочные пряди — шелковисто перетекают через затылок между ушками в чёлку и верх гривы
+    for (let i = 0; i < 22; i++) {
+      const s = i % 2 ? 1 : -1, t0 = lerp(.88, .998, (i + r.range(.1, .9)) / 22);
+      const p0 = neckAt(t0, r.gauss() * .16, .006);
+      const p1 = V(r.gauss() * .005 + s * .003, .944 + r.range(0, .005), lerp(.252, .278, i / 22));
+      const p2 = headAt(r.range(.035, .080), s * r.range(.05, .28), r.range(.007, .011));
+      const p3 = i % 2 === 0 ? headAt(r.range(.17, .27), s * r.range(.12, .38), .005) : neckAt(t0 - .14, s * 1.02, .010);
+      if (i % 2 !== 0) p3.y -= .030;
+      (i % 3 === 0 ? hairLight : hairMain).push(tube([p0, p1, p2, p3], q => lerp(.0022, .0007, Math.pow(q, 1.3)), 5, { steps: 7, caps: false }));
+    }
+    // 5. Нежная пышная чёлка между ушками на лоб (шелковистые пряди мягко расходятся надо лбом, не закрывая глаз)
+    for (let i = 0; i < 36; i++) {
+      const f = lerp(-.34, .34, (i + r.range(.1, .9)) / 36) + r.gauss() * .05;
+      const a0 = V(f * .022, .941 + r.range(-.002, .004), .268 + r.range(-.006, .010));
+      const a1 = headAt(.055, f * .42, r.range(.007, .011));
+      const a2 = headAt(.165, f * .76, r.range(.005, .009));
+      const a3 = headAt(r.range(.26, .37), f * 1.02, .002);
+      (i % 3 === 0 ? hairLight : hairMain).push(tube([a0, a1, a2, a3], q => lerp(.0022, .0007, q), 5, { steps: 7, caps: false }));
+    }
+    // 6. Пышный хвост из мягко сужающихся льняных прядей
+    for (let i = 0; i < 64; i++) {
       const a = r.gauss() * .022, b = r.gauss() * .020;
-      hair.push(tube([[a * .3, .640, -.255], [a * .7, .625 + b * .3, -.315], [a, .52 + b, -.365 + b], [a * 1.5, .38 + r.gauss() * .03, -.372 + b]], .0026, 4, { steps: 9, caps: false }));
+      const g = tube([[a * .3, .640, -.255], [a * .7, .625 + b * .3, -.315], [a, .52 + b, -.365 + b], [a * 1.45, .37 + r.gauss() * .03, -.372 + b]], q => lerp(.0025, .0008, Math.pow(q, 1.2)), 4, { steps: 9, caps: false });
+      (i % 4 === 0 ? hairLight : hairMain).push(g);
     }
-    kit.add('cloth', hair, C('#dfd4bc'));
+    kit.add('cloth', hairRoot, C('#d5c8ad'));
+    kit.add('cloth', hairMain, C('#e2d7bf'));
+    kit.add('cloth', hairLight, C('#ede4d0'));
     // Алая суконная попона с золотым кантом, кожаное седло, уздечка и латунные стремена
     kit.add('cloth', [sheet(20, 12, (u, v) => {
       const a = (u * 2 - 1) * 1.92, k = 1.055, t = lerp(.31, .71, v), [w, h] = bodyR(t, a);
@@ -205,7 +362,7 @@ function rockingHorse(kit, x, z, ry) {
       ...[-1, 1].map(s => tube([[s * .118, .58, .01], [s * .120, .48, .01], [s * .114, .39, .01]], .0030, 5, { steps: 8 })),
       ...[[.655, .0016], [.105, .0016]].map(([t0, o]) => tube([...Array(29)].map((_, i) => { const a = i / 28 * TAU - PI; return headAt(t0 + (t0 < .3 ? .06 * smooth(.6, 2.6, Math.abs(a)) : .02 * Math.cos(a)), a, o); }), .0034, 6, { closed: true })),
       ...[-1, 1].map(s => tube([[.80, 1.72], [.655, 1.55], [.48, 1.52], [.30, 1.56], [.13, 1.42]].map(([t, a]) => headAt(t, s * a, .0018)), .0030, 6, { steps: 26 })),
-      tube([headAt(.80, 1.72, .003), neckAt(.62, 1.5, .020), neckAt(.34, 1.25, .010), neckAt(.20, .55, .006), neckAt(.17, 0, .006), neckAt(.20, -.55, .006), neckAt(.34, -1.25, .010), neckAt(.62, -1.5, .020), headAt(.80, -1.72, .003)], .0032, 6, { steps: 56 }),
+      tube([headAt(.80, 1.72, .003), neckAt(.62, 1.5, .024), neckAt(.34, 1.25, .022), neckAt(.20, .55, .024), neckAt(.17, 0, .028), neckAt(.20, -.55, .024), neckAt(.34, -1.25, .022), neckAt(.62, -1.5, .024), headAt(.80, -1.72, .003)], .0032, 6, { steps: 56 }),
     ], C('#56331e'));
     // Латунные трензельные кольца и стремена
     kit.add('metal', [
@@ -567,25 +724,30 @@ export function rockingHorseLive(R, { onCreak } = {}) {
   const root = new THREE.Group(); root.name = 'лошадка-качалка';
   root.position.set(...HORSE_AT); root.rotation.y = HORSE_RY;
   const pivot = new THREE.Group(); pivot.add(g); root.add(pivot);
-  // Геометрия нижней дуги полозьев: y_bot(z) = y0 + K * z^2 (y0 = .012, K = .20, z ∈ [-.56, .56])
-  const y0 = .012, K = .20, floorY = .0015, MAX_A = .195;
-  const applyRoll = th => {
-    const c = Math.cos(th), s = Math.sin(th), t = Math.tan(th);
-    // Точка касания с полом на параболе полоза: dy'/dz = 2*K*z*cos(th) - sin(th) = 0 -> z* = tan(th) / (2*K)
-    const zStar = Math.max(-.52, Math.min(.52, t / (2 * K)));
+  // Геометрия нижней дуги полозьев: y_bot(z) = y0 + K * z^2 (y0 = .012, K = .20, z ∈ [-.56, .56], внешняя кромка полоза |x| = .135)
+  const y0 = .012, K = .20, floorY = .0015, HALF_W = .135, MAX_A = .195, MAX_STEER = .35, MAX_SIDE = .032;
+  const applyPose = (th, phi, sy) => {
+    const c = Math.cos(th), s = Math.sin(th), cp = Math.cos(phi), sp = Math.sin(phi);
+    // Аналитический минимум высоты по всей ширине полозьев x ∈ [-.135, +.135] и длине z ∈ [-.56, +.56] при повороте XYZ(th, 0, phi)
+    const zStar = Math.max(-.56, Math.min(.56, Math.tan(th) / (2 * K * cp)));
     const yBot = y0 + K * zStar * zStar;
-    const yMin = yBot * c - zStar * s;
-    const zRot = yBot * s + zStar * c;
-    pivot.rotation.x = th;
-    pivot.position.y = floorY - yMin; // нижняя касательная точка ВСЕГДА строго на y = floorY (0.000 мм провала!)
+    const yMin = -HALF_W * Math.abs(sp) * c + yBot * cp * c - zStar * s;
+    const zRot = yBot * cp * s + zStar * c;
+    root.rotation.y = HORSE_RY + sy;
+    pivot.rotation.set(th, 0, phi);
+    pivot.position.y = floorY - yMin; // нижняя кромка полозьев ВСЕГДА строго на y = floorY (0.000 мм провала при любом крене и развороте!)
     pivot.position.z = zStar - zRot;  // честное качение без скольжения
   };
-  let angle = 0, vel = 0, lean = 0, lastSign = 0, steppedThisFrame = false;
+  let angle = 0, vel = 0, lean = 0, steerYaw = 0, steerVel = 0, leanSide = 0, leanSideVel = 0;
+  let lastSign = 0, steerCreakAcc = 0, steerCreakCD = 0, steppedThisFrame = false;
   const _eyeW = V(), _lookW = V();
-  applyRoll(0);
-  const stepPhysics = dt => {
-    if (Math.abs(angle) < 1e-4 && Math.abs(vel) < 1e-4 && Math.abs(lean) < 1e-4) return;
+  applyPose(0, 0, 0);
+  const stepPhysics = (dt, steerInput = 0) => {
     const step = Math.min(dt, .04);
+    if (steerCreakCD > 0) steerCreakCD = Math.max(0, steerCreakCD - step);
+    if (steerInput === 0 && Math.abs(angle) < 1e-4 && Math.abs(vel) < 1e-4 && Math.abs(lean) < 1e-4
+        && Math.abs(steerVel) < 1e-4 && Math.abs(leanSide) < 1e-4 && Math.abs(leanSideVel) < 1e-4) return;
+    // Продольное качание-маятник
     const edgePush = Math.abs(angle) > MAX_A * .78 ? -Math.sign(angle) * (Math.abs(angle) - MAX_A * .78) * 28 : 0;
     const acc = -7.2 * angle - .62 * vel + edgePush;
     vel += acc * step;
@@ -596,21 +758,54 @@ export function rockingHorseLive(R, { onCreak } = {}) {
     if (s !== 0 && s !== lastSign && Math.abs(angle) > .055) { onCreak?.(Math.min(1, Math.abs(angle) / MAX_A)); }
     if (s !== 0) lastSign = s;
     lean *= Math.max(0, 1 - step * 6.5);
-    applyRoll(angle);
+    // Мягкий разворот деревянной качалки влево/вправо на половицах + деликатное боковое переваливание на полозьях
+    const atStop = steerInput !== 0 && ((-steerInput > 0 && steerYaw >= MAX_STEER - .005) || (-steerInput < 0 && steerYaw <= -MAX_STEER + .005));
+    const rockBoost = 1 + .28 * Math.min(1, Math.abs(vel) / .35);
+    const goalSteerVel = atStop ? 0 : -steerInput * .56 * rockBoost;
+    steerVel += (goalSteerVel - steerVel) * Math.min(1, step * (steerInput ? 7.5 : 9.0));
+    const prevSteer = steerYaw;
+    steerYaw += steerVel * step;
+    if (steerYaw > MAX_STEER) { steerYaw = MAX_STEER; if (steerVel > 0) steerVel = 0; }
+    else if (steerYaw < -MAX_STEER) { steerYaw = -MAX_STEER; if (steerVel < 0) steerVel = 0; }
+    const dSteer = Math.abs(steerYaw - prevSteer);
+    if (dSteer > 1e-5) {
+      steerCreakAcc += dSteer;
+      if (steerCreakAcc > .095 && steerCreakCD <= 0) {
+        onCreak?.(.48);
+        steerCreakAcc = 0;
+        steerCreakCD = .58;
+      }
+    } else if (steerInput === 0) {
+      steerCreakAcc *= Math.max(0, 1 - step * 2.5);
+    }
+    const targetSide = steerInput * (atStop ? .014 : MAX_SIDE * .94);
+    const accSide = 54 * (targetSide - leanSide) - 10.5 * leanSideVel;
+    leanSideVel += accSide * step;
+    leanSide = Math.max(-MAX_SIDE, Math.min(MAX_SIDE, leanSide + leanSideVel * step));
+    applyPose(angle, leanSide, steerYaw);
   };
   return {
     group: root,
     get angle() { return angle; },
     get velocity() { return vel; },
     get lean() { return lean; },
-    setAngle(th) { angle = Math.max(-MAX_A, Math.min(MAX_A, th)); vel = 0; applyRoll(angle); },
-    /** Минимальная мировая координата Y всей дуги полозьев (проверка: 0.000 мм провала под пол!). */
+    get steerYaw() { return steerYaw; },
+    get yaw() { return HORSE_RY + steerYaw; },
+    get leanSide() { return leanSide; },
+    setAngle(th) { angle = Math.max(-MAX_A, Math.min(MAX_A, th)); vel = 0; applyPose(angle, leanSide, steerYaw); },
+    setSteer(sy, side = 0) {
+      steerYaw = Math.max(-MAX_STEER, Math.min(MAX_STEER, sy));
+      leanSide = Math.max(-MAX_SIDE, Math.min(MAX_SIDE, side));
+      steerVel = 0; leanSideVel = 0;
+      applyPose(angle, leanSide, steerYaw);
+    },
+    /** Минимальная мировая координата Y всей дуги полозьев (включая внешние кромки ±.135 при любом наклоне и повороте). */
     rockerMinWorldY() {
       root.updateMatrixWorld(true);
       let m = 1e9; const p = V();
       for (let i = 0; i <= 40; i++) {
         const z = (i / 40 - .5) * 1.12, y = y0 + K * z * z;
-        for (const s of [-.118, .118]) { p.set(s, y, z).applyMatrix4(pivot.matrixWorld); if (p.y < m) m = p.y; }
+        for (const s of [-.135, -.118, -.101, .101, .118, .135]) { p.set(s, y, z).applyMatrix4(pivot.matrixWorld); if (p.y < m) m = p.y; }
       }
       return m;
     },
@@ -619,22 +814,25 @@ export function rockingHorseLive(R, { onCreak } = {}) {
       const dir = Math.abs(vel) > .04 ? Math.sign(vel) : (angle > .02 ? -1 : 1);
       vel = Math.max(-.54, Math.min(.54, vel + dir * v));
     },
-    /** Импульс таза / перенос веса верхом (dir: +1 вперёд ↑, −1 назад ↓): качается в резонанс, как настоящая деревянная качалка! */
-    pump(dir, dt) {
+    /** Импульс таза верхом (dir: +1 вперёд ↑, −1 назад ↓) и мягкий разворот/переваливание на полозьях (steer: −1 ←, +1 →). */
+    pump(dir, dt, steer = 0) {
       const targetLean = dir * .085;
       lean += (targetLean - lean) * Math.min(1, dt * 11);
       if (dir !== 0) {
         const inPhase = vel * dir >= -.03 ? 1.35 : .88;
         vel += dir * 1.55 * inPhase * dt;
         vel = Math.max(-.62, Math.min(.62, vel));
+      } else if (steer !== 0 && Math.abs(vel) < .06 && Math.abs(angle) < .025) {
+        // Лёгкий живой отклик полозьев, когда ребёнок подворачивает лошадку с места
+        vel += .18 * dt * (angle <= 0 ? 1 : -1);
       }
-      stepPhysics(dt);
+      stepPhysics(dt, steer);
       steppedThisFrame = true;
     },
     /** Точная мировая позиция и взгляд всадника в седле (прямо поверх ушек и гривы в комнату — синхронно кадр в кадр!). */
     riderPose(outEye = _eyeW, outLook = _lookW) {
       root.updateMatrixWorld(true);
-      outEye.set(0, 1.135 - Math.abs(lean) * .14, -.12 + lean * .50).applyMatrix4(pivot.matrixWorld);
+      outEye.set(-leanSide * .25, 1.135 - Math.abs(lean) * .14, -.12 + lean * .50).applyMatrix4(pivot.matrixWorld);
       outLook.set(0, .90 - lean * .30, 1.55).applyMatrix4(pivot.matrixWorld);
       const dx = outLook.x - outEye.x, dy = outLook.y - outEye.y, dz = outLook.z - outEye.z;
       const horiz = Math.hypot(dx, dz) || 1;
@@ -642,16 +840,17 @@ export function rockingHorseLive(R, { onCreak } = {}) {
     },
     update(dt) {
       if (steppedThisFrame) { steppedThisFrame = false; return; }
-      stepPhysics(dt);
+      stepPhysics(dt, 0);
     },
   };
 }
 
 /**
  * Интерактивный деревянный расписной волчок на гладких половицах детской:
- * — зажим + оттягивание в сторону задают реальную силу (длительность/длину потяга) и направление запуска;
- * — живой физический бег по половицам с гироскопическим закручиванием, упругим отскоком от мебели и стен,
- *   прецессией при замедлении и естественным заваливанием на бок там, где остановился!
+ * — зажим + оттягивание назад (как рогатка/нитка) натягивают волчок, а отпускание выстреливает его вперёд строго против оттяга;
+ * — честная физика деревянного волчка: устойчивое вертикальное вращение и плавное качение на высоких оборотах,
+ *   физическое качение закруглённого острия при наклоне оси, нарастающая прецессия с нутацией,
+ *   упругие отскоки от мебели с лёгким вздрагиванием оси и естественное заваливание на бок.
  */
 export function spinningTopLive(R, { onBounce = null } = {}) {
   const k = new Kit();
@@ -669,6 +868,7 @@ export function spinningTopLive(R, { onBounce = null } = {}) {
 
   const root = new THREE.Group(); root.name = 'волчок';
   const baseY = .002; // гладкие деревянные половицы детской
+  const REST_TILT = .86; // естественный угол покоя на боку (касание и латунным остриём, и расписным бочком без утопления в пол!)
   let px = TOP_AT[0], pz = TOP_AT[2], vx = 0, vz = 0;
   root.position.set(px, baseY, pz);
   const prec = new THREE.Group();
@@ -686,13 +886,17 @@ export function spinningTopLive(R, { onBounce = null } = {}) {
     { x0: YULA_AT[0] - .11, x1: YULA_AT[0] + .11, z0: YULA_AT[2] - .11, z1: YULA_AT[2] + .11 }, // юла
   ];
 
-  let omega = 0, spinAng = .4, precAng = .8, tilt = 1.04, aiming = false, aimPow = 0, aimDirX = 0, aimDirZ = 0, bounceCD = 0;
+  let omega = 0, spinAng = .4, precAng = .8, tilt = REST_TILT, nutAmp = 0, nutPh = 0;
+  let aiming = false, aimPow = 0, aimPullX = 0, aimPullZ = 0, bounceCD = 0;
   const apply = () => {
+    const visTilt = Math.max(.004, Math.min(REST_TILT, tilt + (aiming ? 0 : nutAmp * Math.sin(nutPh))));
+    // Точный подъём, чтобы при заваливании на бок расписной ободок ложился прямо на половицы, а не проваливался в пол
+    const rimClear = Math.max(0, .046 * Math.sin(visTilt) - .051 * Math.cos(visTilt), .043 * Math.sin(visTilt) - .045 * Math.cos(visTilt));
     root.position.set(px, baseY, pz);
     spinG.rotation.y = spinAng;
-    tiltG.rotation.z = tilt;
+    tiltG.rotation.z = visTilt;
     prec.rotation.y = precAng;
-    prec.position.y = Math.sin(tilt) * .005;
+    prec.position.set(aiming ? aimPullX : 0, rimClear, aiming ? aimPullZ : 0);
   };
   apply();
   return {
@@ -701,32 +905,43 @@ export function spinningTopLive(R, { onBounce = null } = {}) {
     get vel() { return [vx, vz]; },
     get omega() { return omega; },
     get spinning() { return omega > 1.2; },
-    /** Прицеливание при зажатии: волчок приподнимается вертикально, чуть наклоняется в сторону запуска и мелко дрожит от напряжения. */
-    aim(power, dx = 0, dz = 0) {
+    /** Натяг при зажатии и оттягивании назад (pullX, pullZ — вектор оттяга по полу): волчок чуть подаётся и наклоняется в сторону оттяга, готовясь сорваться вперёд. */
+    aim(power, pullX = 0, pullZ = 0) {
       aiming = true;
       aimPow = Math.max(0, Math.min(1, power));
-      aimDirX = dx; aimDirZ = dz;
-      const a = Math.atan2(dx, dz);
-      tilt = .05 + .14 * aimPow;
-      precAng = a + PI / 2;
-      spinAng += .16 * (.4 + aimPow);
+      const len = Math.hypot(pullX, pullZ);
+      if (len > 1e-4) {
+        const nx = pullX / len, nz = pullZ / len;
+        precAng = Math.atan2(nx, nz) + PI / 2;
+        tilt = .06 + .20 * aimPow;
+        const recoil = .018 * aimPow;
+        aimPullX = nx * recoil; aimPullZ = nz * recoil;
+      } else {
+        tilt = .04 + .04 * aimPow;
+        aimPullX = 0; aimPullZ = 0;
+      }
+      nutAmp = 0;
+      spinAng += .22 * (.45 + aimPow);
       apply();
     },
-    cancelAim() { aiming = false; },
-    /** Честный физический запуск: сила (0.2..1.0) и вектор направления на полу (dirX, dirZ). */
+    cancelAim() { aiming = false; aimPullX = 0; aimPullZ = 0; apply(); },
+    /** Честный физический запуск: сила (0.2..1.0) и вектор направления выстрела на полу (dirX, dirZ). */
     launch(power = .6, dirX = 0, dirZ = 0) {
-      aiming = false;
+      aiming = false; aimPullX = 0; aimPullZ = 0;
       const p = Math.max(.18, Math.min(1, power));
       const len = Math.hypot(dirX, dirZ);
       const ang = len > .05 ? Math.atan2(dirZ, dirX) : (Math.random() * TAU);
       const nx = len > .05 ? dirX / len : Math.cos(ang);
       const nz = len > .05 ? dirZ / len : Math.sin(ang);
-      omega = Math.min(76, Math.max(22 + p * 52, omega * .35 + 22 + p * 52));
-      const speed = .20 + p * 1.18;
+      omega = Math.min(78, Math.max(24 + p * 52, omega * .35 + 24 + p * 52));
+      const speed = .24 + p * 1.15;
       vx = nx * speed;
       vz = nz * speed;
-      tilt = .04 + .06 * (1 - p);
-      precAng = Math.atan2(nx, nz);
+      // На высоких оборотах волчок выпрямляется с коротким стартовым импульсом нутации, быстро переходя в устойчивое «спящее» вращение
+      tilt = .028 + .055 * (1 - p);
+      nutAmp = .022 + .026 * (1 - p);
+      nutPh = 0;
+      precAng = Math.atan2(nx, nz) + PI / 2;
       apply();
     },
     spin() {
@@ -736,34 +951,40 @@ export function spinningTopLive(R, { onBounce = null } = {}) {
     update(dt) {
       if (bounceCD > 0) bounceCD = Math.max(0, bounceCD - dt);
       if (aiming) {
-        spinAng += (2.5 + 8.0 * aimPow) * dt;
+        spinAng += (3.0 + 9.0 * aimPow) * dt;
         apply();
         return;
       }
-      if (omega <= .05 && Math.abs(tilt - 1.04) < .004 && Math.hypot(vx, vz) < .004) return;
+      if (omega <= .05 && Math.abs(tilt - REST_TILT) < .004 && Math.hypot(vx, vz) < .004) return;
+      const step = Math.min(dt, .04);
       if (omega > .05) {
-        // Плавное затухание вращения (слабый запуск ~3.5 с, полный бросок ~12 с)
-        omega = Math.max(0, omega - (1.85 + omega * .145) * dt);
-        spinAng += omega * dt;
+        const sinT = Math.sin(tilt);
+        // Трение острия о половицы (усиливается при большом наклоне, когда волчок начинает чиркать краем)
+        omega = Math.max(0, omega - (1.42 + omega * .138 + 1.85 * sinT * sinT) * step);
+        spinAng += omega * step;
+        // Гироскопическое равновесие: чем выше omega, тем вертикальнее ось и тем медленнее прецессия (ω_p ~ mgl / Iω)
         const slow = 1 - Math.min(1, omega / 26);
-        const targetTilt = .025 + slow * slow * .52 + (omega < 4 ? (1 - omega / 4) * .54 : 0);
-        tilt += (targetTilt - tilt) * Math.min(1, dt * 5.8);
-        precAng += (1.9 + 8.8 * slow) * dt;
-        // Реальное движение по полу + лёгкое гироскопическое закручивание траектории (эффект Магнуса/прецессии)
-        const spd = Math.hypot(vx, vz);
-        if (spd > .005) {
-          const curve = .34 * (1 - slow * .4) * dt;
-          const nvx = vx * Math.cos(curve) - vz * Math.sin(curve);
-          const nvz = vx * Math.sin(curve) + vz * Math.cos(curve);
-          const drag = Math.exp(-.95 * dt);
-          vx = nvx * drag; vz = nvz * drag;
-        } else {
-          // На излёте волчок слегка описывает маленькую спираль от наклона оси
-          const drift = .085 * slow * Math.min(1, omega / 5);
-          vx = Math.cos(precAng) * drift;
-          vz = Math.sin(precAng) * drift;
-        }
-        let nx = px + vx * dt, nz = pz + vz * dt, hitWall = false;
+        const drop = omega < 4.5 ? (1 - omega / 4.5) : 0;
+        const eqTilt = .016 + Math.pow(slow, 2.15) * .46 + drop * drop * (REST_TILT - .476);
+        tilt += (eqTilt - tilt) * Math.min(1, step * (omega > 12 ? 4.8 : 6.2));
+        // Скорость прецессии в сторону вращения (+Y) растёт при падении оборотов и мягко затухает в самом конце
+        const omegaP = Math.min(8.4, Math.max(1.25, 24 / Math.max(omega, 2.8))) * Math.min(1, omega / 1.4);
+        precAng += omegaP * step;
+        // Нутация (быстрое тонкое подрагивание оси): затухает на высоких оборотах и оживает на среднем излёте
+        const targetNut = omega > 22 ? .004 : .026 * Math.sin(Math.min(1, slow) * PI) * Math.min(1, omega / 3.5);
+        nutAmp += (targetNut - nutAmp) * Math.min(1, step * 3.8);
+        nutPh += (omega * .55 + omegaP * 2.4) * step;
+        // Качение закруглённого латунного острия по доске: вектор v_roll строго перпендикулярен наклону и пропорционален ω * sin(θ)
+        const visSin = Math.sin(Math.max(.004, Math.min(REST_TILT, tilt + nutAmp * Math.sin(nutPh))));
+        const tipSpeed = omega * .0115 * visSin * Math.min(1, omega / 4.2);
+        const rollX = -Math.sin(precAng) * tipSpeed;
+        const rollZ = -Math.cos(precAng) * tipSpeed;
+        // Плавное скольжение по направлению запуска + физическое сцепление наклонённого острия с половицами (естественная спираль на излёте!)
+        const drag = Math.exp(-(.86 + .85 * visSin * visSin) * step);
+        const grip = 1 - Math.exp(-3.4 * visSin * step);
+        vx = vx * drag + (rollX - vx * .18) * grip;
+        vz = vz * drag + (rollZ - vz * .18) * grip;
+        let nx = px + vx * step, nz = pz + vz * step, hitWall = false;
         // Упругий отскок от границ открытого пола детской
         if (nx < bounds.x0) { nx = bounds.x0; vx = Math.abs(vx) * .72; hitWall = true; }
         if (nx > bounds.x1) { nx = bounds.x1; vx = -Math.abs(vx) * .72; hitWall = true; }
@@ -782,14 +1003,22 @@ export function spinningTopLive(R, { onBounce = null } = {}) {
           }
         }
         px = nx; pz = nz;
-        if (hitWall && bounceCD <= 0 && Math.hypot(vx, vz) > .14) {
-          bounceCD = .16;
-          onBounce?.(Math.min(1, Math.hypot(vx, vz)));
+        if (hitWall) {
+          // Удар о препятствие чуть вздрагивает ось волчка (реалистичный импульс нутации)
+          nutAmp = Math.min(.11, nutAmp + .035);
+          tilt = Math.min(REST_TILT * .85, tilt + .03);
+          if (bounceCD <= 0 && Math.hypot(vx, vz) > .14) {
+            bounceCD = .16;
+            onBounce?.(Math.min(1, Math.hypot(vx, vz)));
+          }
         }
       } else {
-        omega = 0; vx *= .82; vz *= .82;
-        tilt += (1.04 - tilt) * Math.min(1, dt * 7);
-        precAng += (1.04 - tilt) * 2.2 * dt;
+        omega = 0; vx *= Math.exp(-8 * step); vz *= Math.exp(-8 * step);
+        nutAmp *= Math.exp(-9 * step);
+        tilt += (REST_TILT - tilt) * Math.min(1, step * 7.2);
+        precAng += (REST_TILT - tilt) * 2.4 * step;
+        px = Math.max(bounds.x0, Math.min(bounds.x1, px + vx * step));
+        pz = Math.max(bounds.z0, Math.min(bounds.z1, pz + vz * step));
       }
       apply();
     },

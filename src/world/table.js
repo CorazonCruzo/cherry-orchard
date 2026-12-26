@@ -5,6 +5,7 @@ import { rng, V, merge, put, beam, lathe, latheHard, tube, sheet, mesh, smooth, 
 import { TABLE as T, SAMOVAR } from './layout.js';
 import { std, phys, enliven, shadowTwin, G } from '../render/shading.js';
 import { M } from './materials.js';
+import { ASSETS } from './assets.js';
 import { laceEdge, damaskCloth, applyRep, bookPage, letterPage, lemon } from './textures.js';
 import { petalTex } from './flora-textures.js';
 import { cards, cardMaterial } from './trees.js';
@@ -279,8 +280,17 @@ export async function buildTable(breathe) {
   const root = new THREE.Group(); root.name = 'стол'; root.position.set(T.x, T.y, T.z);
   const detail = new THREE.Group(); detail.name = 'мелочи стола'; root.add(detail);
   const add = (g, m, p, ry = 0, o = {}, parent = root) => { const q = mesh(Array.isArray(g) ? merge(g) : g, m, o); if (p) q.position.set(...p); q.rotation.y = ry; parent.add(q); return q; };
-  // Стол под скатертью
-  const legs = [beam(T.w - .01, .032, T.d - .01, .006)]; legs[0].translate(0, -.0195, 0); legs.push(put(beam(T.w - .22, .09, .024), [0, -.08, D - .12]), put(beam(T.w - .22, .09, .024), [0, -.08, -D + .12])); for (const [x, z] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) legs.push(put(lathe([[.020, 0], [.028, .012], [.024, .03], [.034, .06], [.030, .10], [.022, .13], [.028, .3], [.038, .46], [.030, .54], [.042, .57], [.042, .60], [.036, .61], [.036, .74]], 20), [x * (W - .14), -T.y + .001, z * (D - .13)])); add(legs, M.dark, null, 0, { name: 'столешница и ножки' });
+  // Стол под скатертью: точёные ореховые ножки с продольным ходом волокна вдоль оси ножки и бесшовной развёрткой по окружности
+  const legs = [beam(T.w - .01, .032, T.d - .01, .006)]; legs[0].translate(0, -.0195, 0); legs.push(put(beam(T.w - .22, .09, .024), [0, -.08, D - .12]), put(beam(T.w - .22, .09, .024), [0, -.08, -D + .12]));
+  const legProf = [[.020, 0], [.025, .005], [.028, .013], [.026, .022], [.0235, .032], [.029, .046], [.034, .062], [.033, .082], [.029, .102], [.023, .122], [.022, .135], [.025, .21], [.029, .30], [.034, .39], [.038, .46], [.034, .51], [.030, .54], [.041, .565], [.042, .595], [.036, .61], [.036, .74]];
+  const vTile = ASSETS.walnut ? 1 / 1.15 : 1;
+  [[1, 1], [1, -1], [-1, 1], [-1, -1]].forEach(([x, z], idx) => {
+    const lg = lathe(legProf, 28);
+    const uv = lg.attributes.uv, uOff = idx * .23, vOff = idx * .19;
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getY(i) * .74 + uOff, uv.getX(i) * vTile + vOff);
+    legs.push(put(lg, [x * (W - .14), -T.y + .001, z * (D - .13)]));
+  });
+  add(legs, M.dark, null, 0, { name: 'столешница и ножки' });
   root.add(...cloth()); const Y = .0012; await breathe();
 
   // ── Чашки ──

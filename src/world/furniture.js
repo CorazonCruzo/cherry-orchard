@@ -4,15 +4,39 @@ import { rng, V, merge, put, beam, lathe, latheHard, tube, sheet, mesh, smooth, 
 import { HOUSE as H, TABLE as T } from './layout.js';
 import { std, phys, enliven, shadowTwin, G, SQUEEZE_GLSL } from '../render/shading.js';
 import { M } from './materials.js';
+import { ASSETS } from './assets.js';
 import { curtainLace, canvas, tex } from './textures.js';
+
+/** Поворачивает UV трубки/токарной детали так, чтобы волокна дерева (ось U) шли строго вдоль длины детали, а V бесшовно обнимало сечение. */
+function alongGrain(g, uScale = 1, vScale = 1, uOff = 0, vOff = 0) {
+  const uv = g.attributes.uv;
+  for (let i = 0; i < uv.count; i++) {
+    const around = uv.getX(i), along = uv.getY(i);
+    uv.setXY(i, along * uScale + uOff, around * vScale + vOff);
+  }
+  return g;
+}
 
 // ── Стул № 14: шесть гнутых деталей ─────────────────────────────────────────
 function chairParts() {
-  const wood = [], S = 34; const ring = (R, y, rad, flat = 1, ez = 1) => { const p = []; for (let i = 0; i <= 32; i++) { const a = i / 32 * TAU; p.push([Math.sin(a) * R, y, Math.cos(a) * R * ez]); } return tube(p, rad, 7, { closed: true, flat }); };
-  wood.push(ring(.1985, .455, .0165, 1.25), ring(.1660, .235, .0085));
-  wood.push(tube([[-.182, 0, .245], [-.171, .22, .200], [-.163, .455, .172], [-.172, .62, .198], [-.180, .74, .232], [-.158, .865, .262], [-.085, .932, .278], [0, .948, .282], [.085, .932, .278], [.158, .865, .262], [.180, .74, .232], [.172, .62, .198], [.163, .455, .172], [.171, .22, .200], [.182, 0, .245]], t => .0132 + .0028 * Math.sin(t * Math.PI) - .002 * smooth(.12, 0, Math.min(t, 1 - t)), 7, { steps: 56 }));
-  wood.push(tube([[-.098, .462, .180], [-.108, .60, .196], [-.112, .70, .222], [-.088, .800, .246], [0, .846, .258], [.088, .800, .246], [.112, .70, .222], [.108, .60, .196], [.098, .462, .180]], .0105, 7, { steps: 36 }));
-  for (const s of [-1, 1]) wood.push(tube([[s * .134, .450, -.140], [s * .146, .30, -.150], [s * .160, .12, -.170], [s * .178, 0, -.196]], t => .0158 - .0052 * t, 7, { steps: 12 }), put(lathe([[.012, 0], [.020, .003], [.021, .012], [.014, .018]], 10), [s * .134, .428, -.140]));
+  const wood = [], S = 34, tile = ASSETS.walnut ? 1 / 1.15 : 1;
+  const ring = (R, y, rad, flat = 1, ez = 1, uOff = 0, vOff = 0) => {
+    const p = [];
+    for (let i = 0; i <= 44; i++) { const a = i / 44 * TAU; p.push([Math.sin(a) * R, y, Math.cos(a) * R * ez]); }
+    const g = tube(p, rad, 12, { closed: true, flat });
+    const uv = g.attributes.uv;
+    let maxAlong = 0;
+    for (let i = 0; i < uv.count; i++) if (uv.getY(i) > maxAlong) maxAlong = uv.getY(i);
+    const uSpan = Math.max(1, Math.round(maxAlong * .85)) * tile;
+    return alongGrain(g, maxAlong > 1e-4 ? uSpan / maxAlong : 1, tile, uOff, vOff);
+  };
+  wood.push(ring(.1985, .455, .0165, 1.25, 1, .08, .12), ring(.1660, .235, .0085, 1, 1, .41, .34));
+  wood.push(alongGrain(tube([[-.182, 0, .245], [-.171, .22, .200], [-.163, .455, .172], [-.172, .62, .198], [-.180, .74, .232], [-.158, .865, .262], [-.085, .932, .278], [0, .948, .282], [.085, .932, .278], [.158, .865, .262], [.180, .74, .232], [.172, .62, .198], [.163, .455, .172], [.171, .22, .200], [.182, 0, .245]], t => .0132 + .0028 * Math.sin(t * Math.PI) - .002 * smooth(.12, 0, Math.min(t, 1 - t)), 12, { steps: 56 }), .72, tile, .14, .18));
+  wood.push(alongGrain(tube([[-.098, .462, .180], [-.108, .60, .196], [-.112, .70, .222], [-.088, .800, .246], [0, .846, .258], [.088, .800, .246], [.112, .70, .222], [.108, .60, .196], [.098, .462, .180]], .0105, 12, { steps: 36 }), .78, tile, .47, .35));
+  for (const s of [-1, 1]) wood.push(
+    alongGrain(tube([[s * .134, .450, -.140], [s * .146, .30, -.150], [s * .160, .12, -.170], [s * .178, 0, -.196]], t => .0158 - .0052 * t, 12, { steps: 14 }), .85, tile, s > 0 ? .22 : .61, s > 0 ? .12 : .54),
+    put(alongGrain(lathe([[.012, 0], [.020, .003], [.021, .012], [.014, .018]], 14), .05, tile, s > 0 ? .31 : .73, .25), [s * .134, .428, -.140]),
+  );
   const seat = sheet(12, 12, (u, v) => { const a = u * 2 - 1, b = v * 2 - 1, x = a * Math.sqrt(1 - b * b / 2) * .186, z = b * Math.sqrt(1 - a * a / 2) * .186; return V(x, .4625 - .008 * (1 - (x * x + z * z) / .0346), z); }, { uv: (u, v) => [u * 5.2, v * 5.2], up: true }); void S; return [merge(wood), seat];
 }
 export const CHAIRS = [

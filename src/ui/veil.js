@@ -15,6 +15,7 @@ class Veil {
     this.note = document.getElementById('veil-note');
     this.title = document.querySelector('.veil-title');
     if (this.title) this.title.textContent = i18n.t.veil.title;
+    i18n.onChange(() => { if (this.title) this.title.textContent = i18n.t.veil.title; });
     this.pct = document.getElementById('veil-pct');
     this.heart = document.getElementById('veil-heart');
     this.petals = [...document.querySelectorAll('#veil-blossom .v-pet')];
@@ -28,7 +29,7 @@ class Veil {
       const v = parseFloat(q.get('veil'));
       this.hold = Number.isFinite(v) ? clamp(v, 0, 1) : .68;
     }
-    this.progress(this.hold ?? .03, this.hold !== null ? 'накрываем на стол' : undefined, true);
+    this.progress(this.hold ?? .03, this.hold !== null ? 'накрываем на стол' : 'собираем травы и цвет', true);
   }
 
   progress(k, text, force = false) {

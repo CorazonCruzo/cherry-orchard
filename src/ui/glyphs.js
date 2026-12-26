@@ -43,5 +43,7 @@ export const TOOL_GLYPHS = {
   soundOff: svg('<path d="M3.5 8.2h2.8l3.7-3.2v10l-3.7-3.2H3.5V8.2Z"/><path d="M13.2 8l3.4 4M16.6 8l-3.4 4"/>'),
   hide: svg('<path d="M2.5 10s2.8-4.5 7.5-4.5S17.5 10 17.5 10s-2.8 4.5-7.5 4.5S2.5 10 2.5 10Z"/><circle cx="10" cy="10" r="2.1"/>'),
   keys: svg('<rect x="2.5" y="4.5" width="15" height="11" rx="2"/><path d="M6 8.5h1.5M9.2 8.5h1.6M12.5 8.5H14M6.8 12h6.4"/>'),
+  globe: svg('<circle cx="10" cy="10" r="6.8"/><ellipse cx="10" cy="10" rx="3.1" ry="6.8"/><path d="M3.5 7.8h13M3.5 12.2h13"/>'),
+  chevUp: svg('<path d="M6 12l4-4 4 4"/>'),
   horse: ZONE_GLYPHS.nursery,
 };

@@ -1,4 +1,8 @@
-:root { --paper: 243, 233, 212; --ink: #38291f; --ink-soft: rgba(56, 41, 31, .60); --accent: #7a1a26; --rule: rgba(56, 41, 31, .20); --serif: "PT Serif", "Literata", "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, "Liberation Serif", "Noto Serif", "Times New Roman", serif; }
+:root { --paper: 243, 233, 212; --ink: #38291f; --ink-soft: rgba(56, 41, 31, .60); --accent: #7a1a26; --rule: rgba(56, 41, 31, .20); --serif: "PT Serif", "Literata", "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, "Liberation Serif", "Noto Serif", "Noto Serif JP", "Noto Serif SC", "Hiragino Mincho ProN", "Songti SC", "Yu Mincho", "Times New Roman", serif; }
+html:lang(ja) { --serif: "Noto Serif JP", "Hiragino Mincho ProN", "Yu Mincho", "Noto Serif", Georgia, serif; }
+html:lang(zh) { --serif: "Noto Serif SC", "Songti SC", "Noto Serif", Georgia, serif; }
+html:lang(ja) .title h1, html:lang(ja) .title p, html:lang(ja) .veil-title, html:lang(ja) .veil-note, html:lang(ja) .part-name, html:lang(ja) .m-label, html:lang(ja) .wind-txt, html:lang(ja) .rk-title, html:lang(ja) .rk-lbl, html:lang(ja) .remark, html:lang(ja) .hc-head em, html:lang(ja) .rite p em,
+html:lang(zh) .title h1, html:lang(zh) .title p, html:lang(zh) .veil-title, html:lang(zh) .veil-note, html:lang(zh) .part-name, html:lang(zh) .m-label, html:lang(zh) .wind-txt, html:lang(zh) .rk-title, html:lang(zh) .rk-lbl, html:lang(zh) .remark, html:lang(zh) .hc-head em, html:lang(zh) .rite p em { font-style: normal; }
 * { box-sizing: border-box; margin: 0; }
 html, body { height: 100%; overflow: hidden; background: #2a2018; color: var(--ink); font-family: var(--serif); -webkit-font-smoothing: antialiased; }
 #scene { background: #2a2018; position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; outline: none; cursor: grab; }
@@ -78,9 +82,23 @@ button:focus-visible, input:focus-visible { outline: 1.5px solid var(--accent); 
 .zone-pick .glyph { width: 16px; height: 16px; }
 .icon-btn { padding: .30rem .28rem; border-radius: 3px; }
 .icon-btn::after { bottom: -.04rem; }
-.lang-btn { font-size: .78rem; letter-spacing: .09em; padding: .20rem .42rem; border: 1px solid rgba(56, 41, 31, .22); border-radius: 3px; color: var(--ink); opacity: .78; transition: opacity .25s, border-color .25s, background .25s; }
+.lang-wrap { position: relative; display: inline-flex; align-items: center; }
+.lang-btn { display: inline-flex; align-items: center; gap: .26rem; font-size: .78rem; letter-spacing: .07em; padding: .22rem .40rem; border: 1px solid rgba(56, 41, 31, .22); border-radius: 3px; color: var(--ink); opacity: .82; transition: opacity .25s, border-color .25s, background .25s; }
 .lang-btn::after { display: none; }
-.lang-btn:hover { opacity: 1; border-color: var(--accent); background: rgba(122, 26, 38, .06); }
+.lang-btn .lang-globe .glyph { width: 14px; height: 14px; }
+.lang-btn .lang-chev .glyph { width: 12px; height: 12px; opacity: .66; transition: transform .24s cubic-bezier(.22, 1, .36, 1); }
+.lang-btn[aria-expanded="true"] .lang-chev .glyph { transform: rotate(180deg); }
+.lang-btn:hover, .lang-btn[aria-expanded="true"] { opacity: 1; border-color: var(--accent); background: rgba(122, 26, 38, .06); }
+
+.lang-menu { position: absolute; right: 0; bottom: calc(100% + .62rem); min-width: 11.4rem; padding: .34rem; display: flex; flex-direction: column; gap: .08rem; opacity: 0; pointer-events: none; transform: translateY(6px); transition: opacity .22s ease, transform .24s cubic-bezier(.22, 1, .36, 1); z-index: 30; }
+.lang-menu.on { opacity: 1; pointer-events: auto; transform: none; }
+.lang-opt[lang="ja"] { font-family: "Noto Serif JP", "Hiragino Mincho ProN", "Yu Mincho", var(--serif); }
+.lang-opt[lang="zh"] { font-family: "Noto Serif SC", "Songti SC", var(--serif); }
+.lang-opt { display: flex; align-items: baseline; justify-content: space-between; gap: .9rem; width: 100%; padding: .34rem .58rem; border-radius: 3px; font-size: .88rem; color: var(--ink-soft); text-align: left; transition: background .18s, color .18s; }
+.lang-opt:hover { background: rgba(56, 41, 31, .07); color: var(--ink); }
+.lang-opt[aria-selected="true"] { color: var(--accent); background: rgba(122, 26, 38, .08); }
+.lang-opt .lo-code { font-size: .72rem; letter-spacing: .09em; opacity: .62; }
+.lang-opt[aria-selected="true"] .lo-code { opacity: .95; }
 
 /* Правый глифовый пульт времени суток и погоды */
 .moods { position: absolute; right: max(1.35rem, env(safe-area-inset-right)); top: 1.15rem; display: flex; flex-direction: column; align-items: stretch; gap: .12rem; padding: .48rem .68rem; font-size: .86rem; z-index: 22; }

@@ -186,11 +186,12 @@ export class CameraRig {
   update(dt) {
     const sdt = dt > 0 ? (this.dtSmooth = lerp(this.dtSmooth, clamp(dt, .001, .05), .35)) : 0;
     this.t += sdt;
-    // Режим верхом на лошадке-качалке: ↑/↓ (W/S) раскачивают импульсами таза, ←/→ и мышь дают оглядеться!
+    // Режим верхом на лошадке-качалке: ↑/↓ (W/S) раскачивают импульсами таза, ←/→ (A/D) мягко поворачивают саму лошадку, мышь (и Shift+стрелки) позволяют оглядеться!
     if (this.ride) {
-      const [fb, lr] = this.dirAxes();
+      const [rawFb, rawLr] = this.dirAxes();
+      const fb = this.shift ? 0 : rawFb, lr = this.shift ? 0 : rawLr;
       const pose = this.ride.step(sdt, fb, lr);
-      if (lr && !this.shift) this.turn(lr * 1.15 * sdt, 0);
+      if (this.shift && (rawFb || rawLr)) this.turn(rawLr * 1.15 * sdt, rawFb * .75 * sdt);
       for (const k of ['yaw', 'pitch', 'zoom']) this.off[k] = damp(this.off[k], this.goal[k], this.reduced ? 30 : 9.2, sdt);
       this.base.eye.copy(pose.eye);
       this.base.yaw = pose.yaw;

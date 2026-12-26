@@ -11,21 +11,60 @@ export const squircle = (n, kx = 1, kz = 1) => a => { const s = Math.abs(Math.si
 export const cushion = (w, d, h, n = 6) => lathe([[.94, 0], [1, h * .30], [.985, h * .62], [.90, h * .86], [.66, h * .97], [.34, h], [0, h * 1.01]], 26, { smoothPts: 12, shape: squircle(n, w / 2, d / 2), uvScale: [2, .4] });
 export const ball = (r, p, s = 9) => put(new THREE.SphereGeometry(r, s, Math.max(5, s * .65 | 0)), p);
 
+// ── Ориентация волокон вдоль оси точёных/гнутых и резных столярных деталей (U — вдоль древесины, V — бесшовный оборот) ──
+const V_WOOD = 1 / 1.15;
+function alongUV(g, uScale = 1, vSpan = V_WOOD, uOff = 0, vOff = 0) {
+  const uv = g.attributes.uv;
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getY(i) * uScale + uOff, uv.getX(i) * vSpan + vOff);
+  return g;
+}
+function swapUV(g, uScale = 1, vScale = 1, uOff = 0, vOff = 0) {
+  const uv = g.attributes.uv;
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getY(i) * uScale + uOff, uv.getX(i) * vScale + vOff);
+  return g;
+}
+function scaleUV(g, uScale = 1, vScale = 1, uOff = 0, vOff = 0) {
+  const uv = g.attributes.uv;
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * uScale + uOff, uv.getY(i) * vScale + vOff);
+  return g;
+}
+
 // ── Стул столовой: резная спинка, выгоревшая обивка ──────────────────────────
-export function diningChair(kit, x, z, ry, { cloth = '#8a5a4c' } = {}) {
+export function diningChair(kit, x, z, ry, { cloth = '#8a5a4c', tone = C('#754b2f') } = {}) {
   kit.at([x, 0, z], ry, () => {
-    const w = [], S = .235; for (const s of [-1, 1]) { w.push(put(leg(.425, .023, 12), [s * .205, 0, .195])); w.push(tube([[s * .180, 0, -.262], [s * .183, .20, -.225], [s * .186, .43, -.205], [s * .192, .66, -.225], [s * .186, .86, -.262], [s * .176, .97, -.290]], t => .0175 - .004 * t, 7, { steps: 14, flat: 1.25 })); w.push(bar(.028, .060, .40, [s * .205, .415, 0], [0, s * .05, 0], .005), tube([[s * .200, .19, .19], [s * .190, .19, -.21]], .0085, 6)); }
-    w.push(bar(.41, .060, .028, [0, .415, .200], [0, 0, 0], .005), bar(.37, .060, .028, [0, .415, -.200], [0, 0, 0], .005), tube([[-.195, .19, 0], [.195, .19, 0]], .0085, 6), bar(.36, .034, .020, [0, .560, -.214], [.05, 0, 0], .006));
-    const crest = new THREE.Shape(); crest.moveTo(-.20, -.035); crest.quadraticCurveTo(0, -.055, .20, -.035); crest.quadraticCurveTo(.225, .005, .196, .034); crest.bezierCurveTo(.12, .030, .09, .050, .055, .078); crest.quadraticCurveTo(0, .110, -.055, .078); crest.bezierCurveTo(-.09, .050, -.12, .030, -.196, .034); crest.quadraticCurveTo(-.225, .005, -.20, -.035); w.push(put(sawn(crest, .024, 6, .005), [0, .965, -.288], [.20, 0, 0])); for (let i = -3; i <= 3; i++) w.push(put(lathe([[.004, 0], [.009, .012], [.0065, .034], [0, .042]], 6), [i * .010, .955, -.270], [.20, 0, -i * .30]));
-    const splat = new THREE.Shape(); splat.moveTo(-.040, 0); splat.bezierCurveTo(-.030, .07, -.105, .11, -.098, .20); splat.bezierCurveTo(-.092, .26, -.040, .27, -.052, .365); splat.lineTo(.052, .365); splat.bezierCurveTo(.040, .27, .092, .26, .098, .20); splat.bezierCurveTo(.105, .11, .030, .07, .040, 0); const hole = f => { const p = new THREE.Path(); f(p); splat.holes.push(p); }; for (const s of [-1, 1]) hole(p => { p.moveTo(s * .018, .06); p.bezierCurveTo(s * .020, .11, s * .076, .13, s * .070, .195); p.bezierCurveTo(s * .062, .235, s * .022, .24, s * .018, .28); p.bezierCurveTo(s * .012, .20, s * .012, .12, s * .018, .06); }); w.push(put(sawn(splat, .014, 5, .003), [0, .566, -.216], [.14 * -1, 0, 0]));
-    kit.add('wood', w, WALNUT); kit.add('upholstery', put(cushion(.425, .42, .055), [0, .432, 0]), C(cloth)); const nails = []; for (let i = 0; i < 11; i++) nails.push(ball(.0042, [-.19 + i * .038, .438, .2125], 5)); kit.add('metal', nails, BRASS); void S; });
+    const w = [], S = .235, q = Math.abs(x * 13.7 + z * 7.3 + ry * 3.1) % 1;
+    for (const s of [-1, 1]) {
+      w.push(put(alongUV(leg(.425, .023, 18), .44, V_WOOD, q + s * .17, q * .7), [s * .205, 0, .195]));
+      w.push(alongUV(tube([[s * .180, 0, -.262], [s * .183, .20, -.225], [s * .186, .43, -.205], [s * .192, .66, -.225], [s * .186, .86, -.262], [s * .176, .97, -.290]], t => .0175 - .004 * t, 12, { steps: 20, flat: 1.25 }), .90, V_WOOD, q + s * .23, q * .5));
+      w.push(bar(.028, .060, .40, [s * .205, .415, 0], [0, s * .05, 0], .005), alongUV(tube([[s * .200, .19, .19], [s * .190, .19, -.21]], .0085, 10), .95, V_WOOD, q + s * .29, .2));
+    }
+    w.push(bar(.41, .060, .028, [0, .415, .200], [0, 0, 0], .005), bar(.37, .060, .028, [0, .415, -.200], [0, 0, 0], .005), alongUV(tube([[-.195, .19, 0], [.195, .19, 0]], .0085, 10), .95, V_WOOD, q + .37, .4), bar(.36, .034, .020, [0, .560, -.214], [.05, 0, 0], .006));
+    const crest = new THREE.Shape(); crest.moveTo(-.20, -.035); crest.quadraticCurveTo(0, -.055, .20, -.035); crest.quadraticCurveTo(.225, .005, .196, .034); crest.bezierCurveTo(.12, .030, .09, .050, .055, .078); crest.quadraticCurveTo(0, .110, -.055, .078); crest.bezierCurveTo(-.09, .050, -.12, .030, -.196, .034); crest.quadraticCurveTo(-.225, .005, -.20, -.035);
+    w.push(put(scaleUV(sawn(crest, .024, 14, .005), .90, .90, q, q * .6), [0, .965, -.288], [.20, 0, 0]));
+    for (let i = -3; i <= 3; i++) w.push(put(alongUV(lathe([[.004, 0], [.009, .012], [.0065, .034], [0, .042]], 10), .07, V_WOOD, q + i * .09, .3), [i * .010, .955, -.270], [.20, 0, -i * .30]));
+    const splat = new THREE.Shape(); splat.moveTo(-.040, 0); splat.bezierCurveTo(-.030, .07, -.105, .11, -.098, .20); splat.bezierCurveTo(-.092, .26, -.040, .27, -.052, .365); splat.lineTo(.052, .365); splat.bezierCurveTo(.040, .27, .092, .26, .098, .20); splat.bezierCurveTo(.105, .11, .030, .07, .040, 0); const hole = f => { const p = new THREE.Path(); f(p); splat.holes.push(p); }; for (const s of [-1, 1]) hole(p => { p.moveTo(s * .018, .06); p.bezierCurveTo(s * .020, .11, s * .076, .13, s * .070, .195); p.bezierCurveTo(s * .062, .235, s * .022, .24, s * .018, .28); p.bezierCurveTo(s * .012, .20, s * .012, .12, s * .018, .06); });
+    w.push(put(swapUV(sawn(splat, .014, 12, .003), .92, .92, q + .41, q * .4), [0, .566, -.216], [.14 * -1, 0, 0]));
+    kit.add('wood', w, tone); kit.add('upholstery', put(cushion(.425, .42, .055), [0, .432, 0]), C(cloth)); const nails = []; for (let i = 0; i < 11; i++) nails.push(ball(.0042, [-.19 + i * .038, .438, .2125], 5)); kit.add('metal', nails, BRASS); void S; });
 }
 /** Старый венский стул для простых комнат. */
 export function plainChair(kit, x, z, ry, k = 1, tone = WALNUT) { kit.at([x, 0, z], ry, () => { const w = [], q = a => a.map(p => p.map(v => v * k)); for (const s of [-1, 1]) { w.push(tube(q([[s * .17, 0, .19], [s * .155, .44, .165]]), t => (.013 + .004 * t) * k, 8), tube(q([[s * .175, 0, -.215], [s * .165, .45, -.170], [s * .170, .70, -.200], [s * .150, .87, -.240]]), .0125 * k, 8, { steps: 14 })); } for (const y of [.60, .72, .84]) w.push(put(bar(.31 * k, .045 * k, .013 * k, [0, 0, 0], [0, 0, 0], .004), [0, y * k, (-.188 - (y - .6) * .16) * k], [.12, 0, 0])); w.push(tube(q([[-.16, .18, .175], [.16, .18, .175]]), .008 * k, 6), tube(q([[-.162, .22, .18], [-.170, .22, -.195]]), .008 * k, 6), tube(q([[.162, .22, .18], [.170, .22, -.195]]), .008 * k, 6), put(lathe([[0, -.012], [.95, -.012], [1, -.004], [1, .006], [.94, .012], [0, .010]], 32, { shape: squircle(4, .195, .19) }), [0, .455 * k, 0], [0, 0, 0], k)); kit.add('wood', w, tone); }); }
 
-/** Стол на точёных ножках: столешница w × d, скруглённые углы. */
+/** Стол на точёных ножках: столешница w × d, скруглённые углы; волокна идут вдоль столешницы, царг и по высоте каждой ножки. */
 export function table(kit, x, z, w, d, { h = .765, ry = 0, tone = OAK, r = .20, bin = 'wood', legR = .034, apron = .10 } = {}) {
-  kit.at([x, 0, z], ry, () => { const s = new THREE.Shape(), X = w / 2, Z = d / 2; s.moveTo(-X + r, -Z); s.lineTo(X - r, -Z); s.quadraticCurveTo(X, -Z, X, -Z + r); s.lineTo(X, Z - r); s.quadraticCurveTo(X, Z, X - r, Z); s.lineTo(-X + r, Z); s.quadraticCurveTo(-X, Z, -X, Z - r); s.lineTo(-X, -Z + r); s.quadraticCurveTo(-X, -Z, -X + r, -Z); const g = [put(sawn(s, .030, 10, .007), [0, h - .015, 0], [-PI / 2, 0, 0])], lx = X - .12, lz = Z - .11; for (const a of [-1, 1]) for (const b of [-1, 1]) g.push(put(leg(h - .03, legR), [a * lx, 0, b * lz])); for (const a of [-1, 1]) g.push(bar(lx * 2 - .05, apron, .024, [0, h - .03 - apron / 2, a * lz]), bar(.024, apron, lz * 2 - .05, [a * lx, h - .03 - apron / 2, 0])); kit.add(bin, g, tone); });
+  kit.at([x, 0, z], ry, () => {
+    const s = new THREE.Shape(), X = w / 2, Z = d / 2; s.moveTo(-X + r, -Z); s.lineTo(X - r, -Z); s.quadraticCurveTo(X, -Z, X, -Z + r); s.lineTo(X, Z - r); s.quadraticCurveTo(X, Z, X - r, Z); s.lineTo(-X + r, Z); s.quadraticCurveTo(-X, Z, -X, Z - r); s.lineTo(-X, -Z + r); s.quadraticCurveTo(-X, -Z, -X + r, -Z);
+    const fine = bin === 'oak' || bin === 'wood';
+    const topGeo = sawn(s, .030, 16, .007);
+    if (fine) scaleUV(topGeo, .78, .85, .17, .23);
+    const g = [put(topGeo, [0, h - .015, 0], [-PI / 2, 0, 0])], lx = X - .12, lz = Z - .11, vSpan = fine ? V_WOOD : .5;
+    let idx = 0;
+    for (const a of [-1, 1]) for (const b of [-1, 1]) {
+      g.push(put(alongUV(leg(h - .03, legR, 24), (h - .03) * .88, vSpan, idx * .23, idx * .19), [a * lx, 0, b * lz]));
+      idx++;
+    }
+    for (const a of [-1, 1]) g.push(bar(lx * 2 - .05, apron, .024, [0, h - .03 - apron / 2, a * lz]), bar(.024, apron, lz * 2 - .05, [a * lx, h - .03 - apron / 2, 0]));
+    kit.add(bin, g, tone);
+  });
 }
 /** Дорожка поперёк стола со свисающими концами. raw = true — чистые UV [0..1] под собственную текстуру камчатного дамаста. */
 export const tableRunner = (len, wid, drop, y, r, { raw = false } = {}) => {

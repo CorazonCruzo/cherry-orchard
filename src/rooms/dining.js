@@ -328,7 +328,7 @@ export function buildDining(kit) {
   buffet(kit, .30, R.z1 - .045);
   stove(kit, STOVE_AT[0], STOVE_AT[1], .76, .76, R.h);
   // стол: четвертной старый дуб, дворянская дорожка из камчатного дамастового льна с мережкой и кружевом, ваза с вишнёвой веткой, чашка, письмо
-  occupy(tx, tz, 1.56, 1.0, { y0: .64, y1: .77 }); table(kit, tx, tz, 1.56, 1.0, { tone: C('#7a502e'), bin: 'oak' }); kit.at([tx, 0, tz], 0, () => {
+  occupy(tx, tz, 1.56, 1.0, { y0: .64, y1: .77 }); table(kit, tx, tz, 1.56, 1.0, { tone: C('#7e5533'), bin: 'oak' }); kit.at([tx, 0, tz], 0, () => {
     kit.add('tableRunner', tableRunner(1.56, .54, .26, .766, .02, { raw: true }));
     // Деликатная льняная бахрома-кисточки по нижним свисающим торцам дорожки
     const fr = [];

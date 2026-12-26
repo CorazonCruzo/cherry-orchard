@@ -178,7 +178,7 @@ async function open() {
   }
   stage.shakeBough = idx => { const h = HEROES[idx] ?? HEROES[0], p = layout.heroes[idx]?.p ?? layout.heroes[0].p; shakeBough([h.x, p.y + 2.35, h.z], idx + 1); };
 
-  // ── Катание на лошадке-качалке от первого лица (импульсы таза клавишами ↑ и ↓!) ──
+  // ── Катание на лошадке-качалке от первого лица (↑/↓ качают, ←/→ мягко поворачивают саму лошадку на полозьях!) ──
   const rockHorse = () => { rooms.horse?.kick(.42); audio.wood(true); ui.setHorsePanel(true, !!rig.ride); director.emit('item', { id: 'horse' }); };
   const dismountHorse = (viaFly = false) => {
     if (!rig.ride) return;
@@ -192,8 +192,8 @@ async function open() {
     audio.wood(true);
     rig.mount({
       fov: 54,
-      step: (dt, fb) => {
-        rooms.horse.pump(fb, dt);
+      step: (dt, fb, lr) => {
+        rooms.horse.pump(fb, dt, lr);
         return rooms.horse.riderPose();
       },
       onExit: viaFly => dismountHorse(viaFly),
@@ -274,10 +274,11 @@ async function open() {
       const hold = (performance.now() - topGrab.t0) / 1000, dx = e.clientX - topGrab.x0, dy = e.clientY - topGrab.y0, dist = Math.hypot(dx, dy);
       const power = clamp(.24 + hold * .55 + dist / 165, .24, 1);
       const [wx, wz] = dist > 8 ? topFloorVec(dx, dy) : [Math.cos(hold * 7), Math.sin(hold * 7)];
+      const [lx, lz] = dist > 8 ? [-wx, -wz] : [wx, wz];
       topGrab = null; rig.blockDrag = false;
-      rooms.top?.launch(power, wx, wz);
+      rooms.top?.launch(power, lx, lz);
       audio.spinTop(false, power);
-      director.emit('item', { id: 'top', power, dir: [wx, wz] });
+      director.emit('item', { id: 'top', power, dir: [lx, lz] });
       ui.hint(i18n.t.items.topLaunched(power > .72)); stage.hintUntil = performance.now() + 1600;
       return;
     }
@@ -303,11 +304,14 @@ async function open() {
   const looksOut = () => rooms.area === 'dining' && camera.position.z < 4.2 && camera.matrixWorld.elements[10] > .35;
   // пылинки живут там, где зритель: в саду, в комнате или в луче кабинета
   const dustIn = area => { if (area === stage.dustArea) return; stage.dustArea = area; const r = area && room(area), put = motes.userData.at; if (!r) put([-5.4, -.3, -6.6], [10.5, 3.6, 8.6]); else if (area === 'study') put([-7.3, .05, 7.9], [3.3, 2.5, 3.1], 1); else put([r.x0, .05, r.z0], [r.x1 - r.x0, r.h - .3, r.z1 - r.z0], 0); };
-  let last = performance.now(), frames = 0; const samPos = w(0, .25, 0), focusV = V(), potProxy = registry.items.get('teapot').proxy, topProxy = registry.items.get('top').proxy, _potW = V();
+  let last = performance.now(), frames = 0; const samPos = w(0, .25, 0), focusV = V(), potProxy = registry.items.get('teapot').proxy, topProxy = registry.items.get('top').proxy, horseProxy = registry.items.get('horse').proxy, _potW = V();
   const tick = (now, dtForce) => {
     const raw = (now - last) / 1000, dt = dtForce ?? clamp(raw, 0, .1); last = now; motes.userData.u.uPx.value = pipeline.size.y; G.uTime.value += dt; wind.update(dt); director.update(dt); atmosphere.update(dt); rig.update(dt); rooms.place(camera); rooms.update(dt, G.uTime.value, atmosphere); rooms.see(camera); if (rooms.outdoors) grass.see(camera.position); atmosphere.setArea(rooms.area && looksOut() ? 'veranda' : rooms.area); atmosphere.adaptTo(camera, rooms.inside, frames ? dt : 0); samovar.update(dt, camera); lamp.update(dt, G.uTime.value);
-    // Область касания волчка следует за ним по всему полу детской!
-    if (rooms.top && rooms.area === 'nursery') { const [tx_, , tz_] = rooms.top.pos; topProxy.position.set(tx_, .06, tz_); topProxy.updateMatrixWorld(true); }
+    // Область касания волчка и развёрнутой лошадки следует за ними по полу детской!
+    if (rooms.area === 'nursery') {
+      if (rooms.top) { const [tx_, , tz_] = rooms.top.pos; topProxy.position.set(tx_, .06, tz_); topProxy.updateMatrixWorld(true); }
+      if (rooms.horse) { horseProxy.rotation.y = rooms.horse.yaw; horseProxy.updateMatrixWorld(true); }
+    }
     // Область касания заварника всегда едет вместе с самим фарфоровым чайником
     samovar.group.updateWorldMatrix(true, false); samovar.teapot.updateWorldMatrix(false, false);
     _potW.set(0, .052, 0).applyMatrix4(samovar.teapot.matrixWorld); potProxy.position.copy(_potW); potProxy.updateMatrixWorld(true);
@@ -388,4 +392,4 @@ async function open() {
     director.on('zone:start', ({ zone: z }) => { if (['dining', 'seni', 'nursery', 'study'].includes(z)) warmDeferred(); });
   }
 }
-open().catch(e => { console.error(e); veil.show(/WebGL/.test(e.message) ? 'Этому браузеру не хватает WebGL 2.' : 'Сад не открылся. Обновите страницу.'); });
+open().catch(e => { console.error(e); veil.show(/WebGL/.test(e.message) ? i18n.t.veil.noWebGL : i18n.t.veil.loadFailed); });

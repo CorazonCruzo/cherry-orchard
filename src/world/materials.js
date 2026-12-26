@@ -1,7 +1,8 @@
 // Материалы усадьбы: крашеное и голое дерево, латунь, серебро, фарфор, стекло, ткань.
 import * as THREE from 'three';
 import { std, phys, enliven } from '../render/shading.js';
-import { wood, linen, brass, porcelain, applyRep, cane, straw } from './textures.js';
+import { wood, bentwood, linen, brass, porcelain, applyRep, cane, straw } from './textures.js';
+import { ASSETS } from './assets.js';
 
 const memo = {}; const once = (k, f) => memo[k] ??= f();
 /** Старая краска поверх сосны: wear — насколько стёрта, tone — цвет слоя. Единый шейдер для всех крашеных досок дома (uTraffic через uniform). */
@@ -46,9 +47,48 @@ export const M = {
   get floor() { return once('floor', () => painted([.60, .39, .19], { wear: .44, rough: .58, bare: [1.38, 1.22, .94], traffic: true })); },
   get bare() { return once('bare', () => { const w = applyRep(wood()); return std({ map: w.map, normalMap: w.normalMap, roughnessMap: w.roughnessMap, color: 0xcfc8bc }); }); },
   get grey() { return once('grey', () => { const w = applyRep(wood()); return std({ map: w.map, normalMap: w.normalMap, normalScale: new THREE.Vector2(.26, .26), roughness: .86, envMapIntensity: .48, color: 0xb9b1a3 }, { dew: '.32*smoothstep(.55, .92, wn.y)*step(vWPos.z, -2.05)*(1. - smoothstep(1.4, 4.2, length(vWPos - cameraPosition)))' }); }); },
-  // Мягкий светлый антикварный орех/бук по палитре zorved (Матюшин, IV тетр., табл. 25/30 в шалфейно-зелёной среде веранды): без жёсткого чёрного контраста!
-  get dark() { return once('dark', () => { const w = applyRep(wood()); return std({ map: w.map, normalMap: w.normalMap, normalScale: new THREE.Vector2(.22, .22), roughness: .48, color: 0xcab094 }); }); },
-  get bent() { return once('bent', () => { const w = applyRep(wood()); return phys({ map: w.map, normalMap: w.normalMap, normalScale: new THREE.Vector2(.14, .14), roughness: .42, color: 0xdcc2a4, clearcoat: .26, clearcoatRoughness: .38 }); }); }, // светлый медово-ореховый гнутый бук под мягкой политурой
+  // Благородный антикварный орех для точёных ножек и подстолья верандного стола (прямослойный фото-орех без сучков, мягкий вощёный сатин по палитре zorved)
+  get dark() {
+    return once('dark', () => {
+      const a = ASSETS.walnut;
+      if (a) {
+        return phys({ map: a.map, normalMap: a.normalMap, roughnessMap: a.roughnessMap, normalScale: new THREE.Vector2(.16, .16), roughness: 1.0, clearcoat: .26, clearcoatRoughness: .38, envMapIntensity: .88 }, {
+          fPars: 'float gGrain;',
+          fColor: /* glsl */`{
+            float lum = dot(diffuseColor.rgb, vec3(.2126, .7152, .0722));
+            gGrain = smoothstep(.040, .185, lum);
+            vec3 warm = pow(max(diffuseColor.rgb, vec3(1e-4)), vec3(.78)) * vec3(1.02, .97, .89);
+            float macro = .96 + .08 * sin(vWPos.x * 4.6 + vWPos.y * 6.2 + vWPos.z * 3.9);
+            diffuseColor.rgb = warm * macro;
+          }`,
+          fRough: 'roughnessFactor = clamp(roughnessFactor * 1.04 + mix(.07, -.06, gGrain), .32, .62);',
+        });
+      }
+      const b = applyRep(bentwood());
+      return phys({ map: b.map, normalMap: b.normalMap, roughnessMap: b.roughnessMap, normalScale: new THREE.Vector2(.14, .14), roughness: 1.0, color: 0xc8a484, clearcoat: .26, clearcoatRoughness: .38, envMapIntensity: .88 });
+    });
+  },
+  // Подлинный европейский гнутый бук Тонета: мягкий медово-ореховый лак без сучков, деликатная шеллачная политура в гармонии с шалфейной верандой и ротангом
+  get bent() {
+    return once('bent', () => {
+      const a = ASSETS.walnut;
+      if (a) {
+        return phys({ map: a.map, normalMap: a.normalMap, roughnessMap: a.roughnessMap, normalScale: new THREE.Vector2(.10, .10), roughness: 1.0, clearcoat: .34, clearcoatRoughness: .32, envMapIntensity: .92 }, {
+          fPars: 'float gGrain;',
+          fColor: /* glsl */`{
+            float lum = dot(diffuseColor.rgb, vec3(.2126, .7152, .0722));
+            gGrain = smoothstep(.040, .185, lum);
+            vec3 honey = pow(max(diffuseColor.rgb, vec3(1e-4)), vec3(.66)) * vec3(.98, .94, .85);
+            float macro = .965 + .07 * sin(vWPos.x * 5.4 + vWPos.y * 6.8 + vWPos.z * 4.7);
+            diffuseColor.rgb = honey * macro;
+          }`,
+          fRough: 'roughnessFactor = clamp(roughnessFactor * .92 + mix(.06, -.05, gGrain), .28, .54);',
+        });
+      }
+      const b = applyRep(bentwood());
+      return phys({ map: b.map, normalMap: b.normalMap, roughnessMap: b.roughnessMap, normalScale: new THREE.Vector2(.10, .10), roughness: 1.0, color: 0xdec4a8, clearcoat: .34, clearcoatRoughness: .32, envMapIntensity: .92 });
+    });
+  },
   get handle() { return once('handle', () => phys({ color: 0x24110a, roughness: .38, clearcoat: .7, clearcoatRoughness: .2 }, { shade: false })); },
   get brass() { return once('brass', () => { const b = brass(); return std({ map: b.map, roughnessMap: b.roughnessMap, normalMap: b.normalMap, normalScale: new THREE.Vector2(.18, .18), color: new THREE.Color(.83, .58, .235), metalness: 1, roughness: 1.04 }, { shade: false }); }); },
   get brassDull() { return once('brassDull', () => { const b = brass(); return std({ map: b.map, roughnessMap: b.roughnessMap, normalMap: b.normalMap, normalScale: new THREE.Vector2(.14, .14), color: new THREE.Color(.62, .42, .18), metalness: 1, roughness: 1.45 }, { shade: false }); }); },

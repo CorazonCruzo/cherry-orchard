@@ -18,6 +18,7 @@ export class Interface {
     this.horseCardVisible = false;
     this.ridingHorse = false;
     this.keysDrawerOpen = false;
+    this.langMenuOpen = false;
 
     // 1. Заголовок усадьбы слева сверху
     const head = el('header', 'title');
@@ -91,15 +92,48 @@ export class Interface {
       this.syncKeysCard();
     };
 
+    // Глобальный выбор языка (9 языков как в chestnykh: всплывающий пергаментный список вверх над панелью)
+    const langWrap = this.langWrap = el('div', 'lang-wrap');
     this.langBtn = el('button', 'pick lang-btn');
-    this.langBtn.onclick = () => { this.langBtn.blur(); i18n.toggle(); };
+    this.langBtn.type = 'button';
+    this.langBtn.setAttribute('aria-haspopup', 'listbox');
+    this.langBtn.setAttribute('aria-expanded', 'false');
+    const globeIc = el('span', 'g-wrap lang-globe'); globeIc.innerHTML = TOOL_GLYPHS.globe;
+    this.langCode = el('span', 'lang-code');
+    const chevIc = el('span', 'g-wrap lang-chev'); chevIc.innerHTML = TOOL_GLYPHS.chevUp;
+    this.langBtn.append(globeIc, this.langCode, chevIc);
+
+    this.langMenu = el('div', 'lang-menu slip');
+    this.langMenu.setAttribute('role', 'listbox');
+    this.langMenu.inert = true;
+    this.langOpts = [];
+    for (const [code, name] of Object.entries(i18n.languages)) {
+      const opt = el('button', 'lang-opt');
+      opt.type = 'button';
+      opt.setAttribute('role', 'option');
+      opt.lang = code;
+      opt.dataset.lang = code;
+      opt.append(el('span', 'lo-name', name), el('span', 'lo-code', code.toUpperCase()));
+      opt.onclick = () => {
+        i18n.setLang(code);
+        this.setLangMenu(false);
+        this.langBtn.blur();
+      };
+      this.langMenu.append(opt);
+      this.langOpts.push({ code, opt });
+    }
+    this.langBtn.onclick = e => {
+      e.stopPropagation();
+      this.setLangMenu(!this.langMenuOpen);
+    };
+    langWrap.append(this.langBtn, this.langMenu);
 
     this.hideBtn = el('button', 'pick icon-btn');
     const hideIc = el('span', 'g-wrap'); hideIc.innerHTML = TOOL_GLYPHS.hide;
     this.hideBtn.append(hideIc);
     this.hideBtn.onclick = () => { this.hideBtn.blur(); this.toggle(true); };
 
-    tools.append(wind, this.sound, this.keysBtn, this.langBtn, this.hideBtn);
+    tools.append(wind, this.sound, this.keysBtn, langWrap, this.hideBtn);
     bar.append(z, tools);
 
     // Кнопка возврата скрытого меню
@@ -139,9 +173,15 @@ export class Interface {
     this.fragment = el('article', 'fragment slip');
     root.append(head, moods, keysCard, rite, horseCard, this.remark, this.fragment, bar, show);
 
+    // Закрытие списка языков по клику снаружи или по Esc
+    addEventListener('pointerdown', e => {
+      if (this.langMenuOpen && !this.langWrap.contains(e.target)) this.setLangMenu(false);
+    });
+
     // Горячие клавиши + живая подсветка ретро-клавиш ↑ ↓ ← → при нажатии!
     this.liveKeys = new Set();
     addEventListener('keydown', e => {
+      if (e.code === 'Escape' && this.langMenuOpen) { this.setLangMenu(false); this.langBtn.focus(); return; }
       if (e.ctrlKey || e.metaKey || e.altKey || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName ?? '')) return;
       if (e.code === 'KeyH') this.toggle();
       if (e.code === 'KeyM') onSound();
@@ -184,8 +224,11 @@ export class Interface {
     this.sound.setAttribute('aria-label', t.ui.sound);
     this.keysBtn.title = t.ui.keysTitle;
     this.keysBtn.setAttribute('aria-label', t.ui.keysBtn);
-    this.langBtn.textContent = t.ui.langSwitch;
-    this.langBtn.title = t.ui.langTitle;
+    this.langCode.textContent = i18n.lang.toUpperCase();
+    this.langBtn.title = `${t.ui.langLabel}: ${i18n.languages[i18n.lang]}`;
+    this.langBtn.setAttribute('aria-label', t.ui.langLabel);
+    this.langMenu.setAttribute('aria-label', t.ui.langLabel);
+    for (const { code, opt } of this.langOpts) opt.setAttribute('aria-selected', String(code === i18n.lang));
     this.hideBtn.title = t.ui.hideTitle;
     this.hideBtn.setAttribute('aria-label', t.ui.hide);
     this.showBtn.textContent = t.ui.restore;
@@ -282,7 +325,18 @@ export class Interface {
     this.sound.setAttribute('aria-pressed', String(this.soundState));
     this.soundIcon.innerHTML = this.soundState ? TOOL_GLYPHS.soundOn : TOOL_GLYPHS.soundOff;
   }
-  toggle(v = !this.root.classList.contains('hidden')) { this.root.classList.toggle('hidden', v); }
+  /** Открыть / закрыть выпадающий список 9 языков. */
+  setLangMenu(open) {
+    this.langMenuOpen = !!open;
+    this.langMenu.classList.toggle('on', this.langMenuOpen);
+    this.langMenu.inert = !this.langMenuOpen;
+    this.langBtn.setAttribute('aria-expanded', String(this.langMenuOpen));
+  }
+
+  toggle(v = !this.root.classList.contains('hidden')) {
+    if (v) this.setLangMenu(false);
+    this.root.classList.toggle('hidden', v);
+  }
   hint(text) { if (text) this.remark.textContent = text; this.remark.classList.toggle('on', !!text); }
   say(text, { html = false } = {}) { if (text) html ? this.fragment.innerHTML = text : this.fragment.textContent = text; this.fragment.classList.toggle('on', !!text); }
   /** Показания самовара: только у самовара или пока идёт дело. */

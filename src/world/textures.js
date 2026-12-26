@@ -57,6 +57,41 @@ export const wood = () => once('wood', () => {
   return { map: dataTex(col, w, h, { srgb: true, repeat: rep }), normalMap: Object.assign(normalFrom(H, w, h, 1.5), {}), roughnessMap: dataTex(rough, w, h, { repeat: rep }), rep };
 });
 
+/** Гнутый прямослойный европейский бук без сучков и трещин: тонкое продольное волокно вдоль U и деликатные сердцевинные лучики. Плитка 1 × 1 (бесшовный оборот по V). */
+export const bentwood = () => once('bentwood', () => {
+  const w = 1024, h = 512;
+  const warp = tileNoise(w, h, 2, 3, 3, 101), band = tileNoise(w, h, 2, 10, 3, 107);
+  const fib1 = tileNoise(w, h, 6, 112, 3, 113), fib2 = tileNoise(w, h, 22, 232, 2, 127), sheen = tileNoise(w, h, 3, 4, 3, 131);
+  const r = rng(1904), flecks = new Float32Array(w * h);
+  for (let k = 0; k < 900; k++) {
+    const cx = r() * w, cy = r() * h, rx = r.range(6, 19), ry = r.range(.85, 1.8), inten = r.range(.32, .85);
+    const x0 = Math.floor(cx - rx - 1), x1 = Math.ceil(cx + rx + 1), y0 = Math.floor(cy - ry - 1), y1 = Math.ceil(cy + ry + 1);
+    for (let yy = y0; yy <= y1; yy++) {
+      const dy = (yy - cy) / ry; if (dy * dy >= 1) continue;
+      const row = ((yy % h) + h) % h * w;
+      for (let xx = x0; xx <= x1; xx++) {
+        const dx = (xx - cx) / rx, q = 1 - dx * dx - dy * dy;
+        if (q > 0) { const i = row + (((xx % w) + w) % w), v = q * q * inten; if (v > flecks[i]) flecks[i] = v; }
+      }
+    }
+  }
+  const col = new Uint8Array(w * h * 4), H = new Float32Array(w * h), rough = new Uint8Array(w * h * 4);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x;
+    const f = y / h * 14 + (warp[i] - .5) * 2.2 + (band[i] - .5) * .75;
+    const ring = Math.pow(.5 + .5 * Math.sin(f * TAU), 1.8), fb = fib1[i] * .68 + fib2[i] * .32, fl = flecks[i];
+    let c = mix3([182, 141, 102], [144, 102, 68], ring * .60);
+    c = mix3(c, [108, 70, 42], fl * .36);
+    const s = .90 + .16 * fb + .08 * (sheen[i] - .5), o = i * 4;
+    col[o] = clamp(c[0] * s, 0, 255); col[o + 1] = clamp(c[1] * s, 0, 255); col[o + 2] = clamp(c[2] * s, 0, 255); col[o + 3] = 255;
+    H[i] = fb * .32 - ring * .12 - fl * .18;
+    const q = clamp(.38 + .10 * (1 - fb) + fl * .08) * 255;
+    rough[o] = rough[o + 1] = rough[o + 2] = q; rough[o + 3] = 255;
+  }
+  const rep = [1, 1];
+  return { map: dataTex(col, w, h, { srgb: true, repeat: rep }), normalMap: normalFrom(H, w, h, .55), roughnessMap: dataTex(rough, w, h, { repeat: rep }), rep };
+});
+
 /** Лён: редкие утолщённые нити, тёплая неотбеленная основа. Плитка 0.2 м. */
 export const linen = () => once('linen', () => {
   const n = 1024, th = 128, r = rng(4), H = new Float32Array(n * n), col = new Uint8Array(n * n * 4);
