@@ -137,9 +137,9 @@ function extractFromGroup(root) {
       byMat.get(matKey).push(i0, i1, i2);
     }
     for (const [matKey, indices] of byMat) {
-      // Переиндексируем компактно в подгеометрию
+      // Переиндексируем компактно в подгеометрию (сохраняя точные вертексные цвета!)
       const remap = new Map();
-      const newPos = [], newNor = [], newUv = [], newIdx = [];
+      const newPos = [], newNor = [], newUv = [], newCol = [], newIdx = [];
       for (const oldI of indices) {
         let ni = remap.get(oldI);
         if (ni === undefined) {
@@ -148,6 +148,7 @@ function extractFromGroup(root) {
           newPos.push(pos.getX(oldI), pos.getY(oldI), pos.getZ(oldI));
           if (nor) newNor.push(nor.getX(oldI), nor.getY(oldI), nor.getZ(oldI));
           if (uv) newUv.push(uv.getX(oldI), uv.getY(oldI));
+          if (col) newCol.push(col.getX(oldI), col.getY(oldI), col.getZ(oldI));
         }
         newIdx.push(ni);
       }
@@ -155,6 +156,7 @@ function extractFromGroup(root) {
       sub.setAttribute('position', new THREE.Float32BufferAttribute(newPos, 3));
       if (newNor.length) sub.setAttribute('normal', new THREE.Float32BufferAttribute(newNor, 3));
       if (newUv.length) sub.setAttribute('uv', new THREE.Float32BufferAttribute(newUv, 2));
+      if (newCol.length) sub.setAttribute('color', new THREE.Float32BufferAttribute(newCol, 3));
       sub.setIndex(newIdx);
       if (!newNor.length) sub.computeVertexNormals();
       items.push({ bin, geo: sub, matKey });
@@ -260,13 +262,17 @@ for (const obj of exportedObjects) {
     const pos = geo.attributes.position;
     const nor = geo.attributes.normal;
     const uv = geo.attributes.uv;
+    const col = geo.attributes.color;
     const nV = pos.count;
     const hasUv = !!uv;
 
     for (let i = 0; i < nV; i++) {
-      // Three.js (x, y, z) -> Blender Z-up (x, -z, y)
+      // Three.js (x, y, z) -> Blender Z-up (x, -z, y) + sRGB vertex color (Blender конвертирует в linear 1:1!)
       const bx = pos.getX(i), by = -pos.getZ(i), bz = pos.getY(i);
-      objLines.push(`v ${fmt(bx)} ${fmt(by)} ${fmt(bz)}`);
+      const sr = col ? linToSrgb(col.getX(i)) : 1.0;
+      const sg = col ? linToSrgb(col.getY(i)) : 1.0;
+      const sb = col ? linToSrgb(col.getZ(i)) : 1.0;
+      objLines.push(`v ${fmt(bx)} ${fmt(by)} ${fmt(bz)} ${sr.toFixed(4)} ${sg.toFixed(4)} ${sb.toFixed(4)}`);
       if (bx < minX) minX = bx; if (bx > maxX) maxX = bx;
       if (by < minY) minY = by; if (by > maxY) maxY = by;
       if (bz < minZ) minZ = bz; if (bz > maxZ) maxZ = bz;

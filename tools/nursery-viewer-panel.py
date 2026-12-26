@@ -653,7 +653,12 @@ def activate_touchpad_and_open_catalog():
                         sp.shading.type = 'MATERIAL'
                         sp.shading.use_scene_lights = False
                         sp.shading.use_scene_world = False
-                        sp.shading.studiolight_intensity = 0.95
+                        try:
+                            sp.shading.studio_light = 'interior.exr'
+                        except Exception:
+                            pass
+                        sp.shading.studiolight_intensity = 1.15
+                        sp.shading.studiolight_rotate_z = 0.55
                         sp.shading.studiolight_background_alpha = 0.0
                     for reg in area.regions:
                         if reg.type == 'UI':
