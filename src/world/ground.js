@@ -56,7 +56,7 @@ function maskTexture(trees) {
 
 export function buildGround(trees) {
   const group = new THREE.Group(); group.name = 'земля'; const mask = maskTexture(trees), rg = V(REG.x, REG.z, 0);
-  const g = sheet(84, 108, (u, v) => { const a = u * 2 - 1, x = Math.sign(a) * (Math.abs(a) * 9 + Math.pow(Math.abs(a), 3.2) * 100), b = v, z = b < .18 ? 16 + Math.pow((.18 - b) / .18, 2.5) * 98 : b < .42 ? 16 - (b - .18) / .24 * 28 : -12 - (b - .42) / .58 * 16 - Math.pow((b - .42) / .58, 2.8) * 96; return V(x, groundY(x, z), z); }, { up: true });
+  const g = sheet(68, 86, (u, v) => { const a = u * 2 - 1, x = Math.sign(a) * (Math.abs(a) * 9 + Math.pow(Math.abs(a), 3.2) * 100), b = v, z = b < .18 ? 16 + Math.pow((.18 - b) / .18, 2.5) * 98 : b < .42 ? 16 - (b - .18) / .24 * 28 : -12 - (b - .42) / .58 * 16 - Math.pow((b - .42) / .58, 2.8) * 96; return V(x, groundY(x, z), z); }, { up: true });
   const p = g.attributes.position, uv = g.attributes.uv; for (let i = 0; i < p.count; i++) uv.setXY(i, p.getX(i), p.getZ(i)); g.computeVertexNormals();
   const gr = gravel(), tf = ASSETS.meadowTurf ?? turf(), lt = litterTex();
   const mat = std({ map: tf.map, normalMap: gr.normalMap, normalScale: new THREE.Vector2(.38, .38), roughness: .96, envMapIntensity: .78 }, {
@@ -77,14 +77,18 @@ export function buildGround(trees) {
         float sw = fSway(w), ripp = .5 + .5*sin(dot(w, uWind.xy)*2.1 - uWind.w*2.4 + mid*4.5);
         float meadowWave = sw * (.55 + .45*ripp) * smoothstep(3., 16., length(vWPos - cameraPosition));
         grass *= mix(vec3(1.), vec3(1.14, 1.13, .95), clamp(meadowWave * .36, 0., .30));
-        vec3 grav = texture2D(tGravel, w*.55).rgb*(.80 + .34*gn(w*1.3)); float stone = texture2D(tGravel, w*.55).a;
+        vec4 grS = texture2D(tGravel, w*.55);
+        vec3 grav = grS.rgb*(.80 + .34*gn(w*1.3)); float stone = grS.a;
         gPath = smoothstep(.36, .70, k.r + (stone - .5)*.34 + (mid - .5)*.22); vec3 soil = mix(grass * .72, grav*vec3(.60,.55,.46), .65);
         vec3 c = mix(grass, soil, smoothstep(.22,.60,k.r)*.62); c = mix(c, grav, gPath); c = mix(c, soil*.8, k.a*.75);
-        vec4 l1 = texture2D(tLitter, w*.72), l2 = texture2D(tLitter, w.yx*1.13 + .37); float dens = (k.b*.85 + .05)*uBloomAmt;
-        // Мягкая fwidth-фильтрация россыпи лепестков вместо жёсткого step() — ноль ряби вдали
-        float g1 = gn(w*5.), g2 = gn(w*4. + 9.), fw1 = max(.06, fwidth(g1)*1.5), fw2 = max(.06, fwidth(g2)*1.5);
-        float la = max(l1.a * (1. - smoothstep(dens*1.45 - fw1, dens*1.45 + fw1, g1)), l2.a * (1. - smoothstep(dens*1.15 - fw2, dens*1.15 + fw2, g2)));
-        c = mix(c, mix(l1.rgb, l2.rgb, .5)*.94, la*mix(.46, .88, gPath)*(1. - smoothstep(14., 34., length(vWPos - cameraPosition))));
+        float litFade = (1. - smoothstep(14., 34., length(vWPos - cameraPosition)));
+        if (litFade > .005 && uBloomAmt > .01) {
+          vec4 l1 = texture2D(tLitter, w*.72), l2 = texture2D(tLitter, w.yx*1.13 + .37); float dens = (k.b*.85 + .05)*uBloomAmt;
+          // Мягкая fwidth-фильтрация россыпи лепестков вместо жёсткого step() — ноль ряби вдали
+          float g1 = gn(w*5.), g2 = gn(w*4. + 9.), fw1 = max(.06, fwidth(g1)*1.5), fw2 = max(.06, fwidth(g2)*1.5);
+          float la = max(l1.a * (1. - smoothstep(dens*1.45 - fw1, dens*1.45 + fw1, g1)), l2.a * (1. - smoothstep(dens*1.15 - fw2, dens*1.15 + fw2, g2)));
+          c = mix(c, mix(l1.rgb, l2.rgb, .5)*.94, la*mix(.46, .88, gPath)*litFade);
+        }
         c = mix(c, grass * vec3(1.06, 1.07, 1.04), k.b*.06*uBloomAmt*(1. - gPath)); gShade = k.g; diffuseColor.rgb = c; }`,
     fNormal: 'normal = normalize(mix(normalize(vNormal), normal, .25 + .75*gPath));',
     fEnd: '{ float far = smoothstep(10., 22., length(vWPos.xz - vec2(0., -4.))); outgoingLight *= 1. - gShade*mix(.22, .62, far); }',
@@ -125,7 +129,7 @@ function meadowClumpGeo(planes = 3, w = .58, h = .45, lean = .055) {
   g.setIndex(I);
   return g;
 }
-function meadowClumpMaterial(map, { lowForb = false } = {}) {
+function meadowClumpMaterial(map, { lowForb = false, far = false } = {}) {
   return lamb({ map, alphaTest: lowForb ? .32 : .28, alphaToCoverage: true, side: THREE.DoubleSide, color: 0xffffff }, {
     vPars: 'attribute vec4 aG; varying vec3 vG; varying float vTip;',
     vUv: 'vec2(floor(aG.y * 4.) * .25 + .004 + uv.x * .242, .004 + uv.y * .992)',
@@ -141,8 +145,8 @@ function meadowClumpMaterial(map, { lowForb = false } = {}) {
         vec3 invScale2 = vec3(dot(im[0], im[0]), dot(im[1], im[1]), dot(im[2], im[2]));
         transformed += transpose(im) * (o * length(im[1])) / invScale2;
         vTip = t; vG = vec3(aG.x, aG.z, clamp(s + wave * .18 * th, 0., 1.4)); }`,
-    leaf: true, glow: { back: lowForb ? .10 : .14, fwd: lowForb ? .15 : .20, pow: 3.8 }, soft: true, hemi: '(.42 + .58*vTip)', shade: true,
-    dew: lowForb ? null : '(.015 + .075*vTip*vTip)*(1. - smoothstep(1.4, 3.2, length(vWPos - cameraPosition)))', dewUV: 'vWPos.xz * 10. + vec2(vTip * 3., vG.y * 8.)',
+    leaf: true, glow: { back: lowForb ? .10 : .14, fwd: lowForb ? .15 : .20, pow: 3.8 }, soft: true, hemi: '(.42 + .58*vTip)', shade: !far,
+    dew: (lowForb || far) ? null : '(.015 + .075*vTip*vTip)*(1. - smoothstep(1.4, 3.2, length(vWPos - cameraPosition)))', dewUV: 'vWPos.xz * 10. + vec2(vTip * 3., vG.y * 8.)',
     fPars: 'varying vec3 vG; varying float vTip;',
     fColor: /* glsl */`{
       // Приглушённая природная подмосковная палитра без кислотно-зелёных пятен у дорожки
@@ -198,14 +202,31 @@ export function buildGrass(treesNear) {
   const mg = meadowGrassTex(), cc = cloverCushionTex();
   if (mg) {
     const mat = meadowClumpMaterial(mg);
+    const farMat = meadowClumpMaterial(mg, { lowForb: false, far: true });
     const cloverMat = meadowClumpMaterial(cc, { lowForb: true });
     const nearClump = meadowClumpGeo(3, .68, .45, .054);
     const midClump = meadowClumpGeo(2, .92, .56, .064);
     const farClump = meadowClumpGeo(2, 1.38, .66, .068);
     const cloverClump = meadowClumpGeo(3, .74, .27, .036);
     const cloverMid = meadowClumpGeo(2, 1.05, .34, .042);
-    const scatterCards = (count, x0, x1, z0, z1, geo, ws, hs, cell, { stratified = false, useMat = mat, pathClear = -.02, pathBand = false } = {}) => {
-      const plots = new Map(), m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = V(0, 1, 0); let n = 0;
+    const buckets = [];
+    const flushBucket = (plots, geo, useMat, recvShadow) => {
+      for (const P of plots.values()) {
+        const g = new THREE.BufferGeometry(); g.setIndex(geo.index); for (const k of ['position', 'normal', 'uv']) g.setAttribute(k, geo.attributes[k]);
+        g.setAttribute('aG', new THREE.InstancedBufferAttribute(new Float32Array(P.a), 4));
+        const im = new THREE.InstancedMesh(g, useMat, P.m.length / 16); im.instanceMatrix.array.set(P.m); im.userData.full = im.count; im.receiveShadow = recvShadow; im.computeBoundingSphere(); im.boundingSphere.radius += .6; im.name = 'делянка'; im.matrixAutoUpdate = false;
+        const idxCnt = geo.index.count;
+        if (idxCnt >= 18) im.userData.lod = { near: [0, idxCnt], far: [0, 12] };
+        group.add(im);
+      }
+    };
+    const getPlots = (geo, useMat, recvShadow = true) => {
+      let b = buckets.find(x => x.geo === geo && x.useMat === useMat && x.recvShadow === recvShadow);
+      if (!b) { b = { geo, useMat, recvShadow, plots: new Map() }; buckets.push(b); }
+      return b.plots;
+    };
+    const scatterCards = (count, x0, x1, z0, z1, geo, ws, hs, cell, { stratified = false, useMat = mat, pathClear = -.02, pathBand = false, recvShadow = true } = {}) => {
+      const plots = getPlots(geo, useMat, recvShadow), m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = V(0, 1, 0); let n = 0;
       const place = (x, z) => {
         if (inHouse(x, z, .01) || onSteps(x, z, -.02)) return;
         const e = pathEdge(x, z);
@@ -244,26 +265,20 @@ export function buildGrass(treesNear) {
           place(r.range(x0, x1), lerp(z1, z0, Math.pow(r(), 1.18)));
         }
       }
-      for (const P of plots.values()) {
-        const g = new THREE.BufferGeometry(); g.setIndex(geo.index); for (const k of ['position', 'normal', 'uv']) g.setAttribute(k, geo.attributes[k]);
-        g.setAttribute('aG', new THREE.InstancedBufferAttribute(new Float32Array(P.a), 4));
-        const im = new THREE.InstancedMesh(g, useMat, P.m.length / 16); im.instanceMatrix.array.set(P.m); im.userData.full = im.count; im.receiveShadow = true; im.computeBoundingSphere(); im.boundingSphere.radius += .6; im.name = 'делянка'; im.matrixAutoUpdate = false;
-        const idxCnt = geo.index.count;
-        if (idxCnt >= 18) im.userData.lod = { near: [0, idxCnt], far: [0, 12] };
-        group.add(im);
-      }
     };
     // 1-й тип травы: пышные луговые злаки — ближний, средний, засенный и глубокий дальний сад (без проплешин и пустыря!)
-    scatterCards(4200, -12.2, 12.2, -14.2, 2.4, nearClump, [.98, 1.48], [.80, 1.34], 5.2, { stratified: true });
-    scatterCards(2200, -24.0, 24.0, -27.0, -13.4, midClump, [1.04, 1.56], [.88, 1.42], 12, { stratified: true });
-    scatterCards(1500, -26.0, 26.0, -54.0, -26.0, farClump, [1.08, 1.66], [.90, 1.46], 16, { stratified: true });
-    scatterCards(1650, 7.7, 32.0, -13.5, 25.5, midClump, [.96, 1.52], [.82, 1.36], 11, { stratified: true });
-    scatterCards(880, -10.5, 11.0, 11.4, 24.5, midClump, [1.0, 1.54], [.84, 1.38], 10, { stratified: true });
-    scatterCards(780, -23.5, -11.2, -13.5, 16.5, midClump, [.98, 1.50], [.82, 1.34], 10, { stratified: true });
+    // Укрупнённые делянки с общими бакетами по (geo, mat): те же самые 17 тыс. кустов, но в 4–5× меньше draw-calls!
+    scatterCards(4200, -12.2, 12.2, -14.2, 2.4, nearClump, [.98, 1.48], [.80, 1.34], 11.5, { stratified: true });
+    scatterCards(2200, -24.0, 24.0, -27.0, -13.4, midClump, [1.04, 1.56], [.88, 1.42], 26, { stratified: true });
+    scatterCards(1500, -26.0, 26.0, -54.0, -26.0, farClump, [1.08, 1.66], [.90, 1.46], 34, { stratified: true, useMat: farMat, recvShadow: false });
+    scatterCards(1650, 7.7, 32.0, -13.5, 25.5, midClump, [.96, 1.52], [.82, 1.36], 26, { stratified: true });
+    scatterCards(880, -10.5, 11.0, 11.4, 24.5, midClump, [1.0, 1.54], [.84, 1.38], 26, { stratified: true });
+    scatterCards(780, -23.5, -11.2, -13.5, 16.5, midClump, [.98, 1.50], [.82, 1.34], 26, { stratified: true });
     // 2-й тип травы: мягкие широколистные куртинки клевера и манжетки (приглушённого оливкового тона, аккуратно у кромки дорожки, не вылезая на гравий)
-    scatterCards(2350, -12.0, 12.0, -18.5, 2.4, cloverClump, [.94, 1.44], [.82, 1.28], 6.0, { stratified: true, useMat: cloverMat, pathClear: .09 });
-    scatterCards(1050, 7.8, 29.0, -6.5, 22.5, cloverClump, [.96, 1.46], [.82, 1.30], 10.0, { stratified: true, useMat: cloverMat, pathClear: .09 });
-    scatterCards(950, -18.5, 18.5, -38.0, -18.0, cloverMid, [1.02, 1.54], [.86, 1.34], 14.0, { stratified: true, useMat: cloverMat, pathClear: .09 });
+    scatterCards(2350, -12.0, 12.0, -18.5, 2.4, cloverClump, [.94, 1.44], [.82, 1.28], 14.5, { stratified: true, useMat: cloverMat, pathClear: .09 });
+    scatterCards(1050, 7.8, 29.0, -6.5, 22.5, cloverClump, [.96, 1.46], [.82, 1.30], 14.5, { stratified: true, useMat: cloverMat, pathClear: .09 });
+    scatterCards(950, -18.5, 18.5, -38.0, -18.0, cloverMid, [1.02, 1.54], [.86, 1.34], 28.0, { stratified: true, useMat: cloverMat, pathClear: .09 });
+    for (const b of buckets) flushBucket(b.plots, b.geo, b.useMat, b.recvShadow);
   } else {
     const mat = grassMaterial();
     const scatter = (count, x0, x1, z0, z1, geos, hs, cell) => {
@@ -319,7 +334,7 @@ const farY = (R, a) => -4.6 + smooth(170, 760, R) * (13 + 26 * fbm2(a * 2.1 + 5,
 const polar = (R, a) => V(Math.sin(a) * R, 0, -Math.cos(a) * R);
 function buildHorizon() {
   const g = new THREE.Group(); g.name = 'даль'; const A = Math.PI;
-  const land = sheet(96, 36, (u, v) => { const a = (u * 2 - 1) * A, R = 54 + Math.pow(v, 1.85) * 1042, p = polar(R, a); p.y = farY(R, a) - smooth(98, 56, R) * 1.15 - (v === 0 ? 18.0 : 0); return p; }, { up: true });
+  const land = sheet(64, 24, (u, v) => { const a = (u * 2 - 1) * A, R = 54 + Math.pow(v, 1.85) * 1042, p = polar(R, a); p.y = farY(R, a) - smooth(98, 56, R) * 1.15 - (v === 0 ? 18.0 : 0); return p; }, { up: true });
   g.add(mesh(land, lamb({ color: 0xffffff }, { hemi: '.9', shade: false, soft: true, fPars: 'float fh(vec2 p){ return fract(sin(dot(p, vec2(41.3,289.1)))*43758.5); } float fn(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f); return mix(mix(fh(i),fh(i+vec2(1,0)),f.x),mix(fh(i+vec2(0,1)),fh(i+vec2(1,1)),f.x),f.y); }', fColor: '{ vec2 w = vWPos.xz; float R = length(w), a = atan(w.x, -w.y); float strip = fn(vec2(a*9. + 3., R*.013)), s2 = fn(vec2(a*4., R*.03 + 7.)); vec3 c = mix(vec3(.068,.102,.030), vec3(.138,.154,.052), strip); c = mix(c, vec3(.165,.162,.068), smoothstep(.62,.7,s2)*.65); c = mix(c, vec3(.036,.056,.024), smoothstep(.58,.66,fn(vec2(a*14., R*.009 + 3.)))*step(140., R)); /* Медленно плывущие по далёкому полю тени облаков */ vec2 drift = uWind.xy * (uWind.w * .016 + uTime * .004); float cloudSh = smoothstep(.36, .74, fn(w * .0055 - drift) * .68 + fn(w * .014 - drift * 1.4 + 2.3) * .32); c *= mix(.76, 1.10, cloudSh); diffuseColor.rgb = c; }' }), { cast: false, receive: false }));
   const ribbon = (R, a0, a1, h, seed, rep, sink = .5, wob = 0) => {
     const n = Math.ceil((a1 - a0) * 50), uOff = (seed * .317) % 1;

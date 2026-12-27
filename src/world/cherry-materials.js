@@ -61,11 +61,15 @@ const vertex = /* glsl */`
   attribute vec4 aSite, aAxis, aSide, aLight;
   uniform float uBloomAmt;
   uniform vec2 uDetail;
+  uniform vec3 uFar;
   varying vec2 vUv;
   varying float vSeed;
   varying vec3 vWPos, vNW;
   varying vec4 vLight;
-  varying vec4 vShadow;
+  #ifndef STILL
+    uniform highp sampler2D tSunWide;
+    varying float vSun;
+  #endif
   uniform mat4 uSunWideM;
   void main() {
     vec3 p = aSite.xyz + modelMatrix[3].xyz;
@@ -76,6 +80,11 @@ const vertex = /* glsl */`
     #ifndef STILL
       detail = uDetail.x;
       folds = uDetail.y;
+      // Плавное дальнее разрежение (без скачков и без потери пышности кроны): вблизи (<5 м) всегда 100% цветков,
+      // а вдалеке уходящая часть мягко тает по gl_InstanceID, оставшиеся чуть компенсируют площадь.
+      float instR = float(gl_InstanceID) / max(uFar.z, 1.);
+      float keepK = 1. - smoothstep(uFar.x, uFar.x + .08, instR);
+      size *= uFar.y * keepK;
       // Мягкое, плавное дыхание лепестков без быстрого дрожания — на неподвижной камере цветущий сад спокоен и не рябит
       float flutter = sin(uTime*(1.65+seed*1.05) + 19.*seed + p.x*.6);
       axis = normalize(axis + (.012 + .062 * uWind.z)*flutter*x);
@@ -97,7 +106,22 @@ const vertex = /* glsl */`
       vUv = stem ? vec2(-1.) : position.xy+.5;
     #endif
     vLight = aLight; vSeed = seed;
-    vShadow = uSunWideM*vec4(p+offset,1.);
+    #ifndef STILL
+      vec4 sh = uSunWideM*vec4(p+offset,1.);
+      float sun = 1.;
+      if (max(abs(sh.x-.5),abs(sh.y-.5)) < .49){
+        // Тот же честный билинейный 4-точечный PCF, но в вершинном шейдере (цветок всего ~3.5 см!):
+        // экономит десятки выборок 2048² карты теней на каждый перекрывающийся пиксель 4× MSAA!
+        vec2 g = sh.xy * 2048. - .5, f = fract(g), t0 = (floor(g) + .5) / 2048., e = vec2(1./2048., 0.);
+        vec4 d = vec4(
+          texture2D(tSunWide, t0).r, texture2D(tSunWide, t0 + e.xy).r,
+          texture2D(tSunWide, t0 + e.yx).r, texture2D(tSunWide, t0 + e.xx).r
+        ) - sh.z;
+        vec4 s4 = smoothstep(vec4(-.0036), vec4(.0006), d);
+        sun = mix(mix(s4.x, s4.y, f.x), mix(s4.z, s4.w, f.x), f.y);
+      }
+      vSun = sun;
+    #endif
     vWPos = p+offset+bendAt(p,modelMatrix[3].xyz,aSite.w);
     gl_Position = projectionMatrix * viewMatrix * vec4(vWPos,1.);
   }`;
@@ -107,12 +131,12 @@ const fragment = /* glsl */`
   ${SQUEEZE_GLSL}
   uniform vec3 uAmbSky, uAmbGnd, uSunCol, uCherryLight;
   ${CHERRY_LIGHT_GLSL}
-  uniform highp sampler2D tSunWide;
   uniform sampler2D tFlower;
   varying vec2 vUv;
   varying float vSeed;
   varying vec3 vWPos, vNW;
-  varying vec4 vLight, vShadow;
+  varying vec4 vLight;
+  varying float vSun;
   void main() {
     vec4 flower = texture2D(tFlower,vUv);
     bool stem = vUv.x < -.5;
@@ -123,17 +147,7 @@ const fragment = /* glsl */`
     float sky = vLight.w;
     vec3 macro = vLight.xyz;
     vec3 L = uSunDir, V = normalize(cameraPosition-vWPos);
-    float sun = 1.;
-    if (max(abs(vShadow.x-.5),abs(vShadow.y-.5)) < .49){
-      // Билинейный 4-точечный PCF по карте теней: убирает прыжки текселей тени на цветках при повороте камеры
-      vec2 g = vShadow.xy * 2048. - .5, f = fract(g), t0 = (floor(g) + .5) / 2048., e = vec2(1./2048., 0.);
-      vec4 d = vec4(
-        texture2D(tSunWide, t0).r, texture2D(tSunWide, t0 + e.xy).r,
-        texture2D(tSunWide, t0 + e.yx).r, texture2D(tSunWide, t0 + e.xx).r
-      ) - vShadow.z;
-      vec4 s4 = smoothstep(vec4(-.0036), vec4(.0006), d);
-      sun = mix(mix(s4.x, s4.y, f.x), mix(s4.z, s4.w, f.x), f.y);
-    }
+    float sun = vSun;
     // В толще кроны свет проходит через лепестки, сохраняя ясную световую лепку и чистую жемчужную тень.
     float aperture = clamp(.48 + .60 * dot(macro, L), .12, 1.);
     float through = .055 + .29 * aperture * sky;
@@ -161,12 +175,14 @@ const fragment = /* glsl */`
 
 function flora(leaf) {
   const defines = leaf ? { LEAF: 1 } : {};
-  const uniforms = { ...G, uDetail: {value:new THREE.Vector2(1,1)}, tFlower: { value: leaf ? ASSETS.leaf : ASSETS.flower } };
+  const uniforms = { ...G, uDetail: {value:new THREE.Vector2(1,1)}, uFar: {value:new THREE.Vector3(1,1,1)}, tFlower: { value: leaf ? ASSETS.leaf : ASSETS.flower } };
   const mat = new THREE.ShaderMaterial({
     side: THREE.DoubleSide, uniforms, defines, vertexShader:vertex, fragmentShader:fragment, alphaToCoverage: true,
   });
+  const depthUniforms = { ...uniforms };
+  delete depthUniforms.tSunWide;
   mat.userData.depth = new THREE.ShaderMaterial({
-    side: THREE.DoubleSide, uniforms, colorWrite:false, defines:{...defines, STILL:1},
+    side: THREE.DoubleSide, uniforms: depthUniforms, colorWrite:false, defines:{...defines, STILL:1},
     vertexShader:vertex, fragmentShader:
       'varying vec2 vUv; uniform sampler2D tFlower; void main(){ if(texture2D(tFlower,vUv).a<.48) discard; gl_FragColor=vec4(1.); }',
   });

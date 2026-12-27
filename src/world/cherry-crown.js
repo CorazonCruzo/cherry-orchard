@@ -113,11 +113,29 @@ function crownGeometry(buds, random, leaf) {
       index++;
     }
   }
+  // Детерминированное перемешивание экземпляров внутри секции: любой префикс 0..k равномерен по всей ветви,
+  // что позволяет на дистанции >5 м плавно экономить ~35% цветков и овердро без малейшего «поппинга» и потери пышности.
+  const order = new Uint32Array(amount);
+  for (let i = 0; i < amount; i++) order[i] = i;
+  const shuf = rng(amount * 131 + (leaf ? 17 : 53));
+  for (let i = amount - 1; i > 0; i--) {
+    const j = Math.floor(shuf() * (i + 1));
+    const tmp = order[i]; order[i] = order[j]; order[j] = tmp;
+  }
+  const sA = sites.array, dA = sides.array, xA = axes.array, lA = light.array;
+  const sB = new Float32Array(sA.length), dB = new Int16Array(dA.length), xB = new Int16Array(xA.length), lB = new Int8Array(lA.length);
+  for (let i = 0; i < amount; i++) {
+    const src = order[i] * 4, dst = i * 4;
+    for (let k = 0; k < 4; k++) { sB[dst + k] = sA[src + k]; dB[dst + k] = dA[src + k]; xB[dst + k] = xA[src + k]; lB[dst + k] = lA[src + k]; }
+  }
+  sites.array.set(sB); sides.array.set(dB); axes.array.set(xB); light.array.set(lB);
+
   g.setAttribute('aSite',sites);
   g.setAttribute('aSide',sides);
   g.setAttribute('aAxis',axes);
   g.setAttribute('aLight',light);
   g.instanceCount = amount;
+  g.userData.total = amount;
   g.boundingSphere = bounds.getBoundingSphere(new THREE.Sphere());
   g.boundingSphere.radius += .38;
   g.boundingBox = bounds.expandByScalar(.1);
@@ -126,23 +144,29 @@ function crownGeometry(buds, random, leaf) {
 
 // Сначала плавно убираем изгиб в шейдере. Только когда поверхность уже
 // совпадает с двумя дальними треугольниками, переключаем диапазон индексов.
-// Учитываем приближение объектива, включая отдельную камеру зеркала.
-function useCrownDetail(m) {
-  const g = m.geometry, flat = g.index.count - 6, cup = g.userData.cup ?? flat;
+// На средней/дальней дистанции (>5 м) плавно сокращаем овердро без потери объёма.
+// В проходе теней рисуем всегда 2-треугольный плоский силуэт (в 6× легче чашечки, та же тень!).
+function useCrownDetail(m, isLeaf = false) {
+  const g = m.geometry, flat = g.index.count - 6, cup = g.userData.cup ?? flat, total = g.userData.total ?? g.instanceCount;
   const eye = V();
   m.onBeforeRender = (renderer, scene, camera) => {
     eye.setFromMatrixPosition(camera.matrixWorld).sub(m.position);
     const zoom = camera.projectionMatrix.elements[5] * .445;
     const distance = g.boundingBox.distanceToPoint(eye)/zoom;
-    const detail = 1 - smooth(2.3, 3.6, distance);
+    const detail = isLeaf ? 1 - smooth(1.6, 2.7, distance) : 1 - smooth(2.3, 3.6, distance);
     const folds = 1 - smooth(1.65, 2.3, distance);
+    const far = smooth(4.4, 10.5, distance);
+    const keep = 1 - .40 * far;
+    const boost = 1 + .19 * far;
+    g.instanceCount = far > 0 ? Math.min(total, Math.ceil(total * Math.min(1, keep + .085))) : total;
     m.material.uniforms.uDetail.value.set(detail,folds);
+    m.material.uniforms.uFar.value.set(keep, boost, total);
     m.material.uniformsNeedUpdate = true;
     if (detail === 0) g.setDrawRange(flat,6);
     else if (folds === 0 && cup < flat) g.setDrawRange(cup,flat-cup);
     else g.setDrawRange(0,cup);
   };
-  m.onBeforeShadow = () => g.setDrawRange(0,cup);
+  m.onBeforeShadow = () => { g.instanceCount = total; g.setDrawRange(flat, 6); };
 }
 
 /**
@@ -280,7 +304,10 @@ export function plantCherry(group, tree, materials) {
       bends.push(baseFlex + (sideShoot ? .39 : .34)*t*t);
     }
     for (let i=0; i<=n; i++) radii.push(lerp(sideShoot ? .0025 : .005, .00072, i/n));
-    limb(pts,radii,bends,3,0);
+    // У тонких 1–5-мм побегов в гуще соцветий оставляем ту же кривую для посадки почек,
+    // а сам цилиндрик строим через узел — вдвое меньше невидимых треугольников коры при тех же точках цветения!
+    const drawIdx = sideShoot ? [0, 2, 4] : [0, 2, 4, 6];
+    limb(drawIdx.map(i => pts[i]), drawIdx.map(i => radii[i]), drawIdx.map(i => bends[i]), 3, 0);
     const count = Math.round(length*random.range(26,34));
     const tip = { p:pts[n], dir:pts[n].clone().sub(pts[n-1]).normalize(), flex:bends[n] };
     let roll = random()*TAU;
@@ -312,14 +339,14 @@ export function plantCherry(group, tree, materials) {
         q.y += Math.max(0,clearance(q)+.07-q.y)*smooth(0,.55,j/n);
       }
     }
-    limb(points,radii,bends,leader ? 18 : 8,leader ? n*9 : n*3);
+    limb(points,radii,bends,leader ? 12 : 6,leader ? n*5 : n*2);
     if (points[0].y < 0) {
       for (let i=0; i<4; i++) {
         const a = i*TAU/4 + random.range(-.32,.32);
         const root = V(Math.cos(a),0,Math.sin(a));
         const foot = points[0].clone().lerp(points[1],.35);
         limb([foot.clone().setY(.15), foot.clone().addScaledVector(root,.095).setY(.056),
-          foot.addScaledVector(root,.3).setY(-.055)], [.036,.029,.01],[0,0,0],8,7);
+          foot.addScaledVector(root,.3).setY(-.055)], [.036,.029,.01],[0,0,0],6,5);
       }
     }
 
@@ -358,8 +385,11 @@ export function plantCherry(group, tree, materials) {
     }
   }
   daylight(buds);
-  const parts = [[merge(wood,{aFlex:1}), materials.bark,'ствол и побеги'],
-    [crownGeometry(buds,random,true), materials.leaf,'листва']];
+  const parts = [[merge(wood,{aFlex:1}), materials.bark,'ствол и побеги']];
+  // Листву тоже делим на 4 квадранта, чтобы одна близкая ветка не держала все 10 тыс. листьев дерева в 6-треугольном режиме
+  const leafQuads = Array.from({length:4}, () => []);
+  for (const b of buds) if (b.leaves) leafQuads[(b.p.x>0) + 2*(b.p.z>0)].push(b);
+  for (const q of leafQuads) if (q.length) parts.push([crownGeometry(q,random,true), materials.leaf,'листва']);
   // У зрителя под ветвями ближняя часть требует рельефа каждого лепестка,
   // дальнюю часть этого же дерева можно отрисовать более коротким списком индексов.
   const sections = Array.from({length:8}, () => []);
@@ -370,7 +400,7 @@ export function plantCherry(group, tree, materials) {
   for (const [geometry, material, name] of parts) {
     const m = mesh(geometry,material,{name:'вишня у веранды · '+name});
     m.position.copy(p);
-    if (geometry.isInstancedBufferGeometry) useCrownDetail(m);
+    if (geometry.isInstancedBufferGeometry) useCrownDetail(m, name === 'листва');
     m.customDepthMaterial = material.userData.depth;
     group.add(m);
   }

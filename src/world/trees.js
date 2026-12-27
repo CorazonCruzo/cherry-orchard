@@ -517,11 +517,12 @@ export class Stand extends THREE.Group {
   plant(spots, ...parts) {
     if (!spots.length) return; const meshes = parts.map(([geometry, material, cast = false]) => instanced(geometry, material, spots, { cast })), first = meshes[0], ball = parts.map(([g]) => { g.computeBoundingSphere(); return g.boundingSphere; }).reduce((a, b) => a.clone().union(b)), n = spots.length, all = first.instanceMatrix.array.slice();
     const at = spots.map((s, i) => { const c = ball.clone().applyMatrix4(new THREE.Matrix4().fromArray(all, i * 16)); c.radius += 1.5; return c; }); first.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    for (const m of meshes) {
+    meshes.forEach((m, idx) => {
       // Тень от рощи за спиной тоже попадает на стол. Только у видимого
       // прохода сокращаем список деревьев по камере (включая камеру зеркала).
       if (m.castShadow) {
-        const shade = instanced(m.geometry, m.material, spots, {cast:true});
+        const shadeGeo = parts[idx][3] ?? m.geometry;
+        const shade = instanced(shadeGeo, m.material, spots, {cast:true});
         shade.userData.shade = true; // Rooms.setOutdoors не включает эти сетки в общий вид
         shade.layers.disableAll(); // castAs добавит его в обе карты солнца
         shade.frustumCulled = false;
@@ -531,7 +532,7 @@ export class Stand extends THREE.Group {
       m.instanceMatrix = first.instanceMatrix;
       m.frustumCulled = false;
       this.add(m);
-    }
+    });
     this.rows.push({ meshes, all, at, n, mask: new Uint8Array(n).fill(1), order: [...at.keys()] });
   }
   fill(row, ids) { const to = row.meshes[0].instanceMatrix; ids.forEach((id, i) => { for (let j = 0; j < 16; j++) to.array[i * 16 + j] = row.all[id * 16 + j]; }); to.needsUpdate = true; for (const m of row.meshes) { m.count = ids.length; m.visible = ids.length > 0; } }

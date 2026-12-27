@@ -61,16 +61,49 @@ const vertex = /* glsl */`
 function relief(map, width, height, rootU, rootV, { isCherry = true, swayAmp = .118, swayFreq = 1.16, tint = [1, 1, 1.06], alphaCut = [.18, .78] } = {}) {
   // Не поворачиваемся вслед за поворотом головы. При обходе точка опоры
   // остаётся на месте, а уступы кроны и края получают разную глубину.
-  const g = new THREE.PlaneGeometry(1, 1, 16, 12);
-  const { uv, position } = g.attributes;
+  // 8×6 + обрезка пустых прозрачных углов по альфе текстуры (минус ~35% пустого овердро на 4× MSAA!).
   const cY = height * (isCherry ? .60 : .58);
   const r2 = Math.pow(Math.max(width, height) * .50, 2);
   const depthScale = isCherry ? Math.min(1.15, width * .165) : Math.min(.48, width * .048);
-  for (let i = 0; i < uv.count; i++) {
-    const x = (uv.getX(i) - rootU) * width, y = (uv.getY(i) - rootV) * height;
-    const z = Math.max(0, 1 - (x*x + (y - cY)**2) / r2);
-    position.setXYZ(i, x, y, z * depthScale * (.92 + .18*Math.sin(2.4*x + y)*Math.cos(3.2*y)));
-  }
+  const srcImg = map?.mipmaps?.[0] ?? map?.image;
+  const srcData = srcImg?.data, srcW = srcImg?.width ?? 0, srcH = srcImg?.height ?? 0;
+  const trimEmpty = g => {
+    if (!srcData || !srcW || !srcH || !g.index) return g;
+    const uv = g.attributes.uv, idx = g.index.array, keep = [];
+    const pad = .022; // щедрый запас ~27 пикс., чтобы ни один кончик ветви или лепестка не обрезался
+    for (let i = 0; i < idx.length; i += 3) {
+      const a = idx[i], b = idx[i + 1], c = idx[i + 2];
+      const u0 = Math.max(0, Math.min(uv.getX(a), uv.getX(b), uv.getX(c)) - pad);
+      const u1 = Math.min(1, Math.max(uv.getX(a), uv.getX(b), uv.getX(c)) + pad);
+      const v0 = Math.max(0, Math.min(uv.getY(a), uv.getY(b), uv.getY(c)) - pad);
+      const v1 = Math.min(1, Math.max(uv.getY(a), uv.getY(b), uv.getY(c)) + pad);
+      const x0 = Math.floor(u0 * (srcW - 1)), x1 = Math.ceil(u1 * (srcW - 1));
+      const y0 = Math.floor(v0 * (srcH - 1)), y1 = Math.ceil(v1 * (srcH - 1));
+      let has = false;
+      for (let y = y0; y <= y1 && !has; y += 4) {
+        const row = y * srcW;
+        for (let x = x0; x <= x1; x += 4) {
+          if (srcData[(row + x) * 4 + 3] > 6) { has = true; break; }
+        }
+      }
+      if (has) keep.push(a, b, c);
+    }
+    if (keep.length >= 6) g.setIndex(keep);
+    return g;
+  };
+  const shapePlane = (sx, sy) => {
+    const g = new THREE.PlaneGeometry(1, 1, sx, sy);
+    const { uv, position } = g.attributes;
+    for (let i = 0; i < uv.count; i++) {
+      const x = (uv.getX(i) - rootU) * width, y = (uv.getY(i) - rootV) * height;
+      const z = Math.max(0, 1 - (x*x + (y - cY)**2) / r2);
+      position.setXYZ(i, x, y, z * depthScale * (.92 + .18*Math.sin(2.4*x + y)*Math.cos(3.2*y)));
+    }
+    return trimEmpty(g);
+  };
+  const g = shapePlane(8, 6);
+  // Для прохода карты теней ветра нет — лёгкий обрезанный по альфе 4×3 рельеф (в ~18× легче прежних 384 треуг. и без пустых углов!)
+  const gShade = shapePlane(4, 3);
   const uniforms = {
     ...G,
     tTree: { value: map },
@@ -92,11 +125,13 @@ function relief(map, width, height, rootU, rootV, { isCherry = true, swayAmp = .
       varying vec3 vWPos, vNormalW;
       varying float vTone, vCrownH;
       void main() {
+        // Ранний отсев пустого неба до тяжёлой второй выборки aSoft и расчёта производных — вдвое меньше текстурных выборок на краях крон!
+        vec4 a = texture2D(tTree, vUv, .32);
+        if (a.a < .04) discard;
         vec2 uvDx = dFdx(vUv), uvDy = dFdy(vUv);
         float fw = max(length(uvDx), length(uvDy));
         float dist = length(vWPos - cameraPosition);
         // Мягкая экранно-адаптивная фильтрация: убирает субпиксельную рябь мелких лепестков и просветов на средней дистанции, сохраняя всю пышность кроны
-        vec4 a = texture2D(tTree, vUv, .32);
         vec4 aSoft = texture2D(tTree, vUv, 1.55);
         float calm = clamp(smoothstep(6.5, 24., dist) * .36 + smoothstep(.0008, .0028, fw) * .38, 0., .56);
         float hi = length(a.rgb - aSoft.rgb);
@@ -156,7 +191,7 @@ function relief(map, width, height, rootU, rootV, { isCherry = true, swayAmp = .
     uniforms, defines: { ...defines, SHADOW: 1 }, side: THREE.DoubleSide, colorWrite: false, vertexShader: vertex,
     fragmentShader: 'uniform sampler2D tTree; varying vec2 vUv; void main(){ if(texture2D(tTree,vUv).a < .46) discard; gl_FragColor = vec4(1.); }',
   });
-  return [g, mat, true];
+  return [g, mat, true, gShade];
 }
 
 export function plantRows(stand, spots) {

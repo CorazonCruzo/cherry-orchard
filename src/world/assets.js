@@ -7,7 +7,6 @@ import { foliageTexAsync } from './flora-textures.js';
 import { paintFrame } from '../core/util.js';
 
 export const ASSETS = {
-  blossoms: null,
   flower: null,
   leaf: null,
   vladimirskaya: null,
@@ -24,7 +23,6 @@ export const ASSETS = {
   walnut: null,
   oak: null,
   upholstery: null,
-  cherryBark: null,
   rugDining: null,
   rugStudy: null,
   rugNursery: null,
@@ -73,7 +71,6 @@ async function safeLoad(url) {
 /** Загрузить и подготовить все художественные текстуры перед сборкой сцены с плавной уступкой кадров заставке. */
 export async function preloadAssets(onProgress) {
   const urls = {
-    blossoms: './assets/cherry-blossoms.webp',
     flower: './assets/cerasus.webp',
     leaf: './assets/cerasus-leaf.webp',
     vladimirskaya: './assets/vladimirskaya.webp',
@@ -86,7 +83,7 @@ export async function preloadAssets(onProgress) {
     oldBark: './assets/old-bark.webp',
     meadowGrass: './assets/meadow-grass.webp',
     horizonForest: './assets/horizon-forest.webp',
-    meadowTurf: './assets/meadow-turf.jpg',
+    meadowTurf: './assets/meadow-turf.webp',
     walA: './assets/walnut-albedo.jpg',
     walN: './assets/walnut-normal.jpg',
     walR: './assets/walnut-rough.jpg',
@@ -95,9 +92,6 @@ export async function preloadAssets(onProgress) {
     oakR: './assets/oak-rough.jpg',
     uphA: './assets/upholstery-albedo.jpg',
     uphN: './assets/upholstery-normal.jpg',
-    cbA: './assets/cherry-bark-albedo.jpg',
-    cbN: './assets/cherry-bark-normal.jpg',
-    cbR: './assets/cherry-bark-rough.jpg',
     rugDining: './assets/rug-dining.webp',
     rugStudy: './assets/rug-study.webp',
     rugNursery: './assets/rug-nursery.webp',
@@ -115,8 +109,7 @@ export async function preloadAssets(onProgress) {
   onProgress?.(.06); await paintFrame();
 
   const steps = [
-    ['blossoms', .30, [4, 2], .075],
-    ['flower', .35, [1, 1], .080],
+    ['flower', .35, [1, 1], .078],
     ['leaf', .35, [1, 1], .082],
     ['vladimirskaya', .40, [1, 1], .095],
     ['shubinka', .40, [1, 1], .108],
@@ -154,13 +147,6 @@ export async function preloadAssets(onProgress) {
     ASSETS.upholstery = {
       map: pbrTex(im.uphA, { srgb: true, repeat: [1.35, 1.35] }),
       normalMap: im.uphN ? pbrTex(im.uphN, { srgb: false, repeat: [1.35, 1.35] }) : null,
-    };
-  }
-  if (im.cbA) {
-    ASSETS.cherryBark = {
-      map: pbrTex(im.cbA, { srgb: true, repeat: [1, 1] }),
-      normalMap: im.cbN ? pbrTex(im.cbN, { srgb: false, repeat: [1, 1] }) : null,
-      roughnessMap: im.cbR ? pbrTex(im.cbR, { srgb: false, repeat: [1, 1] }) : null,
     };
   }
   if (im.rugDining) ASSETS.rugDining = pbrTex(im.rugDining, { srgb: true, wrapS: THREE.ClampToEdgeWrapping, wrapT: THREE.ClampToEdgeWrapping });
