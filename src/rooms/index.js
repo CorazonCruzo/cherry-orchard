@@ -111,8 +111,30 @@ export class Rooms {
     });
   }
 
+  // compileAsync связывает программу, но до первой отрисовки не создаёт VAO
+  // и не загружает буферы вещей без тени. Вид сверху охватывает весь дом.
+  warm(renderer, scene, samples) {
+    const cam = new THREE.OrthographicCamera(-9, 9, 6, -6, .1, 20);
+    cam.position.set(0, 10, 7);
+    cam.rotation.x = -Math.PI / 2;
+    cam.layers.disableAll();
+    for (const { id } of ROOMS) cam.layers.enable(reflectedRoom(id));
+    const target = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples });
+    const auto = renderer.shadowMap.autoUpdate, was = renderer.getRenderTarget();
+    try {
+      renderer.shadowMap.autoUpdate = false;
+      renderer.initRenderTarget(this.mirrorSmall);
+      renderer.setRenderTarget(target);
+      renderer.render(scene, cam);
+    } finally {
+      renderer.setRenderTarget(was);
+      renderer.shadowMap.autoUpdate = auto;
+      target.dispose();
+    }
+  }
+
   /** Стекло задаёт окно виртуальной камеры. Поворот головы на месте не меняет его проекцию. */
-  reflect(renderer, scene, camera, dt) {
+  reflect(renderer, scene, camera, dt, flying = false) {
     if (!this.mirror?.visible || !this.mirror.layers.test(camera.layers) || !this.shown.dining) return;
     const P = this.mirrorP, N = this.mirrorN;
     if (_mv.subVectors(P, camera.position).dot(N) >= -.02) return;
@@ -122,7 +144,7 @@ export class Rooms {
     // Запас на косой взгляд и гистерезис при приближении. Оба листа сохраняют 4× MSAA.
     const height = renderer.getDrawingBufferSize(_size).y;
     const pixels = .6 * height * camera.projectionMatrix.elements[5] / Math.max(.05, -_mv.applyMatrix3(_view.setFromMatrix4(camera.matrixWorldInverse)).z);
-    const target = pixels > (this.mirrorRT === this.mirrorSmall ? 280 : 230)
+    const target = !flying && pixels > (this.mirrorRT === this.mirrorSmall ? 280 : 230)
       ? (this.mirrorLarge ??= mirrorTarget(768)) : this.mirrorSmall;
     this.mirrorAge = (this.mirrorAge ?? 0) + dt;
     if (!this.wantMirror && target === this.mirrorRT && this.mirrorAge < .08 &&

@@ -130,18 +130,27 @@ export function buildHouse() {
     gShape.moveTo(0, 0); gShape.lineTo(9.1, 0); gShape.lineTo(4.55, 2.74); gShape.closePath();
     gableBoards.push(put(sawn(gShape, .04, 1), [sx < 0 ? -7.62 : 7.58, 4.70, wall + 9.1], [0, Math.PI / 2, 0]));
     // Водосточные трубы по углам усадьбы: штампованная конусная воронка, колено, круглая труба и нижний отмёт
-    const dx = sx * 7.72, dzPipe = wall - .12;
+    // Воронка под желобом, стояк за угловой доской на торцевой стене.
+    const end = sx < 0 ? XL : XR, dx = end + sx * .10, dzPipe = wall + .22;
+    const hopper = end + sx * .16;
     roof.push(
       // Конусная декоративная воронка с ободком
-      put(lathe([[.052, 0], [.060, .06], [.095, .20], [.118, .28], [.126, .30], [.112, .30]], 16), [dx, 4.38, wall - .54]),
-      put(new THREE.TorusGeometry(.118, .009, 6, 16), [dx, 4.68, wall - .54], [Math.PI / 2, 0, 0]),
-      // Колено от воронки к стене
-      tube([[dx, 4.40, wall - .54], [dx, 4.24, wall - .34], [dx, 4.02, dzPipe]], .046, 10, { steps: 10 }),
-      // Вертикальная водосточная труба и нижний отмёт над цоколем
-      tube([[dx, 4.04, dzPipe], [dx, .16, dzPipe], [dx, -.08, dzPipe - .14], [dx, -.18, dzPipe - .24]], .046, 12, { steps: 14 }),
+      put(lathe([[.052, 0], [.060, .06], [.095, .20], [.118, .28], [.126, .30], [.112, .30]], 16), [hopper, 4.38, wall - .63]),
+      put(new THREE.TorusGeometry(.118, .009, 6, 16), [hopper, 4.68, wall - .63], [Math.PI / 2, 0, 0]),
+      // Прямой участок без сплайна проходит точно через центры хомутов.
+      tube([
+        [hopper, 4.40, wall - .63], [hopper, 4.32, wall - .63],
+        [hopper, 4.26, wall - .59], [hopper, 3.92, wall],
+        [dx, 3.80, dzPipe - .05], [dx, 3.74, dzPipe], [dx, 3.66, dzPipe],
+        [dx, .16, dzPipe], [dx, .06, dzPipe], [dx + sx * .04, -.015, dzPipe],
+        [dx + sx * .16, -.12, dzPipe], [dx + sx * .30, -.18, dzPipe],
+      ], .046, 12),
     );
     for (const hy of [.85, 2.15, 3.45]) {
-      ironParts.push(put(new THREE.TorusGeometry(.054, .008, 6, 14), [dx, hy, dzPipe], [Math.PI / 2, 0, 0]));
+      ironParts.push(
+        put(new THREE.TorusGeometry(.054, .008, 6, 14), [dx, hy, dzPipe], [Math.PI / 2, 0, 0]),
+        put(new THREE.BoxGeometry(.055, .021, .022), [end + sx * .029, hy, dzPipe]),
+      );
     }
   }
   add(gableBoards, M.wall, 'фронтоны');

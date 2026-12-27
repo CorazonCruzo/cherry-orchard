@@ -41,6 +41,59 @@ const ranks = new WeakMap(), rank = m => { let k = ranks.get(m); if (k === undef
 const query = new URLSearchParams(location.search);
 const step = async (k, text) => { veil.progress(k, text); await paintFrame(); };
 
+// Все комнаты пользуются теми же источниками света и окружением, что и основной кадр.
+// Драйвер компилирует уже собранные группы, пока мы строим следующие.
+function prepareGPU(renderer, scene, camera) {
+  const scheduled = new Set();
+  let compiling = Promise.resolve(), uploading = false;
+  let completed = 0, total = 0, textures = 0;
+  const progress = () => veil.progress(.81 + .08 * completed / Math.max(1, total) + .03 * textures);
+
+  function pacedCompile(roots) {
+    const list = [];
+    for (const root of roots) {
+      sides(root); // отдельные материалы для лицевой стороны и изнанки нужны уже при компиляции
+      root.traverse(o => {
+        if (!(o.isMesh || o.isPoints || o.isLine || o.isSprite) || o.userData.shade) return;
+        const materials = Array.isArray(o.material) ? o.material : [o.material];
+        if (!materials.some(m => !scheduled.has(m))) return;
+        for (const m of materials) scheduled.add(m);
+        list.push(o);
+      });
+    }
+    total += list.length;
+    compiling = compiling.then(async () => {
+      const batch = new THREE.Group();
+      for (let i = 0; i < list.length;) {
+        // Во время загрузки текстур оставляем место в очереди GPU для кадра заставки.
+        // compileAsync обходит всю сцену за источниками света. Делаем это один раз
+        // на порцию. Временный список для обхода сохраняет исходных родителей сеток.
+        batch.children = list.slice(i, i + (uploading ? 8 : 24));
+        await renderer.compileAsync(batch, camera, scene);
+        i += batch.children.length;
+        completed += batch.children.length;
+        if (uploading) progress();
+        await breathe();
+      }
+    });
+  }
+
+  async function finish() {
+    uploading = true;
+    const upload = releaseTextures(renderer, scene, [G, ROOM], f => { textures = f; progress(); });
+    await Promise.all([compiling, upload]);
+    // В r170 первый запрос uniform-ов синхронный даже после compileAsync.
+    let start = performance.now();
+    for (const program of renderer.info.programs) {
+      program.getUniforms();
+      if (performance.now() - start < 12) continue;
+      await paintFrame();
+      start = performance.now();
+    }
+  }
+  return { pacedCompile, finish };
+}
+
 async function open() {
   const canvas = document.getElementById('scene'), reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
   // холст непрозрачен: что бы ни случилось, бумага страницы сквозь него не просветит
@@ -52,62 +105,33 @@ async function open() {
   const sky = new Sky(renderer), quality = new Quality({ pipeline, fixed: query.get('q') }), atmosphere = new Atmosphere({ renderer, scene, sky, pipeline, wind }); scene.add(sky.mesh);
 
   const pick = (k, has, d) => has(query.get(k)) ? query.get(k) : d, mood = pick('mood', k => MOODS[k], DEFAULT_MOOD), registry = new ZoneRegistry(ZONES), zone = pick('zone', k => registry.get(k), DEFAULT_ZONE);
-  const compiledMats = new WeakSet();
-  /** Пошаговая компиляция шейдеров (по 1 материалу за раз с отдачей живого кадра заставке), чтобы компилятор GPU не душил 60 FPS композитора. */
-  const collectMeshes = (roots, filter = null) => {
-    const out = [], seen = new Set();
-    for (const root of roots) root?.traverse(o => {
-      if (!(o.isMesh || o.isPoints || o.isLine)) return;
-      if (filter && !filter(o)) return;
-      const ms = Array.isArray(o.material) ? o.material : [o.material];
-      let fresh = false;
-      for (const m of ms) {
-        if (!m || compiledMats.has(m) || seen.has(m) || renderer.properties.get(m)?.currentProgram) continue;
-        seen.add(m); fresh = true;
-      }
-      if (fresh) out.push(o);
-    });
-    return out;
-  };
-  const pacedCompile = async (roots, p0, p1, filter = null) => {
-    const list = collectMeshes(roots, filter), n = list.length, BATCH = 6;
-    for (let i = 0; i < n; i += BATCH) {
-      const slice = list.slice(i, i + BATCH);
-      await Promise.all(slice.map(o => renderer.compileAsync(o, camera, scene)));
-      for (const o of slice) for (const m of Array.isArray(o.material) ? o.material : [o.material]) if (m) compiledMats.add(m);
-      if (p1 > p0) veil.progress(p0 + (p1 - p0) * (Math.min(n, i + BATCH) / n));
-      await paintFrame();
-    }
-  };
-  await step(.04, 'собираем травы и цвет'); atmosphere.go(mood, 0); await paintFrame(); await preloadAssets(p => veil.progress(p));
+  const { pacedCompile, finish } = prepareGPU(renderer, scene, camera);
+  await step(.04, 'собираем травы и цвет');
+  const assets = preloadAssets(p => veil.progress(p));
+  atmosphere.go(mood, 0);
+  await assets;
   await step(.16, 'накрываем на стол'); const table = await buildTable(breathe), samovar = new Samovar(), lamp = new Lamp(), chairs = buildChairs(); await paintFrame();
   const [sx, sy, sz, sr] = table.samovarAt; samovar.group.position.set(sx, sy, sz); samovar.group.rotation.y = sr; table.root.add(samovar.group); lamp.group.position.set(...table.lampAt); table.root.add(lamp.group); scene.add(table.root, chairs); atmosphere.lamps = [lamp.light, samovar.ember, lamp.down];
   // Привязываем envMap стола заранее — материалы скомпилируются ровно один раз, без повторного стопа на 93%
   atmosphere.useProbe(table.root); atmosphere.useProbe(chairs);
   fuse(table.detail, { eye: V(TABLE.x + .3, TABLE.y + .7, TABLE.z + 1.8) }); await paintFrame();
   fuse(table.root, { live: [samovar.key, samovar.door, samovar.stream, samovar.teapot, samovar.brewStream, lamp.group, table.detail], keep: ['скатерть', 'кружево', 'столешница и ножки'], eye: V(TABLE.x + .3, TABLE.y + .7, TABLE.z + 1.8) }); fuse(chairs);
-  await pacedCompile([sky.mesh, table.root, chairs], .17, .30);
+  pacedCompile([sky.mesh, table.root, chairs]);
   const small = []; let flew = false; table.root.traverse(o => { if (!o.isMesh || o.isInstancedMesh || o.userData.shade) return; o.geometry.computeBoundingSphere(); const r = o.geometry.boundingSphere.radius * o.getWorldScale(V()).x; if (r < .13) small.push([o, r]); });
   await step(.31, 'открываем ставни'); const house = buildHouse(); await paintFrame();
   fuse(house, { live: house.children.filter(o => /створка/.test(o.name)), keep: ['тёс', 'тёс мезонина', 'кровля', 'резьба мезонина', 'пропильная резьба', 'наличники', 'балясины'] }); await paintFrame();
   const curtain = buildCurtain(), farewell = buildFarewell(); atmosphere.useProbe(curtain); scene.add(house, curtain, farewell);
-  await pacedCompile([house, curtain, farewell], .32, .41);
+  pacedCompile([house, curtain, farewell]);
   await step(.42, 'отпираем комнаты'); const rooms = await new Rooms().build(breathe); scene.add(rooms.root, rooms.annex); atmosphere.rooms = rooms;
-  // Перед открытием веранды компилируем только видимую при старте комнату (столовую сквозь дверь или запрошенную в URL);
-  // остальные комнаты мягко догреются в фоне по 1 шейдеру в паузах, не тормозя заставку!
-  const startRooms = ['dining', 'seni', 'nursery', 'study'].includes(zone) ? [zone, 'dining'] : ['dining'];
-  const eagerRoomFilter = o => startRooms.length > 1 || /damask|floral|stripes|plaster|paint|seniPanel|wood|oak|buffetWood|stoveTile|upholstery|cloth|sheer|drape|parquet|boards|rugDining|rugStudy|rugNursery|tableRunner|estateArt|абажур|огонёк|дверца топки|угли печи|огонь печи/.test(o.name);
   await step(.48, 'зажигаем свет в доме');
-  await pacedCompile([rooms.annex, ...startRooms.map(id => rooms.groups[id])], .48, .54, eagerRoomFilter);
+  pacedCompile([rooms.annex, ...Object.values(rooms.groups)]);
   await step(.55, 'сажаем сад'); const layout = plan(), orchard = await buildOrchard(layout, breathe, renderer, p => veil.progress(.55 + (p - .54) * .72)); scene.add(orchard); setTreeObstacles(orchard.userData.obstacles ?? []);
-  await pacedCompile([orchard], .72, .77);
+  pacedCompile([orchard]);
   await step(.78, 'стелим траву'); const trees = [...layout.heroes, ...layout.near, ...layout.mid]; scene.add(buildGround(trees)); await paintFrame();
   const grass = buildGrass(); await paintFrame();
   const fallen = buildFallen([...layout.heroes, ...layout.near], supportY), bench = buildBench(M.grey), blanket = buildMeadowBlanket(); scene.add(grass, fallen, bench, blanket); await paintFrame();
   const stand = atmosphere.stand = rooms.stand = orchard.userData.stand, petals = buildPetals(), shower = buildPetalShower(), motes = buildMotes(); scene.add(petals, shower, motes);
-  sides(scene);
-  await pacedCompile([grass, fallen, bench, blanket, petals, shower, motes, scene.getObjectByName('земля'), table.root, house, curtain, farewell], .79, .86);
-  const deferredRoomMeshes = collectMeshes([rooms.root]);
+  pacedCompile([grass, fallen, bench, blanket, petals, shower, motes, scene.getObjectByName('земля')]);
   for (const o of table.root.children) if (!['скатерть', 'кружево', 'столешница и ножки'].includes(o.name) && o !== lamp.group) atmosphere.hideInProbe.push(o); atmosphere.hideInProbe.push(grass, petals, shower, motes, rooms.root);
 
   castAs(orchard, LAYER.crowns); castAs(orchard, LAYER.wide); castAs(bench, LAYER.wide); castAs(blanket, LAYER.wide); house.traverse(o => { if (o.isMesh && o.castShadow && !/резьба|наличник/.test(o.name)) o.layers.enable(LAYER.wide); }); for (const o of [house, table.root, chairs, bench, blanket, scene.getObjectByName('занавеска'), scene.getObjectByName('у порога')]) if (o) castAs(o, LAYER.solid);
@@ -290,7 +314,7 @@ async function open() {
   });
 
   // ── Начальное состояние ──
-  await step(.87, 'ждём ветра'); samovar.settle(query.has('temp') ? clamp(+query.get('temp'), 22, 100) : 62, .2); if (query.has('cup')) { const lv = clamp(+query.get('cup')); cups.pour.teaAmt = lv * .32; cups.pour.waterAmt = lv * .68; cups.pour.temp = samovar.temp; } rig.set(registry.get(zone)); director.current.zone = zone; director.current.mood = mood; stage.applyMoodSide(mood, 0); atmosphere.go(mood, 0); if (query.has('wind')) { director.setWind(+query.get('wind')); wind.level = wind.target; } if (query.has('lamp')) { lamp.set(+query.get('lamp')); lamp.level = lamp.target; } wind.phase = 11.3; ui.setWind(wind.target); director.emit('zone:start', { zone }); director.emit('mood:start', { mood }); lamp.light.shadow.needsUpdate = true;
+  await step(.80, 'ждём ветра'); samovar.settle(query.has('temp') ? clamp(+query.get('temp'), 22, 100) : 62, .2); if (query.has('cup')) { const lv = clamp(+query.get('cup')); cups.pour.teaAmt = lv * .32; cups.pour.waterAmt = lv * .68; cups.pour.temp = samovar.temp; } rig.set(registry.get(zone)); director.current.zone = zone; director.current.mood = mood; stage.applyMoodSide(mood, 0); atmosphere.go(mood, 0); if (query.has('wind')) { director.setWind(+query.get('wind')); wind.level = wind.target; } if (query.has('lamp')) { lamp.set(+query.get('lamp')); lamp.level = lamp.target; } wind.phase = 11.3; ui.setWind(wind.target); director.emit('zone:start', { zone }); director.emit('mood:start', { mood }); lamp.light.shadow.needsUpdate = true;
   if (zone === 'overview' && query.get('view') === 'left') {
     rig.off.yaw = rig.goal.yaw = -.62;
     rig.off.pitch = rig.goal.pitch = .045;
@@ -307,7 +331,7 @@ async function open() {
   const dustIn = area => { if (area === stage.dustArea) return; stage.dustArea = area; const r = area && room(area), put = motes.userData.at; if (!r) put([-5.4, -.3, -6.6], [10.5, 3.6, 8.6]); else if (area === 'study') put([-7.3, .05, 7.9], [3.3, 2.5, 3.1], 1); else put([r.x0, .05, r.z0], [r.x1 - r.x0, r.h - .3, r.z1 - r.z0], 0); };
   let last = performance.now(), frames = 0; const samPos = w(0, .25, 0), pourPos = w(0, .038, TAP.z), focusV = V(), potProxy = registry.items.get('teapot').proxy, topProxy = registry.items.get('top').proxy, horseProxy = registry.items.get('horse').proxy, _potW = V();
   const tick = (now, dtForce) => {
-    const raw = (now - last) / 1000, dt = dtForce ?? clamp(raw, 0, .1); last = now; motes.userData.u.uPx.value = pipeline.size.y; G.uTime.value += dt; wind.update(dt); director.update(dt); atmosphere.update(dt); rig.update(dt); rooms.place(camera); rooms.update(dt, G.uTime.value, atmosphere); rooms.see(camera); if (rooms.frontVisible) grass.see(camera.position); atmosphere.setArea(rooms.area && looksOut() ? 'veranda' : rooms.area); atmosphere.adaptTo(camera, rooms.inside, frames ? dt : 0); samovar.update(dt, camera); lamp.update(dt, G.uTime.value);
+    const raw = (now - last) / 1000, dt = dtForce ?? clamp(raw, 0, .1); last = now; motes.userData.u.uPx.value = pipeline.size.y; G.uTime.value += dt; wind.update(dt); director.update(dt); atmosphere.update(dt); rig.update(dt); rooms.place(camera); rooms.update(dt, G.uTime.value, atmosphere); rooms.see(camera); if (rooms.frontVisible) grass.see(camera.position); atmosphere.setArea(rooms.area && looksOut() ? 'veranda' : rooms.area, !!rig.flight); atmosphere.adaptTo(camera, rooms.inside, frames ? dt : 0); samovar.update(dt, camera); lamp.update(dt, G.uTime.value);
     // Область касания волчка и развёрнутой лошадки следует за ними по полу детской!
     if (rooms.area === 'nursery') {
       if (rooms.top) { const [tx_, , tz_] = rooms.top.pos; topProxy.position.set(tx_, .06, tz_); topProxy.updateMatrixWorld(true); }
@@ -360,7 +384,7 @@ async function open() {
     shower.userData.update(dt, wind);
     const inGrass = director.current.zone === 'grass';
     touch.petals = damp(touch.petals, touch.petalsGoal + (inGrass ? .35 : 0), .45, dt); touch.motes = damp(touch.motes, touch.motesGoal, .5, dt); petals.userData.amount.value = clamp((touch.petals * .62 + touch.petalBurst * .38) * (touch.petalsK ?? 1) * (.55 + .9 * wind.level)); motes.userData.u.uAmount.value = touch.motes; if (atmosphere.warm) { motes.userData.u.tShadow.value = G.tSunWide.value; motes.userData.u.uShadowM.value.copy(atmosphere.sun.shadow.matrix); if (stage.dustArea === 'dining' && ROOM.uLowOn.value) { motes.userData.u.tShadow.value = ROOM.tLow.value; motes.userData.u.uShadowM.value.copy(ROOM.uLowM.value); } } motes.visible = !!atmosphere.warm && touch.motes > .02;
-    dustIn(looksOut() ? null : rooms.area); rooms.reflect(renderer, scene, camera, dt);
+    dustIn(looksOut() ? null : rooms.area); rooms.reflect(renderer, scene, camera, dt, !!rig.flight);
     const k = pipeline.look; k.inside = rooms.inside; k.focus = rig.lens.focus; k.aperture = rig.lens.aperture; k.beam = !!rooms.shown.study; k.house = rooms.inside || camera.position.z > -4.5;
     if (mouse.in && frames % 3 === 0) { const it = rig.busy ? null : hit(); if (registry.setHot(it)) canvas.classList.toggle('can-touch', !!it); if (it) ui.hint(it.label()); else if (!(stage.hintUntil > now)) ui.hint(''); } else if (!mouse.in && stage.hintUntil && stage.hintUntil < now) { ui.hint(''); stage.hintUntil = 0; }
     if (rig.flight) flew = true; else if (flew) { flew = false; quality.moved(); }
@@ -368,29 +392,18 @@ async function open() {
     if (frames % 6 === 0) ui.tick(samovar, c, lamp, director.current.zone === 'samovar' && !rig.flight); audio.update(dt, { camera, wind, samovar, cup: c, samPos, pourPos, mix: stage.mix, area: rooms.area, clock: { at: CLOCK_AT, t: G.uTime.value }, stove: rooms.stove }); if (rig.stride > .72) { rig.stride = 0; camera.position.z > HOUSE.front - 1.4 ? audio.wood(rooms.inside) : audio.grassStep(); }
     if (rooms.outdoors) stand.see(camera); pipeline.render(scene, camera, atmosphere.sun); frames++; void focusV;
   };
-  await step(.88, 'ждём ветра');
+  await step(.81, 'ждём ветра');
   releaseGeometry(scene);
-  await releaseTextures(renderer, scene, [G, ROOM], f => veil.progress(.88 + f * .04));
+  await finish();
   rooms.place(camera); rooms.update(0, G.uTime.value, atmosphere); rooms.see(camera);
   atmosphere.setArea(rooms.area && looksOut() ? 'veranda' : rooms.area);
   atmosphere.adaptTo(camera, rooms.inside, 0);
   await atmosphere.warmShadowsAsync(scene, paintFrame); await step(.94, 'ждём ветра');
   await atmosphere.bakeProbeAsync(paintFrame); await step(.96, 'ждём ветра');
+  rooms.warm(renderer, scene, pipeline.main.samples);
+  await paintFrame();
   tick(performance.now(), .016); await paintFrame(); tick(performance.now(), .016); await paintFrame(); await step(.98, 'ждём ветра');
   await pipeline.warmAsync(paintFrame); await step(1);
   const loop = t => { if (resized) { fit(); quality.at = -1e9; } if (quality.due(t)) tick(t); }; window.estateDirector = director; director.debug = { stage, tick, loop, G }; await quality.learn(); last = performance.now(); renderer.setAnimationLoop(loop); veil.hide(query.get('ui') === '0'); window.__ready = true; dispatchEvent(new CustomEvent('estate:ready', { detail: director }));
-  // Тихий фоновый прогрев скрытых комнат: запускается только при переходе в дом, не мешая прогулке по веранде и саду
-  if (deferredRoomMeshes.length) {
-    let warming = false;
-    const warmDeferred = async () => {
-      if (warming) return; warming = true;
-      for (const o of deferredRoomMeshes) {
-        if (document.hidden) await new Promise(r => setTimeout(r, 400));
-        await renderer.compileAsync(o, camera, scene).catch(() => {});
-        await new Promise(r => setTimeout(r, 220));
-      }
-    };
-    director.on('zone:start', ({ zone: z }) => { if (['dining', 'seni', 'nursery', 'study'].includes(z)) warmDeferred(); });
-  }
 }
 open().catch(e => { console.error(e); veil.show(/WebGL/.test(e.message) ? i18n.t.veil.noWebGL : i18n.t.veil.loadFailed); });

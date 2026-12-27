@@ -16,6 +16,28 @@ export const G = {
   uFog: { value: new THREE.Vector4(.006, .1, .9, 6) },     // плотность, спад по высоте, предел, острота сияния
   uBounce: { value: new THREE.Color(.3, .22, .15) },       // тёплый отсвет от пола и скатерти
   uShadeAmb: { value: new THREE.Vector2(.3, .05) },        // остаточный свет неба у стены веранды и в комнате
+  // Два кольца гауссовского фильтра, в z — вес пробы.
+  uShadowRing: { value: [
+    new THREE.Vector3(.5000, .0000, .78), new THREE.Vector3(.2500, .4330, .78), new THREE.Vector3(-.2500, .4330, .78),
+    new THREE.Vector3(-.5000, .0000, .78), new THREE.Vector3(-.2500, -.4330, .78), new THREE.Vector3(.2500, -.4330, .78),
+    new THREE.Vector3(.9659, .2588, .38), new THREE.Vector3(.7071, .7071, .38), new THREE.Vector3(.2588, .9659, .38),
+    new THREE.Vector3(-.2588, .9659, .38), new THREE.Vector3(-.7071, .7071, .38), new THREE.Vector3(-.9659, .2588, .38),
+    new THREE.Vector3(-.9659, -.2588, .38), new THREE.Vector3(-.7071, -.7071, .38), new THREE.Vector3(-.2588, -.9659, .38),
+    new THREE.Vector3(.2588, -.9659, .38), new THREE.Vector3(.7071, -.7071, .38), new THREE.Vector3(.9659, -.2588, .38)
+  ] },
+  uBlockRing: { value: [
+    new THREE.Vector2(1., 0.), new THREE.Vector2(.7071, .7071), new THREE.Vector2(0., 1.), new THREE.Vector2(-.7071, .7071),
+    new THREE.Vector2(-1., 0.), new THREE.Vector2(-.7071, -.7071), new THREE.Vector2(0., -1.), new THREE.Vector2(.7071, -.7071)
+  ] },
+  uShadowKernel: { value: new THREE.Vector2(8, 18) }, // пробы вокруг центра при поиске преграды и фильтрации
+  // Девять смещений PCF точечной лампы в порядке Three.js.
+  uLampOffsets: { value: [
+    [-1, 1, 1], [1, 1, 1], [-1, 1, -1], [1, 1, -1], [0, 0, 0],
+    [-1, -1, 1], [1, -1, 1], [-1, -1, -1], [1, -1, -1],
+  ].map(v => new THREE.Vector3(...v)) },
+  uLampTaps: { value: 9 },
+  uLampCount: { value: 0 },
+  uWindowCount: { value: ROOM.uWinP.value.length },
   uShadowMeters: { value: new THREE.Vector2(40, 30) },     // глубина и ширина теневой камеры
   uBloomAmt: { value: 1 },                                 // сколько цвета на ветвях (драматургия)
   uFoliage: { value: new THREE.Color(1, 1, 1) },           // общий тон листвы
@@ -111,20 +133,8 @@ const SHADOW_FN = /* glsl */`
   }
   // Единый плавный 2-кольцевой гауссовский фильтр (1 + 6 + 12 = 19 плотно перекрывающихся билинейных проб, шаг <= 1.19 px):
   // ноль квадратных текселей, ноль «цветочной» сетки на просветах листвы, ноль резких веток hits/n==0 и ноль шума!
-  const vec2 RING6[6] = vec2[6](
-    vec2(.5000, .0000), vec2(.2500, .4330), vec2(-.2500, .4330),
-    vec2(-.5000, .0000), vec2(-.2500, -.4330), vec2(.2500, -.4330)
-  );
-  const vec2 RING12[12] = vec2[12](
-    vec2(.9659, .2588), vec2(.7071, .7071), vec2(.2588, .9659),
-    vec2(-.2588, .9659), vec2(-.7071, .7071), vec2(-.9659, .2588),
-    vec2(-.9659, -.2588), vec2(-.7071, -.7071), vec2(-.2588, -.9659),
-    vec2(.2588, -.9659), vec2(.7071, -.7071), vec2(.9659, -.2588)
-  );
-  const vec2 BLK8[8] = vec2[8](
-    vec2(1., 0.), vec2(.7071, .7071), vec2(0., 1.), vec2(-.7071, .7071),
-    vec2(-1., 0.), vec2(-.7071, -.7071), vec2(0., -1.), vec2(.7071, -.7071)
-  );
+  // Пределы из общего блока не дают драйверу развернуть 19 билинейных проб
+  // в сотни отдельных инструкций для каждой карты и каждой программы.
   float sunTaps(highp sampler2D map, vec3 q, vec2 slope, float px, float perM, float reach, float blur){
     float m = 1./uShadowMeters.x, slack = (.0026 + .42*px/perM)*m;
     #ifdef SHADOW_SOFT
@@ -145,8 +155,8 @@ const SHADOW_FN = /* glsl */`
       float dc = q.z - .006*m - texture(map, q.xy).r;
       float closest = dc;
       sumPen += clamp(max(dc, 0.)*grow, 0., maxPen) * smoothstep(0., slack*4., dc) * 1.4;
-      for (int i = 0; i < 8; i++) {
-        vec2 o = BLK8[i]*bRad;
+      for (int i = 0; i < int(uShadowKernel.x); i++) {
+        vec2 o = uBlockRing[i]*bRad;
         float d = texture(map, q.xy + o).r, dz = q.z + dot(o, slope) - .008*m - d;
         closest = min(closest, dz);
         sumPen += clamp(max(dz, 0.)*grow, 0., maxPen) * smoothstep(0., slack*4., dz);
@@ -160,8 +170,8 @@ const SHADOW_FN = /* glsl */`
       float sl = slack * (1. + .26 * (pen / px));
       // 19-точечное гауссовское ядро (1 центр + 6 внутреннее кольцо + 12 внешнее кольцо)
       float acc = sunBlend(map, q, vec2(0.), slope, px, sl) * 1.00;
-      for (int i = 0; i < 6; i++)  acc += sunBlend(map, q, RING6[i]  * pen, slope, px, sl) * .78;
-      for (int i = 0; i < 12; i++) acc += sunBlend(map, q, RING12[i] * pen, slope, px, sl) * .38;
+      for (int i = 0; i < int(uShadowKernel.y); i++)
+        acc += sunBlend(map, q, uShadowRing[i].xy * pen, slope, px, sl) * uShadowRing[i].z;
       return acc * (1. / 10.24);
     #endif
   }
@@ -183,13 +193,12 @@ const SHADOW_FN = /* glsl */`
       if (!gl_FrontFacing) wn = -wn;
     #endif
     #ifndef SHADOW_CARD
-      #ifndef SHADOW_THROUGH
-        #ifdef ROOM
-          if (dot(wn, gRoom == 4 ? uAltDir : gRoom == 0 && uLowOn > .5 ? uLowDir : uSunDir) < -.12) return 0.;   // грань отвёрнута от солнца: искать преграду незачем
-        #else
-          if (dot(wn, uSunDir) < -.12) return 0.;
-        #endif
+      // На непросвечивающей грани, отвёрнутой от солнца, преграду искать незачем.
+      vec3 sun = uSunDir;
+      #ifdef ROOM
+        sun = gRoom == 4 ? uAltDir : gRoom == 0 && uLowOn > .5 ? uLowDir : uSunDir;
       #endif
+      if (uGlow.w == 0. && dot(wn, sun) < -.12) return 0.;
       slope = sunSlope(wn, uSunDir, uShadowMeters);
     #endif
     #ifdef ROOM
@@ -208,25 +217,16 @@ const SHADOW_FN = /* glsl */`
       if (lost) w = step(.5, w);
     #endif
     // Плавный стык карт без точечной ряби
-    if (w >= .999) s = sunTaps(tSunNear, k, slope/uSunNear.x, uSunNear.y, perM*uSunNear.x, .12, .0165)*(1. - crownAt());
-    else if (w <= .001) {
+    float sn = 0., sw = 0.;
+    if (w > .001) sn = sunTaps(tSunNear, k, slope/uSunNear.x, uSunNear.y, perM*uSunNear.x, .12, .0165)*(1. - crownAt());
+    if (w < .999) {
       #ifdef ROOM
-        s = lost ? 0. : sunTaps(tSunWide, q, slope, 1./mapSize.x, perM, .12, .0165);
-      #else
-        s = sunTaps(tSunWide, q, slope, 1./mapSize.x, perM, .12, .0165);
+        if (!lost)
       #endif
-    } else {
-      float sn = sunTaps(tSunNear, k, slope/uSunNear.x, uSunNear.y, perM*uSunNear.x, .12, .0165)*(1. - crownAt());
-      #ifdef ROOM
-        float sw = lost ? 0. : sunTaps(tSunWide, q, slope, 1./mapSize.x, perM, .12, .0165);
-      #else
-        float sw = sunTaps(tSunWide, q, slope, 1./mapSize.x, perM, .12, .0165);
-      #endif
-      s = mix(sw, sn, w);
+        sw = sunTaps(tSunWide, q, slope, 1./mapSize.x, perM, .12, .0165);
     }
-    #ifdef SHADOW_THIN
-      s = mix(SHADOW_THIN, 1., s);
-    #endif
+    s = w >= .999 ? sn : w <= .001 ? sw : mix(sw, sn, w);
+    s = mix(uShadowThin, 1., s);
     #ifdef ROOM
       return s;
     #else
@@ -263,8 +263,37 @@ C.fog_pars_vertex = FOG_PARS_V; C.fog_vertex = FOG_V; C.fog_pars_fragment = FOG_
 {
   const src = C.shadowmap_pars_fragment, a = src.indexOf('float getShadow('), b = src.indexOf('vec2 cubeToUV(');
   C.shadowmap_pars_fragment = src.slice(0, a) + SHADOW_FN + '\n' + src.slice(b);
+  // Одна проекция на грани куба внутри цикла вместо девяти копий cubeToUV.
+  C.shadowmap_pars_fragment = C.shadowmap_pars_fragment.replace(
+    /vec2 offset = vec2\( - 1, 1 \) \* shadowRadius[\s\S]*?\( 1\.0 \/ 9\.0 \);/,
+    `float radius = shadowRadius * texelSize.y;
+    shadow = 0.;
+    for (int i = 0; i < int(uLampTaps); i++) {
+      vec3 d = bd3D + radius * uLampOffsets[i];
+      shadow += texture2DCompare(shadowMap, cubeToUV(d, texelSize.y), dp);
+    }
+    shadow *= 1. / 9.;`
+  );
   // Вариационный specular AA (Toksvig/Kaplanyan) для основного блеска И лакового clearcoat: гасит субпиксельные вспышки на самоваре, фасках изразцов, дверей и балясин, не замутняя гладкий паркет и фарфор.
   C.lights_physical_fragment = C.lights_physical_fragment.replace('material.roughness = min( material.roughness, 1.0 );', `{ vec3 nx = dFdx(normal), ny = dFdy(normal); float k = min(.72*(dot(nx, nx) + dot(ny, ny)), .34); material.roughness = min(sqrt(material.roughness*material.roughness + k), 1.);\n#ifdef USE_CLEARCOAT\n material.clearcoatRoughness = min(sqrt(material.clearcoatRoughness*material.clearcoatRoughness + k*.85), 1.);\n#endif\n }`);
+  // Карта есть только у первой из трёх ламп. Оставляем индекс sampler константой,
+  // а общий расчёт блеска для всех ламп — одним циклом.
+  C.lights_fragment_begin = C.lights_fragment_begin.replace(
+    /#pragma unroll_loop_start\s+for \( int i = 0; i < NUM_POINT_LIGHTS;[\s\S]*?#pragma unroll_loop_end/,
+    `for (int i = 0; i < int(uLampCount); i++) {
+      pointLight = pointLights[i];
+      getPointLightInfo(pointLight, geometryPosition, directLight);
+      #if defined(USE_SHADOWMAP) && NUM_POINT_LIGHT_SHADOWS > 0
+        if (i == 0 && directLight.visible && receiveShadow) {
+          pointLightShadow = pointLightShadows[0];
+          directLight.color *= getPointShadow(pointShadowMap[0], pointLightShadow.shadowMapSize,
+            pointLightShadow.shadowIntensity, pointLightShadow.shadowBias, pointLightShadow.shadowRadius,
+            vPointShadowCoord[0], pointLightShadow.shadowCameraNear, pointLightShadow.shadowCameraFar);
+        }
+      #endif
+      RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );
+    }`
+  );
   // Погашенная лампа не считает ни длину вектора, ни затухание, ни тень, ни блик: днём экономит работу по всем 3 точечным лампам.
   C.lights_pars_begin = C.lights_pars_begin.replace(
     'vec3 lVector = pointLight.position - geometryPosition;',
@@ -307,18 +336,18 @@ const DEW_LIT = /* glsl */`
     outgoingLight += (lit*.62 + uDewSky*.25)*dewDrops(DEW_UV, hv, dist)*w; } }
   #endif`;
 export function enliven(material, o = {}) {
-  let { shade = true, glow = null, glowTint = null, leaf = false, cherry = false, glass = null, hemi = null, vPars = '', vNormal = '', vMain = '', vUv = '', fPars = '', fColor = '', fRough = '', fNormal = '', fEmissive = '', fEnd = '', uniforms = {}, taps = null, soft = false, still = false, thin = 0, room = false, gloss = false, dew = null, dewUV = 'vWPos.xz*150.' } = o;
+  let { shade = true, glow = null, glowTint = null, leaf = false, cherry = false, glass = null, hemi = null, vPars = '', vNormal = '', vMain = '', vUv = '', fPars = '', fColor = '', fRough = '', fNormal = '', fEmissive = '', fEnd = '', uniforms = {}, soft = false, still = false, thin = 0, room = false, gloss = false, dew = null, dewUV = 'vWPos.xz*150.' } = o;
   material.fog = true;
   if (leaf) material.defines = { ...material.defines, SHADOW_CARD: 1 };
   if (soft) material.defines = { ...material.defines, SHADOW_SOFT: 1 };
-  if (glow) material.defines = { ...material.defines, SHADOW_THROUGH: 1 };
-  if (thin) material.defines = { ...material.defines, SHADOW_THIN: thin.toFixed(2) };
-  const disc = taps ?? (room && !soft ? [10, 16] : null); if (disc) material.defines = { ...material.defines, SHADOW_BLOCK: disc[0], SHADOW_TAPS: disc[1] };   // в комнатах полутень широкая и тихая, без лишних 100+ выборок
   if (room) material.defines = { ...material.defines, ROOM: 1, ...(gloss ? { ROOM_GLOSS: 1 } : {}) };
   if (glass?.each) { vPars += 'attribute vec4 aGl; attribute float aGe; varying vec4 vGl; varying float vGe;\n'; vMain += 'vGl = aGl; vGe = aGe;'; }   // стекло разных вещей в одной сетке
   const own = { ...uniforms };
-  if (glow) own.uGlow = { value: new THREE.Vector3(glow.back ?? .5, glow.fwd ?? .5, glow.pow ?? 5) };
-  if (glowTint) own.uGlowTint = { value: new THREE.Color(...glowTint) };
+  // w включает просвет и его собственный оттенок независимо от числовых настроек.
+  own.uGlow = { value: glow ? new THREE.Vector4(glow.back ?? .5, glow.fwd ?? .5, glow.pow ?? 5, 1) : new THREE.Vector4(0, 0, 0, 0) };
+  own.uGlowTint = { value: glowTint ? new THREE.Vector4(...glowTint, 1) : new THREE.Vector4(0, 0, 0, 0) };
+  own.uShadowThin = { value: thin };
+  if (!room && !soft) own.uVerandaShade = { value: shade ? 1 : 0 };
   if (glass && !glass.each) own.uGlass = { value: new THREE.Vector4(glass.min ?? .05, glass.max ?? .8, glass.pow ?? 2.6, glass.spec ?? .5) };
   material.userData.uniforms = own; material.userData.moves = !!(vPars || vMain || vNormal); if (glass) material.userData.glass = glass;
   const patchVertex = s => {
@@ -333,7 +362,7 @@ export function enliven(material, o = {}) {
     Object.assign(shader.uniforms, G, room ? ROOM : null, own);
     shader.vertexShader = patchVertex(shader.vertexShader);
     let f = shader.fragmentShader;
-    f = f.replace('#include <common>', `#include <common>\nuniform float uTime; uniform vec4 uWind;${cherry ? '\nuniform vec3 uCherryLight, uAmbSky, uAmbGnd;\n' + CHERRY_LIGHT_GLSL : ''}\n${room ? ROOM_GLSL + FLOOR_AO_GLSL : ''}\n${dew ? DEW_FN : ''}\n${SHADE_FN}\n${glow ? 'uniform vec3 uGlow;' : ''}${glowTint ? 'uniform vec3 uGlowTint;' : ''}${glass && !glass.each ? 'uniform vec4 uGlass;' : ''}\n${fPars}`);
+    f = f.replace('#include <common>', `#include <common>\nuniform float uTime; uniform vec4 uWind;${cherry ? '\nuniform vec3 uCherryLight, uAmbSky, uAmbGnd;\n' + CHERRY_LIGHT_GLSL : ''}\n${room ? ROOM_GLSL + FLOOR_AO_GLSL : ''}\n${dew ? DEW_FN : ''}\n${SHADE_FN}\nuniform vec4 uGlow, uGlowTint; uniform float uShadowThin;${!room && !soft ? 'uniform float uVerandaShade;' : ''}${glass && !glass.each ? 'uniform vec4 uGlass;' : ''}\n${fPars}`);
     if (fColor) f = f.replace('#include <map_fragment>', `#include <map_fragment>\n${fColor}`);
     if (fRough) f = f.replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${fRough}`);
     if (leaf) f = f.replace('#include <normal_fragment_begin>', 'float faceDirection = 1.; vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;');
@@ -343,10 +372,10 @@ export function enliven(material, o = {}) {
     if (leaf) after += /* glsl */`
       { float w = dot(geometryNormal, directLight.direction);
         reflectedLight.directDiffuse += directLight.color * diffuseColor.rgb * RECIPROCAL_PI * (saturate(w*.55 + .45) - saturate(w)) * .8; }`;
-    if (glow) after += /* glsl */`
-      { float bk = saturate(-dot(geometryNormal, directLight.direction));
+    after += /* glsl */`
+      if (uGlow.w > .5) { float bk = saturate(-dot(geometryNormal, directLight.direction));
         float fw = pow(saturate(dot(-geometryViewDir, directLight.direction)), uGlow.z);
-        vec3 through = ${glowTint ? 'uGlowTint' : 'diffuseColor.rgb'};
+        vec3 through = mix(diffuseColor.rgb, uGlowTint.rgb, uGlowTint.w);
         reflectedLight.directDiffuse += directLight.color * through * RECIPROCAL_PI * (uGlow.x*(.35 + .65*bk) + uGlow.y*fw); }`;
     f = f.replace('#include <lights_fragment_begin>', `#include <lights_fragment_begin>\n#if NUM_DIR_LIGHTS > 0\n${after}\n#endif`);
     if (room) f = roomShader(f, material);
@@ -373,8 +402,8 @@ export function enliven(material, o = {}) {
         reflectedLight.indirectDiffuse += mix(uAmbGnd, uAmbSky, wn.y*.5 + .5) * diffuseColor.rgb * (${hemi}); }`)
       .replace('#include <common>', '#include <common>\nuniform vec3 uAmbSky, uAmbGnd;');
     if (!hemi && !cherry && !room) f = f.replace('#include <aomap_fragment>', '#include <aomap_fragment>\nreflectedLight.indirectDiffuse *= uAmbTint;');
-    if (shade && !room) f = f.replace('#include <aomap_fragment>', /* glsl */`#include <aomap_fragment>
-      { vec3 wn = inverseTransformDirection(normal, viewMatrix);
+    if (!room && (!soft || shade)) f = f.replace('#include <aomap_fragment>', /* glsl */`#include <aomap_fragment>
+      ${soft ? '' : 'if (uVerandaShade > .5)'} { vec3 wn = inverseTransformDirection(normal, viewMatrix);
         float vis = skyShare(vWPos, wn);
         reflectedLight.indirectDiffuse *= vis; float inner = (vWPos.x > 7.4 ? .4 : .9)*step(vWPos.y, 3.15)*step(abs(vWPos.x) > 4.9 ? 2.17 : 2.285, vWPos.z)*step(vWPos.z, 6.)*step(abs(vWPos.x), 7.56)*step(abs(wn.x)*step(7.35, abs(vWPos.x)), .5)*max(step(2.6, vWPos.z), max(step(.2, wn.z), step(.9, wn.y)*step(vWPos.y, .05))); reflectedLight.indirectDiffuse = mix(reflectedLight.indirectDiffuse, dot(reflectedLight.indirectDiffuse, vec3(.3, .5, .2))*vec3(1.62, 1.05, .40)*(vWPos.z > 2.6 ? 2.1 : 1.8), inner);   // рамы и створки со стороны комнат: свет дома, а не неба (строго ниже кровли y <= 3.15!)
         reflectedLight.indirectSpecular *= mix(vis, 1., .12); reflectedLight.indirectSpecular *= mix(vec3(1.), vec3(.55, .42, .28), inner);
@@ -393,7 +422,7 @@ export function enliven(material, o = {}) {
     if (fEnd) f = f.replace('#include <opaque_fragment>', `${fEnd}\n#include <opaque_fragment>`);
     shader.fragmentShader = f; frame.adopt(shader);
   };
-  const key = hash([shade, glow && 1, glowTint && 1, leaf, cherry, still, glass ? (glass.each ? 2 : 1) : 0, hemi, vPars, vNormal, vMain, vUv, fPars, fColor, fRough, fNormal, fEmissive, fEnd, room, gloss, dew, dewUV]);
+  const key = hash([soft && shade && !room, leaf, cherry, still, glass ? (glass.each ? 2 : 1) : 0, hemi, vPars, vNormal, vMain, vUv, fPars, fColor, fRough, fNormal, fEmissive, fEnd, room, gloss, dew, dewUV]);
   material.customProgramCacheKey = () => key;
   material.userData.patchVertex = patchVertex; material.userData.vertexKey = hash([vPars, vNormal, vMain, vUv]);
   return material;
@@ -401,6 +430,7 @@ export function enliven(material, o = {}) {
 
 /** Комнатный свет вместо неба: таблица расчёта, окна в глянце, своя лампа, свой луч в кабинете. */
 function roomShader(f) {
+  f = f.replace(`i < ${ROOM.uWinP.value.length}; i++) { if (int(uWinP`, 'i < int(uWindowCount); i++) { if (int(uWinP');
   f = f.replace('void main() {', 'void main() {\n roomFind(vWPos);');
   f = f.replace('#include <lights_fragment_begin>', C.lights_fragment_begin
     .replace('getDirectionalLightInfo( directionalLight, directLight );', 'getDirectionalLightInfo( directionalLight, directLight );\n directLight.color *= gRoom == 4 ? uSunIn.y : uSunIn.x; if (gRoom == 4) directLight.direction = normalize((viewMatrix*vec4(uAltDir, 0.)).xyz); else if (gRoom == 0 && uLowOn > .5) directLight.direction = normalize((viewMatrix*vec4(uLowDir, 0.)).xyz);')

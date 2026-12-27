@@ -52,42 +52,56 @@ function antiqueWood(asset, { taps = null, nScale = .18, roughBase = .42, clearc
   return phys({ map: w.map, normalMap: w.normalMap, normalScale: v2(.18, .18), roughness: roughBase, clearcoat, clearcoatRoughness, vertexColors: true }, { room: true, gloss: true, taps, fColor: `{ vec3 g = texture2D(map, vMapUv).rgb/${GRAIN}; float a = rn(vWPos.xy*2.3 + vWPos.z*1.9); diffuseColor.rgb = mix(vec3(1.), g, .78)*(.84 + .28*a); }`, fRough: 'roughnessFactor = .34 + .22*rn(vWPos.xy*3.1 + vWPos.zz*2.7);' });
 }
 
-// Координаты полотна в метрах, как у геометрии стёжки. Подчёркиваем
-// утяжку и отдельные стежки только с близкого расстояния.
+// Батист: частое белое переплетение. Цвет основы задают сами наволочки,
+// мелкий рельеф нитей различим лишь вблизи, в скользящем свете.
 function bedFabric(kind) {
-  const l = linen();
-  const sprig = kind === 'sprig';
-  const embroidery = {};
-  if (sprig) {
+  const repeat = 9;
+  const map = once('bedBatiste', () => clone(linen().map, repeat, repeat));
+  const normalMap = once('bedBatisteNormal', () => clone(linen().normalMap, repeat, repeat));
+  let thread = null;
+  if (kind === 'sprig') {
     const url = new URL('../../assets/bed-sprig.webp', import.meta.url);
-    const thread = new THREE.TextureLoader().load(url.href);
+    thread = new THREE.TextureLoader().load(url.href);
     thread.colorSpace = THREE.SRGBColorSpace;
     thread.anisotropy = 4;
-    embroidery.uniforms = { tThread: { value: thread }, uGround: { value: new THREE.Color('#91b0b0') } };
-    embroidery.fPars = 'uniform sampler2D tThread; uniform vec3 uGround;';
   }
   return std({
-    map: l.map, normalMap: clone(l.normalMap, 5, 5), normalScale: v2(.23, .23),
-    roughness: .93, vertexColors: true, side: THREE.DoubleSide,
+    map, normalMap, normalScale: v2(.12, .12),
+    roughness: .76, vertexColors: true, side: THREE.DoubleSide,
   }, {
-    room: true, glow: { back: .25, fwd: .17, pow: 3 }, ...embroidery,
+    room: true, glow: { back: .32, fwd: .20, pow: 2.7 },
+    // Одна программа для простыни, вышивки и стёжки.
+    uniforms: {
+      uSprig: { value: kind === 'sprig' }, uQuilt: { value: kind === 'quilt' },
+      tThread: { value: thread }, uGround: { value: new THREE.Color('#91b0b0') },
+    },
+    fPars: 'uniform bool uSprig, uQuilt; uniform sampler2D tThread; uniform vec3 uGround;',
     fColor: /* glsl */`{
-      diffuseColor.rgb *= vec3(1.20, 1.24, 1.32);
-      ${sprig ? `
-      vec4 thread = texture2D(tThread, vec2(.65, .39) + vMapUv * vec2(.91, -1.365));
-      diffuseColor.rgb *= mix(vec3(1.), thread.rgb / uGround, thread.a);
-      ` : ''}
-      ${kind === 'quilt' ? `
-      vec2 q = vMapUv * .76;
-      vec2 d = vec2(q.x + q.y, q.x - q.y);
-      vec2 dist = abs(fract(d + .5) - .5);
-      float line = min(dist.x, dist.y);
-      float fw = max(fwidth(d.x), fwidth(d.y));
-      float seam = 1. - smoothstep(.0, .012 + fw, line);
-      float stitch = smoothstep(-.3, .2, sin((d.x + d.y)*145.)) * (1. - smoothstep(.004,.023,fw));
-      diffuseColor.rgb *= 1. - .12*(1. - smoothstep(.0, .115, line))
-                         - seam * (.24 - .21*stitch) * (1. - smoothstep(.01, .07, fw));
-      ` : ''}
+      diffuseColor.rgb = vec3(1., 1.025, 1.065) * (1. + .52 * (diffuseColor.r - .81));
+      vec2 cloth = vMapUv / ${repeat}.0; // метры по полотну
+      if (uSprig) {
+        vec4 thread = texture2D(tThread, vec2(.65, .39) + cloth * vec2(4.55, -6.825));
+        diffuseColor.rgb *= mix(vec3(1.), thread.rgb / uGround, thread.a);
+      }
+      if (uQuilt) {
+        vec2 d = vec2(cloth.x + cloth.y, cloth.x - cloth.y) * 3.8;
+        vec2 dist = abs(fract(d + .5) - .5);
+        float line = min(dist.x, dist.y);
+        float fw = max(fwidth(d.x), fwidth(d.y));
+        float seam = (1. - smoothstep(0., .008 + fw, line)) * .008 / (.008 + fw);
+        float stitch = smoothstep(-.3, .2, sin((d.x + d.y)*145.)) * (1. - smoothstep(.004, .020, fw));
+        diffuseColor.rgb *= 1. - .075 * (1. - smoothstep(0., .075, line)) - seam * (.17 - .18 * stitch);
+      }
+    }`,
+    // Направление света из тех же сферических гармоник, что у комнаты.
+    // На освещённых сгибах остаётся мягкий отсвет ворса.
+    fEnd: /* glsl */`{
+      vec3 light = gR.yzw + gG.yzw + gB.yzw;
+      float facing = dot(inverseTransformDirection(normal, viewMatrix), light) / max(length(light), .0001);
+      float wrap = smoothstep(-.08, 1., facing);
+      float rim = 1. - saturate(dot(normal, geometryViewDir));
+      vec3 fill = roomE(vec3(0.)) * diffuseColor.rgb * RECIPROCAL_PI;
+      outgoingLight += fill * (vec3(.04, .10, .20) + .52 * wrap + (.10 + .32 * wrap) * rim * rim);
     }`,
   });
 }

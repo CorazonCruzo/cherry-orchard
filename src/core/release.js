@@ -11,7 +11,7 @@ export function releaseGeometry(scene) {
     for (const a of [...Object.values(g.attributes), g.index, o.instanceMatrix]) { if (!a || seen.has(a) || a.isInterleavedBufferAttribute || a.usage !== 35044 || a.array.byteLength < 24576) continue; seen.add(a); a.onUpload(drop); }
   });
 }
-/** Текстуры: отправляются в видеопамять короткими порциями (<= 10 мс за кадр), чтобы заставка не замирала, затем исходные холсты и массивы освобождаются. */
+/** Текстуры: отправляются в видеопамять короткими порциями (бюджет 14 мс), чтобы заставка не замирала, затем исходные холсты и массивы освобождаются. */
 export async function releaseTextures(renderer, scene, banks = [], onProgress = null) {
   const all = new Set(), take = t => { if (t?.isTexture && !t.isRenderTargetTexture && !t.isDepthTexture && !t.isData3DTexture && !t.userData.live && t.image) all.add(t); };
   scene.traverse(o => { for (const m of [o.material, o.customDepthMaterial].flat()) { if (!m) continue; for (const k in m) take(m[k]); for (const u of Object.values(m.userData?.uniforms ?? {})) take(u.value); for (const u of Object.values(m.uniforms ?? {})) take(u.value); } });
@@ -25,10 +25,11 @@ export async function releaseTextures(renderer, scene, banks = [], onProgress = 
     if (typeof HTMLCanvasElement !== 'undefined' && i instanceof HTMLCanvasElement) i.width = i.height = 1;
     else if (t.isDataTexture && i.data) { i.data = null; if (t.mipmaps?.length) t.mipmaps = []; }
     t.onUpdate = null;
-    if (performance.now() - t0 > 10 || (idx & 3) === 3) {
-      onProgress?.((idx + 1) / Math.max(1, n));
+    if (idx + 1 < n && performance.now() - t0 >= 14) {
+      onProgress?.((idx + 1) / n);
       await paintFrame();
       t0 = performance.now();
     }
   }
+  onProgress?.(1);
 }

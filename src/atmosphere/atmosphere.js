@@ -72,10 +72,10 @@ export class Atmosphere {
     // поэтому устаревшая на пару кадров остаётся верной себе, и за кадр хватает одной.
     let scene = null; const rooms = () => this.rooms, tasks = [
       [() => solid.old, () => { draw(solid, scene, this.sunDir); G.uSunNearM.value.copy(solid.l.shadow.matrix); G.uSunNear.value.set(this.span / solid.h, 1 / solid.l.shadow.mapSize.x); }],
-      [() => crowns.old, () => { draw(crowns, scene, this.sunDir); this.crowns.take(this.r, crowns.tex); G.uCrownM.value.copy(crowns.l.shadow.matrix); }],
+      [() => crowns.old && (!this.flying || rooms()?.frontVisible), () => { draw(crowns, scene, this.sunDir); this.crowns.take(this.r, crowns.tex); G.uCrownM.value.copy(crowns.l.shadow.matrix); }],
       [() => wideOld, () => { sm.needsUpdate = true; render(this.sunOnly ??= [this.sun], scene, wideEye); G.uSunWideM.value.copy(this.sun.shadow.matrix); wideOld = false; }],
-      [() => study.old && this.area === 'study', () => { draw(study, scene, ROOM.uAltDir.value); ROOM.uStudyM.value.copy(study.l.shadow.matrix); }],
-      [() => low.old && rooms()?.shown.dining, () => { draw(low, scene, ROOM.uLowDir.value); ROOM.uLowM.value.copy(low.l.shadow.matrix); ROOM.uLowOn.value = 1; }],
+      [() => study.old && (this._stepShadow || this.area === 'study'), () => { draw(study, scene, ROOM.uAltDir.value); ROOM.uStudyM.value.copy(study.l.shadow.matrix); }],
+      [() => low.old && (this._stepShadow || rooms()?.shown.dining), () => { draw(low, scene, ROOM.uLowDir.value); ROOM.uLowM.value.copy(low.l.shadow.matrix); ROOM.uLowOn.value = 1; }],
     ]; let turn = 0;
     const maps = (lights, of, camera) => {
       if (!(sm.enabled && (sm.autoUpdate || sm.needsUpdate) && lights.includes(this.sun))) return render(lights, of, camera);
@@ -117,14 +117,29 @@ export class Atmosphere {
         warmRT.dispose();
       }
     };
-    sm.render = (lights, of, camera) => { maps(lights, of, camera); if (of === this.scene) frame.send(this.r, camera, this.sun, this.lamps); };   // общие значения — сразу вслед за картами, перед первой вещью
+    sm.render = (lights, of, camera) => {
+      maps(lights, of, camera);
+      if (of !== this.scene) return;
+      // Пропускаем погашенные лампы в конце массива, сохраняя порядок и индекс карты первой лампы.
+      let count = this.lamps.length;
+      while (count && this.lamps[count - 1].intensity === 0) count--;
+      G.uLampCount.value = count;
+      frame.send(this.r, camera, this.sun, this.lamps);
+    };
   }
   /** Цвет осыпался или распустился: у крон другая тень. */
   bloomed() { this.moved = true; }
   /** Предмет сдвинули: карта дома больше не верна. */
   stir() { this.stirred = true; }
   /** Подробная карта теней идёт за зрителем: веранда или комната дома. */
-  setArea(name) { const id = AREAS[name] ? name : 'veranda'; if (this.area === id) return; this.area = id; this.near.solid.aim(AREAS[id]); this.near.crowns.aim(AREAS[id]); }
+  setArea(name, flying = false) {
+    this.flying = flying;
+    const id = AREAS[name] ? name : 'veranda';
+    if (this.area === id) return;
+    this.area = id;
+    this.near.solid.aim(AREAS[id]);
+    this.near.crowns.aim(AREAS[id]);
+  }
   /** Глаз привыкает к полумраку комнаты и отвыкает, когда смотрит наружу. */
   adaptTo(camera, inside, dt) { const e = camera.matrixWorld.elements, out = smooth(.0, .8, e[10]), z = camera.position.z, goal = inside ? 1 - .92 * out * smooth(6.4, 3.3, z) : 0; this.adapt = dt ? damp(this.adapt, goal, 1.7, dt) : goal; this.expose(); }
   expose() { const k = this.state.look; this.pipeline.look.exposure = k.exposure * (1 + (k.indoor - 1) * this.adapt); const c = this.state.amb.tint, w = .62 * this.adapt, u = 1 - w, s = k.shadow; G.uAmbTint.value.setRGB(c[0] * u + w, c[1] * u + w, c[2] * u + w); this.pipeline.look.shadowTint.setRGB(s[0] * u + .985 * w, s[1] * u + .980 * w, s[2] * u + 1.015 * w); }   // и к цвету света тоже: тень за окном не синеет
@@ -158,7 +173,9 @@ export class Atmosphere {
     if (at > 5) { this.probeRT = this.pm.fromCubemap(this.cube.texture, this.probeRT); return; }
     // прячутся предметы, но не огни внутри них: иначе каждому материалу понадобилась бы вторая программа под другое число ламп
     const hide = this.hidden ??= this.hideInProbe.flatMap(o => { const l = []; let light = false; o.traverse(m => { light ||= m.isLight; if (m.isMesh || m.isPoints) l.push(m); }); return light ? l : o; }), vis = hide.map(o => o.visible), out = this.rooms?.outdoors; hide.forEach(o => o.visible = false); if (out === false) this.rooms.setOutdoors(true);   // латунь видит сад, даже если зритель в комнате
-    this.stand?.all(); const auto = this.r.shadowMap.autoUpdate; const first = !this.warm; if (!first) this.r.shadowMap.autoUpdate = false; const disc = this.sky.u.uSkyK.value.y; this.sky.u.uSkyK.value.y = 0; try {
+    if (at >= 0) this.stand?.see(this.probe.children[at]);
+    else this.stand?.all();
+    const auto = this.r.shadowMap.autoUpdate; const first = !this.warm; if (!first) this.r.shadowMap.autoUpdate = false; const disc = this.sky.u.uSkyK.value.y; this.sky.u.uSkyK.value.y = 0; try {
     if (at >= 0) shot(this.r, this.probe, this.scene, at); else { this.probe.update(this.r, this.scene); this.probeRT = this.pm.fromCubemap(this.cube.texture, this.probeRT ?? null); for (const m of this.probeMats) m.envMap = this.probeRT.texture; }
     } finally { if (out === false) this.rooms.setOutdoors(false); this.sky.u.uSkyK.value.y = disc; this.r.shadowMap.autoUpdate = auto; hide.forEach((o, i) => o.visible = vis[i]); if (first) this.moved = this.stirred = true; }   // первые карты теней легли, пока посуда была спрятана: перерисовать
   }
