@@ -7,15 +7,37 @@ const hexMemo = new Map();
 /** Цвет '#rrggbb' → линейные доли; k — светлее или темнее. */
 export const C = (hex, k = 1) => { const key = hex + k; if (!hexMemo.has(key)) { const c = new THREE.Color(hex); hexMemo.set(key, [c.r * k, c.g * k, c.b * k]); } return hexMemo.get(key); };
 
+export function centroidMaterial(name, mat) {
+  // На кромке MSAA центр пикселя бывает за пределами крошечного треугольника.
+  // Интерполируем цвет и нормаль внутри его фактического покрытия.
+  const compile = mat.onBeforeCompile;
+  mat.onBeforeCompile = shader => {
+    compile(shader);
+    for (const stage of ['vertexShader', 'fragmentShader'])
+      shader[stage] = shader[stage].replace(/varying vec3 (vNormal|vColor|vWPos);/g, 'centroid $&');
+  };
+  mat.name = name;
+  return mat;
+}
+
 export class Kit {
   constructor() { this.bins = new Map(); this.m = new THREE.Matrix4(); this.tris = 0; }
   /** Вложенная система координат: точка, поворот вокруг вертикали. */
   at(p, ry, fn) { const old = this.m.clone(); this.m.multiply(new THREE.Matrix4().makeRotationY(ry).setPosition(...p)); fn(); this.m.copy(old); return this; }
   tilt(p, r, fn) { const old = this.m.clone(), q = new THREE.Quaternion().setFromEuler(new THREE.Euler(r[0], r[1], r[2], 'YXZ')); this.m.multiply(new THREE.Matrix4().compose(V(...p), q, V(1, 1, 1))); fn(); this.m.copy(old); return this; }
   add(bin, geo, color = null) { for (const g of [geo].flat(Infinity)) { if (!g) continue; if (color || !g.attributes.color) tint(g, ...(color ?? [1, 1, 1])); g.applyMatrix4(this.m); if (!this.bins.has(bin)) this.bins.set(bin, []); this.bins.get(bin).push(g); } return this; }
-  /** Слить всё по материалам. quiet — что не отбрасывает тени. */
+  /** Ключ группы — имя общего материала или сам локальный материал. */
   build(name, materials, { quiet = [], order = {} } = {}) {
-    const g = new THREE.Group(); g.name = name; for (const [bin, list] of this.bins) { const mat = materials[bin]; if (!mat) throw new Error(`Нет материала «${bin}»`); const geo = merge(list); this.tris += geo.index.count / 3; const m = mesh(geo, mat, { name: `${name}: ${bin}`, cast: !quiet.includes(bin) }); if (order[bin]) m.renderOrder = order[bin]; g.add(m); } g.userData.tris = this.tris; return g;
+    const g = new THREE.Group(); g.name = name;
+    for (const [key, list] of this.bins) {
+      const bin = key.isMaterial ? key.name : key, mat = key.isMaterial ? key : materials[bin];
+      if (!mat) throw new Error(`Нет материала «${bin}»`);
+      const geo = merge(list); this.tris += geo.index.count / 3;
+      const m = mesh(geo, mat, { name: `${name}: ${bin}`, cast: !quiet.includes(bin) });
+      if (order[bin]) m.renderOrder = order[bin];
+      g.add(m);
+    }
+    g.userData.tris = this.tris; return g;
   }
 }
 
@@ -33,21 +55,69 @@ export function run(profile, x0, x1, { y = 0, z = 0 } = {}) {
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals(); return g;
 }
 /** Рама с усовыми углами: профиль [[наружу от проёма, вылет], …] обходит прямоугольник w × h. open — без нижней стороны. */
-export function frame(profile, w, h, { x = 0, y = 0, z = 0, open = false } = {}) {
+export function frame(profile, w, h, { x = 0, y = 0, z = 0, open = false, smooth = false, grain = null } = {}) {
   if (profile[0][0] > profile[profile.length - 1][0]) profile = [...profile].reverse();
   const pos = [], uv = [], idx = [], P = (o, k) => [[-w / 2 - o, -h / 2 - (open ? 0 : o)], [w / 2 + o, -h / 2 - (open ? 0 : o)], [w / 2 + o, h / 2 + o], [-w / 2 - o, h / 2 + o]][k];
-  for (let s = open ? 1 : 0; s < 4; s++) { let l = 0; const q = roll(), horiz = s % 2 === 0; for (let i = 0; i < profile.length - 1; i++) { const [o0, d0] = profile[i], [o1, d1] = profile[i + 1], k = Math.hypot(o1 - o0, d1 - d0), b = pos.length / 3, a0 = P(o0, s), a1 = P(o0, (s + 1) % 4), b0 = P(o1, s), b1 = P(o1, (s + 1) % 4); for (const [p, d, v] of [[a0, d0, l], [b0, d1, l + k], [b1, d1, l + k], [a1, d0, l]]) { pos.push(x + p[0], y + p[1], z + d); uv.push(q[0] + (horiz ? p[0] : p[1]), q[1] + v); } idx.push(b, b + 1, b + 2, b, b + 2, b + 3); l += k; } }
-  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals(); return g;
+  for (let s = open ? 1 : 0; s < 4; s++) { let l = 0; const q = grain ?? roll(), horiz = s % 2 === 0; for (let i = 0; i < profile.length - 1; i++) { const [o0, d0] = profile[i], [o1, d1] = profile[i + 1], k = Math.hypot(o1 - o0, d1 - d0), b = pos.length / 3, a0 = P(o0, s), a1 = P(o0, (s + 1) % 4), b0 = P(o1, s), b1 = P(o1, (s + 1) % 4); for (const [p, d, v] of [[a0, d0, l], [b0, d1, l + k], [b1, d1, l + k], [a1, d0, l]]) { pos.push(x + p[0], y + p[1], z + d); uv.push(q[0] + (horiz ? p[0] : p[1]), q[1] + v); } idx.push(b, b + 1, b + 2, b, b + 2, b + 3); l += k; } }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals();
+  if (smooth) {
+    // UV развёрнуты по граням. Усредняем только поперёк профиля, без
+    // сглаживания усовых углов. Нормаль длинной полки меняется меньше.
+    const n = g.attributes.normal, stride = 4 * (profile.length - 1);
+    for (let side = 0; side < n.count; side += stride) {
+      for (let j = 1; j < profile.length - 1; j++) {
+        const [a, b] = profile[j - 1], [x, y] = profile[j], [c, d] = profile[j + 1];
+        const i = side + j * 4;
+        const left = V().fromBufferAttribute(n, i - 3).multiplyScalar(Math.sqrt(Math.hypot(x - a, y - b)));
+        const right = V().fromBufferAttribute(n, i + 1).multiplyScalar(Math.sqrt(Math.hypot(c - x, d - y)));
+        const v = left.add(right).normalize();
+        for (const k of [i - 3, i - 2, i, i + 3]) n.setXYZ(k, v.x, v.y, v.z);
+      }
+    }
+  }
+  return g;
 }
 /** Филёнка: рамка-калёвка и приподнятое поле (все плоскости чисто разнесены по глубине — 0 z-fighting и ряби на дверях и буазери!). */
 export const fielded = (w, h, x, y, z, k = 1) => [frame([[.030 * k, .013 * k], [.022 * k, .014 * k], [.010 * k, .008 * k], [0, .0015 * k]], w - .06 * k, h - .06 * k, { x, y, z }), frame([[0, .0015 * k], [-.030 * k, .010 * k]], w - .09 * k, h - .09 * k, { x, y, z }), plane(w - .15 * k, h - .15 * k, x, y, z + .010 * k)];
-/** Дверное полотно с филёнками с обеих сторон. Петля в начале координат, полотно уходит в +x. */
+/** Дверное полотно. С обеих сторон обвязка, калёвка и поле сходятся
+ * по рёбрам. Только внешний периметр имеет торец на всю толщину двери. */
 export function panelDoor(w, h, t = .042, rows = [[.12, .72], [.84, 1.46], [1.58, null]]) {
-  const g = [], s = .105, bot = .20; g.push(bar(s, h, t, [s / 2, h / 2, 0]), bar(s, h, t, [w - s / 2, h / 2, 0])); const R = rows.map(([a, b]) => [Math.max(a, bot), b ?? h - .12]), rails = [[0, R[0][0]]]; R.forEach((q, i) => rails.push([q[1], i < R.length - 1 ? R[i + 1][0] : h])); for (const [a, b] of rails) g.push(bar(w - s * 2 + .004, b - a, t, [w / 2, (a + b) / 2, 0])); const pw = w - s * 2;
-  // Сплошной сердечник полотна между филёнками (толщина t - 22 мм) + чистый рельеф филёнок с обеих сторон без щелей и z-fighting
-  for (const [a, b] of R) {
-    g.push(bar(pw + .01, b - a + .01, t - .022, [w / 2, (a + b) / 2, 0], [0, 0, 0], .001));
-    for (const f of [1, -1]) for (const q of fielded(pw + .02, b - a + .02, 0, 0, 0)) g.push(put(q, [w / 2, (a + b) / 2, f * (t / 2 - .011)], [0, f > 0 ? 0 : Math.PI, 0]));
+  const g = [], s = .105, pw = w - 2 * s, z = t / 2, bevel = .006;
+  const openings = rows.map(([a, b]) => [Math.max(a, .20), b ?? h - .12]);
+  const sides = (make) => {
+    for (const f of [1, -1]) for (const q of make())
+      g.push(put(q, [w / 2, 0, 0], [0, f > 0 ? 0 : Math.PI, 0]));
+  };
+  const board = (x, lo, hi, width, depth, upright = false) => {
+    const [u, v] = roll();
+    return () => {
+      const q = plane(width, hi - lo, x, (lo + hi) / 2, depth), uv = q.attributes.uv;
+      for (let i = 0; i < uv.count; i++) {
+        const a = uv.getX(i), b = uv.getY(i);
+        uv.setXY(i, u + (upright ? b : a), v + (upright ? a : b));
+      }
+      return q;
+    };
+  };
+  const boards = [-1, 1].map(f => board(f * (pw + s - bevel) / 2, bevel, h - bevel, s - bevel, z, true));
+  let last = bevel;
+  for (const [a, b] of openings) {
+    boards.push(board(0, last, a, pw, z));
+    last = b;
+  }
+  boards.push(board(0, last, h - bevel, pw, z));
+  sides(() => [...boards.map(make => make()), frame([[-bevel, z], [-.002, z - .0015],
+    [0, z - bevel], [0, 0]], w, h, { y: h / 2, smooth: true, grain: [0, 0] })]);
+  for (const [a, b] of openings) {
+    const field = board(0, a + .068, b - .068, pw - .136, z - .003);
+    const options = { y: (a + b) / 2, smooth: true };
+    sides(() => [
+      frame([[-.036, z - .013], [-.027, z - .013], [-.012, z - .002],
+        [-.007, z + .001], [0, z]], pw, b - a, options),
+      frame([[-.068, z - .003], [-.061, z - .004], [-.043, z - .012],
+        [-.036, z - .013]], pw, b - a, options),
+      field(),
+    ]);
   }
   return g;
 }

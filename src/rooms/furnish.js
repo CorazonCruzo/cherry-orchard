@@ -1,7 +1,8 @@
 // Мебель и утварь, общие для комнат: стулья, столы, шкафы, рамы, посуда, лампы, портьеры.
 import * as THREE from 'three';
-import { C, bar, run, frame, fielded, plane, onSheet, book, leg, V, put, beam, lathe as latheGrid, latheHard, tube, sheet, sawn, lerp, clamp, TAU } from './kit.js';
+import { centroidMaterial, C, bar, run, frame, fielded, plane, onSheet, book, leg, V, put, beam, lathe as latheGrid, latheHard, tube, sheet, sawn, lerp, clamp, TAU } from './kit.js';
 import { AT, CLOTH_AT } from './textures.js';
+import { std } from '../render/shading.js';
 import { rng } from '../core/util.js';
 
 const PI = Math.PI;
@@ -549,63 +550,85 @@ const radial = (a, d, y = 0) => V(Math.sin(a) * d, y, Math.cos(a) * d);
 // Одна корзинка в радиусах цветка. Снизу зелёная чашечка, сверху
 // выпуклый диск с крупинками пыльцы. У незабудок венчик из пяти долей.
 function meadowFlower(r, blue) {
-  const pos = [], uv = [], colors = [], index = [];
-  const vertex = (x, y, z, c, light = 1) => {
-    // Мелкая развёртка оставляет у cloth мягкий просвет без рисунка льна.
-    pos.push(x, y, z); uv.push(x * .18, z * .18);
+  const pos = [], colors = [], index = [];
+  const vertex = (a, d, y, c, light = 1) => {
+    pos.push(Math.sin(a) * d, y, Math.cos(a) * d);
     colors.push(c[0] * light, c[1] * light, c[2] * light);
     return pos.length / 3 - 1;
   };
-  const petal = blue ? [[0, 0], [-.41, .50], [-.385, .81], [-.16, .988], [.16, .99], [.39, .819], [.404, .51]]
-    : [[0, .12], [-.11, .46], [-.152, .79], [-.117, .955], [-.052, 1],
-      [0, .96], [.074, .997], [.137, .93], [.144, .73], [.105, .41]];
-  const count = blue ? 5 : r.int(15, 19);
-  const base = C(blue ? '#eedfff' : '#dfbf84');
-  const tip = C(blue ? r.pick(['#6dacf8', '#88bdff', '#99ccff', '#78b2ff', '#849cf1'])
-    : r.pick(['#fffdf8', '#fffdf3', '#fffaf4', '#fafaff']), 1.23);
-  const fall = blue ? -.15 : r.range(.09, .45);
-  for (let i = 0; i < count; i++) {
-    const a = TAU * i / count + r.range(-.025, .025), cs = Math.cos(a), sn = Math.sin(a);
-    const long = r.range(.90, 1.075), twist = r.range(-.28, .28), curl = fall + r.range(-.09, .07);
-    const wide = blue ? 1 : r.range(.79, 1.02) * 17 / count;
-    const point = (u, v) => {
-      const x = wide * u, z = v * long, y = .11 * z - curl * z * z + x * (twist + .88 * x);
-      return vertex(x * cs + z * sn, y, z * cs - x * sn, v < .2 ? base : tip, .99 + .11 * v);
-    };
-    const center = point(0, .59);
-    for (const [u, v] of petal) point(u, v);
-    for (let j = 0; j < petal.length; j++)
-      index.push(center, center + 1 + j, center + 1 + (j + 1) % petal.length);
+  // Лепестки расходятся от общей чашечки. У каждого свой сектор, изгиб
+  // и выемка на конце, но вдоль основания нет ни щелей, ни двойных граней.
+  const n = blue ? 5 : r.int(13, 16), step = TAU / n, core = blue ? .23 : .31;
+  const tip = C(blue ? r.pick(['#83b7ee', '#98c2f6', '#9bcffc', '#83b8ff', '#90a8eb'])
+    : r.pick(['#fffdf8', '#fffdf3', '#fffaf4', '#fafaff']));
+  const base = C(blue ? '#e2e2ff' : '#ead7a5'), fall = blue ? -.15 : r.range(.09, .42);
+  const rim = [], cleft = [];
+  for (let i = 0; i < n; i++) {
+    rim.push(vertex(i * step, core, .015, base));
+    cleft.push(vertex(i * step, r.range(.49, .61), .05 - .29 * fall, tip, .88));
   }
-  const n = blue ? 6 : 13, bottom = vertex(0, -.23, 0, C('#617831'));
-  const rings = blue ? [[.24, .035, '#ffb429']] : [[.24, -.105, '#96a848'],
-    [.315, .015, '#c48011'], [.286, .108, '#ffb217'], [.171, .168, '#ffda41']];
-  let prev = bottom, phase = 0;
+  const outline = blue ? [[-.86, .76], [-.54, .94], [0, 1], [.55, .94], [.86, .75]]
+    : [[-.90, .79], [-.72, .94], [-.33, 1], [.03, .965], [.39, 1], [.76, .93], [.88, .76]];
+  for (let i = 0; i < n; i++) {
+    const k = (i + 1) % n, a = (i + .5) * step;
+    const long = r.range(.91, 1.07), twist = r.range(-.064, .064), curl = fall + r.range(-.075, .065);
+    const point = (u, v) => {
+      const d = v * long;
+      return vertex(a + u * step * .5, d, .11 * d - curl * d * d + u * (twist + .033 * u),
+        tip, 1.02 + .10 * v - .14 * u * u);
+    };
+    const center = point(0, .64);
+    const edge = [rim[i], cleft[i], ...outline.map(([u, v]) => point(u, v)), cleft[k], rim[k]];
+    for (let j = 0; j < edge.length; j++) index.push(center, edge[j], edge[(j + 1) % edge.length]);
+  }
+  const bottom = vertex(0, 0, -.23, C('#869752'));
+  const rings = blue ? [[core, .015, '#ffd06b']] : [[.24, -.105, '#a8b065'],
+    [core, .015, '#cd8e29'], [.274, .095, '#ffb225'], [.18, .13, '#ffcf4a']];
+  let prev = bottom;
   for (const [d, y, tint] of rings) {
     const start = pos.length / 3;
     for (let j = 0; j < n; j++) {
-      const a = (j + phase) * TAU / n;
-      vertex(Math.sin(a) * d, y + r.range(-.018, .018), Math.cos(a) * d, C(tint), r.range(.85, 1.4));
+      const join = d === core;
+      vertex(j * step, d, join ? y : y + r.range(-.014, .014), C(tint), r.range(.77, 1.23));
       const k = (j + 1) % n;
       if (prev === bottom) index.push(bottom, start + k, start + j);
       else index.push(prev + j, prev + k, start + j, start + j, prev + k, start + k);
     }
-    prev = start; phase -= .5;
+    prev = start;
   }
-  const top = vertex(0, .185, 0, C(blue ? '#fff4be' : '#f5a319'));
+  const top = vertex(0, 0, .14, C(blue ? '#fff4be' : '#ed9b1e'));
   for (let j = 0; j < n; j++) index.push(prev + j, prev + (j + 1) % n, top);
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   g.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
   g.setIndex(index); g.computeVertexNormals();
   return g;
 }
 
+// Тонкая зелень и венчики пропускают часть света. Вся охапка рисуется
+// одним матовым материалом без нитей и карты нормалей льна.
+function wildflowerMaterial() {
+  const mat = std({ vertexColors: true, roughness: .96, side: THREE.DoubleSide }, {
+    room: true, glow: { back: .23, fwd: .12, pow: 3 },
+    fNormal: /* glsl */`{
+      vec3 up = mat3(viewMatrix) * vec3(0., 1., 0.);
+      normal = normalize(normal + up * .24);
+    }`,
+    // На общем плане соседние стебли и венчики попадают в один пиксель.
+    // Часть рассеянного света берём по всей полусфере над букетом.
+    fEnd: /* glsl */`{
+      float small = smoothstep(1.25, 4.1, length(vViewPosition));
+      vec3 soft = (.54 * diffuseColor.rgb + vec3(.205, .235, .155)) * roomE(vec3(0., .56, 0.)) * RECIPROCAL_PI;
+      outgoingLight = mix(outgoingLight, soft + .75 * reflectedLight.directDiffuse, .58 * small);
+    }`,
+  });
+  return centroidMaterial('clothWildflowers', mat);
+}
+
 /** p — центр венчика вазы. Первые пять сантиметров стеблей уходят в воду. */
 export function wildflowerBouquet(kit, p, seed) {
-  const r = rng(seed), up = V(0, 1, 0);
-  const green = () => C(r.pick(['#6c933f', '#809c41', '#779746', '#96ad49', '#63874c']));
+  const mat = wildflowerMaterial(), r = rng(seed), up = V(0, 1, 0);
+  const green = () => C(r.pick(['#86a757', '#91ac59', '#85a459', '#a3b863', '#7a9a63']));
   const orient = (g, axis, base, size = 1) => g.scale(size, size, size)
     .applyQuaternion(new THREE.Quaternion().setFromUnitVectors(up, axis))
     .translate(base.x, base.y, base.z);
@@ -614,21 +637,21 @@ export function wildflowerBouquet(kit, p, seed) {
     const handle = foot.clone().lerp(tip, .34).add(radial(a + PI / 2, r.range(-.03, .03), .002));
     const path = new THREE.CubicBezierCurve3(foot, handle, tip.clone().addScaledVector(axis, -.064), tip).getPoints(6);
     path.unshift(foot.clone().multiplyScalar(.64).setY(-.05));
-    kit.add('cloth', tube(path, t => width * (1 - .47 * t), 4, { caps: false, uvScale: [.01, 1] }), green());
+    kit.add(mat, tube(path, t => width * (1 - .27 * t), 6, { caps: false }), green());
     return path;
   }
   function blade(base, a, length, width, lift, drop) {
     const twist = r.range(-.7, .7), sweep = length * r.range(-.23, .23);
     const colors = [], tint = green();
     const g = trimPoles(sheet(2, length > .1 ? 12 : 6, (u, v) => {
-      const x = (2 * u - 1) * width * Math.sin(PI * v) ** .72;
-      const shade = (.62 + .63 * v) * (u === .5 ? 1.22 : .92);
+      const x = (2 * u - 1) * width * Math.sin(PI * v) ** .58;
+      const shade = (.75 + .37 * v) * (u === .5 ? 1.10 : .97);
       colors.push(...tint.map(c => c * shade));
       return V(x + sweep * v * v, length * v * (lift - v * drop)
-        + x * (twist + .45 * v) + Math.abs(x) * .32, length * v);
+        + x * (twist + .45 * v) + Math.abs(x) * .17, length * v);
     }, { uv: (u, v) => [u * width * 8, v * length * 4] }), 2, true, true);
     g.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-    kit.add('cloth', g.rotateY(a).translate(base.x, base.y, base.z));
+    kit.add(mat, g.rotateY(a).translate(base.x, base.y, base.z));
   }
   function leaves(path, a) {
     for (const j of [2, 3, 5]) {
@@ -651,44 +674,46 @@ export function wildflowerBouquet(kit, p, seed) {
     for (const [x, y, z, tilt, size] of daisies) {
       const tip = V(x, y, z).multiplyScalar(.01), a = Math.atan2(x, z);
       const axis = radial(a + r.range(-.52, .52), Math.sin(tilt), Math.cos(tilt));
-      leaves(stem(tip, axis, .0018), a);
-      kit.add('cloth', orient(meadowFlower(r, false), axis, tip, size * .001));
+      leaves(stem(tip, axis, .00208), a);
+      kit.add(mat, orient(meadowFlower(r, false), axis, tip, size * .001));
     }
     // Изогнутые кисти незабудок с короткими боковыми цветоножками.
     for (const [x, y, z] of [[-3, 27, 4], [2, 24, -9], [-12, 19, -5], [-8, 18, 10],
       [3, 16, 13], [12, 20, 4], [10, 15, -12], [-1, 12, -15], [-15, 13, 2], [3, 29, 0]]) {
       const tip = V(x, y, z).multiplyScalar(.01), a = Math.atan2(x, z);
       const axis = radial(a, .75, r.range(.42, 1.2)).normalize();
-      leaves(stem(tip, axis, .00142), a);
+      leaves(stem(tip, axis, .00177), a);
       const cross = radial(a + PI / 2, 1, 0), along = axis.clone().cross(cross);
       for (let i = 0; i < 6; i++) {
         const b = i * 2.4, side = cross.clone().multiplyScalar(Math.cos(b)).addScaledVector(along, Math.sin(b));
         const head = tip.clone().addScaledVector(side, .024 - .002 * i).addScaledVector(axis, .009 + .006 * i);
         const mid = tip.clone().lerp(head, .58).addScaledVector(up, -.004);
-        kit.add('cloth', tube([tip, mid, head], .00063, 3, { caps: false }), green());
+        kit.add(mat, tube([tip, mid, head], .00117, 5, { caps: false }), green());
         const normal = axis.clone().addScaledVector(side, r.range(.4, 1.1)).normalize();
-        const size = r.range(.009, .012);
-        kit.add('cloth', orient(meadowFlower(r, true), normal, head, size));
+        const size = r.range(.0098, .0128);
+        kit.add(mat, orient(meadowFlower(r, true), normal, head, size));
       }
     }
     // Поникающие травы размыкают силуэт вокруг горлышка.
-    for (let j = 0; j < 17; j++) {
+    for (let j = 0; j < 13; j++) {
       const a = 2.4 * j, len = r.range(.118, .183);
-      blade(radial(a, .018, -.006), a, len, r.range(.0025, .0053), r.range(1.83, 2.25), r.range(1.34, 2.01));
+      blade(radial(a, .018, -.006), a, len, r.range(.0047, .0074), r.range(1.83, 2.25), r.range(1.34, 2.01));
     }
     for (const [x, y, z] of [[-10, 27, 1], [6, 25, 7], [-16, 19, -9], [14, 23, -2], [1, 28, -5]]) {
       const base = V(x, y, z).multiplyScalar(.01), a = Math.atan2(x, z);
       const axis = radial(a, .58, r.range(.64, 1.22)).normalize();
-      const path = stem(base, axis, .00117);
-      blade(path[4], a + 1.12, .085, .0037, 1.4, .84);
-      const end = base.clone().addScaledVector(axis, .06);
-      kit.add('cloth', tube([base, end], .0008, 3, { caps: false }), C('#b29946'));
-      for (let i = 0; i < 14; i++) {
-        const q = base.clone().lerp(end, i / 15), dir = radial(i * 2.4, .39, 1).normalize();
-        const awn = .025 + .004 * Math.sin(3.6 * i);
-        const grain = lathe([[0, 0], [.0029, .006], [.00048, .014], [0, awn]], 4, { uvScale: [.06, .09] });
+      const path = stem(base, axis, .00185);
+      blade(path[4], a + 1.12, .085, .0056, 1.4, .84);
+      // Перекрывающиеся округлые зёрна образуют мягкую веретенообразную метёлку.
+      const end = base.clone().addScaledVector(axis, .055);
+      kit.add(mat, tube([base, end], .00145, 5, { caps: false }), C('#bdab65'));
+      for (let i = 0; i < 12; i++) {
+        const t = i / 11, q = base.clone().lerp(end, t);
+        const dir = radial(i * 2.4, .39 * (1 - t * t), 1).normalize();
+        const d = .0036 + .001 * Math.sin(t * PI);
+        const grain = lathe([[0, 0], [d, .006], [d * .81, .012], [0, .018]], 6);
         grain.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(up, dir));
-        kit.add('cloth', orient(grain, axis, q), C(r.pick(['#dbb655', '#e6c478', '#cfaa5a'])));
+        kit.add(mat, orient(grain, axis, q), C(r.pick(['#dbb655', '#e6c478', '#cfaa5a'])));
       }
     }
   });

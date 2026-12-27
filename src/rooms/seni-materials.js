@@ -22,7 +22,7 @@ function surface(name, roughness, strength, tile = true) {
 
 // Одна программа для вощёного ореха, старого дуба и крашеной сосны.
 // Окна дают мягкий блик непосредственно на старой отделке.
-function timber(name, relief, filter = .83) {
+function timber(name, relief, filter = .26) {
   const material = std({
     map: texture(name), normalMap: texture(name, '-n'), roughnessMap: texture(name, '-r'),
     normalScale: new THREE.Vector2(relief, relief), vertexColors: true, side: THREE.DoubleSide,
@@ -62,6 +62,27 @@ function timber(name, relief, filter = .83) {
         roughnessFactor = specAA(max(.32, roughnessFactor), grain.xy);
       }`);
     compile(shader);
+  };
+  return material;
+}
+
+// Латунь на коже. У кромки пряжки центр пикселя может лежать за
+// пределами грани. Берём нормаль внутри покрытия MSAA и расширяем
+// блик там, где на один пиксель приходится заметная часть скругления.
+function agedBrass() {
+  const material = std({ vertexColors: true, metalness: .83, roughness: .68 }, {
+    room: true, gloss: true,
+    fNormal: /* glsl */`{
+      vec3 dx = dFdx(normal), dy = dFdy(normal);
+      float variance = min(.28, .36 * (dot(dx, dx) + dot(dy, dy)));
+      roughnessFactor = sqrt(sqrt(pow(roughnessFactor, 4.) + variance));
+    }`,
+  });
+  const compile = material.onBeforeCompile;
+  material.onBeforeCompile = shader => {
+    compile(shader);
+    for (const stage of ['vertexShader', 'fragmentShader'])
+      shader[stage] = shader[stage].replace('varying vec3 vNormal;', 'centroid varying vec3 vNormal;');
   };
   return material;
 }
@@ -108,14 +129,23 @@ function ovalMirror(tMirror, uMirrorM) {
   });
 }
 
+// Цветные литографии XIX века, общественное достояние (Wikimedia Commons).
+// Л. Бишебуа, 1846–1847, File:Kreml_19vek.jpg. Паспарту и подпись добавлены.
+// Köhler’s Medizinal-Pflanzen, табл. 36 и 43, сканы BHL на Flickr 7118319535 и 7118321853.
+const print = (name, color) => std({ map: texture(name, '', false), color, roughness: .94 }, { room: true });
+
 export function createSeniMaterials(tex, matrix) {
   return {
     seniMirror: ovalMirror(tex, matrix),
     // У сосны плотнее волокна поперёк доски. Расширяем фильтр только
     // при уменьшении, чтобы вблизи сохранялся след кисти.
     seniPanel: timber('panel', .70, 1.75),
-    seniWood: timber('wood', .50),
-    seniOak: timber('oak', .65),
+    seniWood: timber('wood', .92),
+    seniOak: timber('oak', 1.08),
+    seniBrass: agedBrass(),
+    seniEngraving: print('engraving', 0xfffbf8),
+    seniCherry: print('wall-cherry', 0xe5efff),
+    seniRaspberry: print('wall-raspberry', 0xe5efff),
     seniLinen: surface('linen', .92, [.65, .65]),
     seniFringe: std({
       map: texture('fringe', '', false), vertexColors: true, roughness: .94,
@@ -124,6 +154,6 @@ export function createSeniMaterials(tex, matrix) {
     seniHide: surface('hide', .49, [.5, .5]),
     seniWicker: surface('wicker', .76, [.84, .84]),
     seniStraw: surface('straw', .80, [.5, .8]),
-    seniMat: surface('mat', .93, [.85, .85], false),
+    seniMat: surface('mat', .96, [.72, .72], false),
   };
 }

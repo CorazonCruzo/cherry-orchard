@@ -7,14 +7,13 @@ import { ANISO, canvas, tex } from '../world/textures.js';
 import { R } from './materials.js';
 import { AT, sheet_ } from './textures.js';
 
-function texture(url, colorSpace, repeat, wrapT = THREE.RepeatWrapping) {
+function texture(url, colorSpace, repeat, wrap = THREE.RepeatWrapping) {
   const t = new THREE.TextureLoader().load(url.href);
   t.colorSpace = colorSpace;
   t.minFilter = THREE.LinearMipmapLinearFilter;
   t.magFilter = THREE.LinearFilter;
   t.anisotropy = ANISO;
-  t.wrapS = THREE.RepeatWrapping;
-  t.wrapT = wrapT;
+  t.wrapS = t.wrapT = wrap;
   if (Array.isArray(repeat)) t.repeat.set(...repeat);
   else t.repeat.setScalar(repeat);
   return t;
@@ -160,7 +159,8 @@ export function createBedMaterials() {
     texture(new URL('../../assets/bed-throw-n.webp', import.meta.url), THREE.NoColorSpace, 1, THREE.ClampToEdgeWrapping),
   ];
   const sprig = texture(new URL('../../assets/bed-sprig.webp', import.meta.url), THREE.SRGBColorSpace, 1, THREE.ClampToEdgeWrapping);
-  sprig.wrapS = THREE.ClampToEdgeWrapping;
+  const birds = texture(new URL('../../assets/nursery-art.webp', import.meta.url), THREE.SRGBColorSpace, 1, THREE.ClampToEdgeWrapping);
+  const dolls = texture(new URL('../../assets/matryoshka.webp', import.meta.url), THREE.SRGBColorSpace, 1, THREE.ClampToEdgeWrapping);
 
   // Одна программа для всех тканей. Вышивка остаётся в координатах
   // наволочки, поверх её цвета и складок. Свет на ворсе берём из комнаты.
@@ -174,8 +174,10 @@ export function createBedMaterials() {
         uSprig: { value: embroidered }, tThread: { value: sprig },
         uGround: { value: new THREE.Color('#91b0b0') },
         uClothGain: { value: gain }, uNap: { value: nap },
+        // Для тонкой саржи сдвигаем пороги фильтрации на один уровень mip.
+        uFilterArea: { value: map === wool[0] ? 4 : 1 },
       },
-      fPars: 'uniform bool uSprig; uniform sampler2D tThread; uniform vec3 uGround; uniform float uClothGain, uNap;',
+      fPars: 'uniform bool uSprig; uniform sampler2D tThread; uniform vec3 uGround; uniform float uClothGain, uNap, uFilterArea;',
       fEnd: /* glsl */`{
         vec3 sun = gR.yzw + gG.yzw + gB.yzw;
         float facing = dot(inverseTransformDirection(normal, viewMatrix), sun) / max(length(sun), .0001);
@@ -193,7 +195,7 @@ export function createBedMaterials() {
         vec2 dx = dFdx(vMapUv), dy = dFdy(vMapUv);
         vec2 size = vec2(textureSize(map, 0));
         float area = abs(dx.x * dy.y - dx.y * dy.x) * size.x * size.y;
-        float footprint = 1. + .77 * smoothstep(1.55, 6., area);
+        float footprint = 1. + .77 * smoothstep(1.55, 6., area * uFilterArea);
         vec2 sx = dx * footprint, sy = dy * footprint;
         diffuseColor *= textureGrad(map, vMapUv, sx, sy);
         diffuseColor.rgb *= uClothGain;
@@ -216,6 +218,11 @@ export function createBedMaterials() {
   }
   return {
     wood_bed: wood,
+    nurseryArt2: std({ map: birds, roughness: .84 }, { room: true }),
+    matryoshka: phys({
+      map: dolls, vertexColors: true, roughness: .58,
+      clearcoat: .18, clearcoatRoughness: .4,
+    }, { room: true, gloss: true }),
     toy_mohair: fabric(mohair, .65, 1.09, .83),
     toy_linen: fabric(flax, .65, 1.16, .31),
     book_bed: std({ map: fairyTaleSpread(), roughness: .81 }, { room: true }),
@@ -228,10 +235,11 @@ export function createBedMaterials() {
   };
 }
 
-// В инспекторе Kit.build синхронно читает R. Ограничиваем подстановку
-// сборкой трёх частей кровати. Экспорт сеток в Node не загружает карты.
+// В инспекторе Kit.build читает R при сборке каждой части детской, включая
+// шкаф и картины. После сборки возвращаем R. В Node карты не загружаем.
 export function withBedMaterials(build) {
-  if (typeof document === 'undefined') return build();
+  // Кровать можно собрать и отдельно, и внутри уже подготовленной детской.
+  if (typeof document === 'undefined' || Object.hasOwn(R, 'nurseryArt2')) return build();
   const bed = createBedMaterials(), original = Object.getOwnPropertyDescriptors(R);
   try {
     for (const [bin, value] of Object.entries(bed)) {

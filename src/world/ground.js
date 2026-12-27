@@ -130,11 +130,14 @@ function meadowClumpGeo(planes = 3, w = .58, h = .45, lean = .055) {
   return g;
 }
 function meadowClumpMaterial(map, { lowForb = false, far = false } = {}) {
-  return lamb({ map, alphaTest: lowForb ? .32 : .28, alphaToCoverage: true, side: THREE.DoubleSide, color: 0xffffff }, {
-    vPars: 'attribute vec4 aG; varying vec3 vG; varying float vTip;',
-    vUv: 'vec2(floor(aG.y * 4.) * .25 + .004 + uv.x * .242, .004 + uv.y * .992)',
+  // Четыре пробы сохраняют форму вытянутого листа на скользящем луче.
+  map.anisotropy = 4;
+  return lamb({ alphaToCoverage: true, side: THREE.DoubleSide }, {
+    uniforms: { tMeadow: { value: map } },
+    vPars: 'attribute vec4 aG; varying vec3 vG, vBlade;',
     vMain: /* glsl */`
       { vec3 ip = instanceMatrix[3].xyz; float t = uv.y, s = swayAt(ip.xz), th = uWind.z, ph = aG.w * 6.283185;
+        vBlade = vec3(uv, floor(aG.y * 4.));
         float wave = sin(dot(ip.xz, uWind.xy) * 1.45 - uWind.w * 2.15 + ph * .45);
         float ang = clamp((s * ${lowForb ? '.32' : '.56'} + th * ${lowForb ? '.08' : '.14'} * wave) * (.76 + .44 * aG.z), 0., ${lowForb ? '.44' : '.80'}) * t * t;
         float h = max(position.y, 0.);
@@ -144,16 +147,38 @@ function meadowClumpMaterial(map, { lowForb = false, far = false } = {}) {
         mat3 im = mat3(instanceMatrix);
         vec3 invScale2 = vec3(dot(im[0], im[0]), dot(im[1], im[1]), dot(im[2], im[2]));
         transformed += transpose(im) * (o * length(im[1])) / invScale2;
-        vTip = t; vG = vec3(aG.x, aG.z, clamp(s + wave * .18 * th, 0., 1.4)); }`,
-    leaf: true, glow: { back: lowForb ? .10 : .14, fwd: lowForb ? .15 : .20, pow: 3.8 }, soft: true, hemi: '(.42 + .58*vTip)', shade: !far,
-    dew: (lowForb || far) ? null : '(.015 + .075*vTip*vTip)*(1. - smoothstep(1.4, 3.2, length(vWPos - cameraPosition)))', dewUV: 'vWPos.xz * 10. + vec2(vTip * 3., vG.y * 8.)',
-    fPars: 'varying vec3 vG; varying float vTip;',
+        vG = vec3(aG.x, aG.z, clamp(s + wave * .18 * th, 0., 1.4)); }`,
+    leaf: true, glow: { back: lowForb ? .10 : .14, fwd: lowForb ? .15 : .20, pow: 3.8 }, soft: true, hemi: '(.42 + .58*vBlade.y)', shade: !far,
+    dew: (lowForb || far) ? null : '(.015 + .075*vBlade.y*vBlade.y)*(1. - smoothstep(1.4, 3.2, length(vWPos - cameraPosition)))', dewUV: 'vWPos.xz * 10. + vec2(vBlade.y * 3., vG.y * 8.)',
+    fPars: 'uniform sampler2D tMeadow; varying vec3 vG, vBlade;',
     fColor: /* glsl */`{
+      // Отпечаток пикселя на отдельной четверти атласа. На косых карточках
+      // узкие травинки становятся меньше пикселя раньше, чем на фронтальных.
+      vec2 dx = dFdx(vBlade.xy), dy = dFdy(vBlade.xy);
+      float texels = float(textureSize(tMeadow, 0).y);
+      float area = abs(dx.x * dy.y - dx.y * dy.x);
+      float footprint = max(sqrt(area), .45 * max(length(dx), length(dy))) * texels;
+      float thin = smoothstep(1.35, 6., footprint);
+      float radius = mix(1.10, ${lowForb ? '1.95' : '3.05'}, thin);
+      vec2 scale = vec2(.242, .992);
+      float guard = min(.24, radius * (abs(dx.x) + abs(dy.x)));
+      vec2 uv = vec2(clamp(vBlade.x, guard, 1. - guard), vBlade.y);
+      vec2 st = vec2(.25 * vBlade.z, 0.) + .004 + uv * scale;
+      vec4 blade = textureGrad(tMeadow, st, dx * scale * radius, dy * scale * radius);
+      // Мип уже содержит долю покрытия. Второй порог по fwidth(alpha)
+      // менялся от кадра к кадру даже на неподвижном лугу.
+      float edge = min(vBlade.x, 1. - vBlade.x);
+      diffuseColor.a = smoothstep(.03, .77, blade.a) * smoothstep(0., max(.04, guard), edge);
+      if (diffuseColor.a < .04) discard;
+      // У тёмных прорезей в исходной траве есть почти чёрные непрозрачные
+      // тексели. В мелком пучке их подсвечивают соседние листья.
+      vec3 leaf = max(blade.rgb, vec3(.014, .020, .005));
+      diffuseColor.rgb = mix(leaf, vec3(.087, .110, .042), .22 * thin);
       // Приглушённая природная подмосковная палитра без кислотно-зелёных пятен у дорожки
       vec3 tint = mix(${lowForb ? 'vec3(.70, .77, .60)' : 'vec3(.72, .81, .64)'}, ${lowForb ? 'vec3(.88, .86, .70)' : 'vec3(.92, .90, .74)'}, vG.x);
-      float baseAO = mix(.68, .94, smoothstep(0., .74, vTip));
+      float baseAO = mix(.68, .94, smoothstep(0., .74, vBlade.y));
       float far = smoothstep(2.8, 12.5, length(vWPos - cameraPosition));
-      vec3 c = diffuseColor.rgb * tint * mix(baseAO, mix(.80, .91, vTip), far) * (1. + vG.z * .025 * vTip);
+      vec3 c = diffuseColor.rgb * tint * mix(baseAO, mix(.80, .91, vBlade.y), far) * (1. + vG.z * .025 * vBlade.y);
       diffuseColor.rgb = c;
     }`,
   });

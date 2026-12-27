@@ -634,7 +634,10 @@ function woolThrow(k) {
     p.y = book.press(p.x, z, p.y) - .014 * (sin(b / 2) ** 2 + cos(a / 2) ** 2) * (1 - fall);
     return p;
   }
-  const g = sheet(nx, nz, point, { uv: (u, v) => [2.55 * u + .02, v] });
+  // У шали единая кайма по периметру. С обеих сторон оставляем
+  // запас на перегиб ткани и возвращаем рисунок на торец.
+  const shawlU = u => .03 + .94 * u;
+  const g = sheet(nx, nz, point, { uv: (u, v) => [shawlU(u), v] });
   shaded(g, C('#fffaf1'), (i, p, uv) => {
     const v = uv.getY(i), u = i % (nx + 1) / nx;
     const fall = smooth(.46, .168, u);
@@ -657,7 +660,7 @@ function woolThrow(k) {
       const p = point(edge, v);
       const curve = .006 * sin(t * TAU) ** 2 - .004 * bell((t - .5) / .12);
       return p.add(V((edge ? 1 : -1) * (curve - .013 * t), -.027 * t, 0));
-    }, { uv: (v, t) => [.02 + 2.55 * edge + (edge ? 1 : -1) * .048 * t, v] });
+    }, { uv: (v, t) => [shawlU(edge) + (edge ? 1 : -1) * .018 * t, v] });
     shaded(lip, C('#ffe8cb'), i => {
       const t = Math.floor(i / (nz + 1)) / 6;
       return .94 - .44 * bell((t - .5) / .126) - .29 * t;
@@ -666,7 +669,7 @@ function woolThrow(k) {
   }
 
   // Узел, перехват и пышный веер свободных концов из меланжевой пряжи.
-  const tassels = [C('#e8d7b9'), C('#c59a7d'), C('#efe2ca'), C('#92aaa0')];
+  const tassels = [C('#e6cda7'), C('#b47469'), C('#d9b587'), C('#91a0aa')];
   for (let i = 0; i < 34; i++) {
     const v = .125 + .815 * (i + .5) / 34;
     const row = Math.floor(v * nz);

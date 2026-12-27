@@ -6,10 +6,11 @@ import * as THREE from 'three';
 import { occupy, room, opening } from './plan.js';
 import { C, bar, run, frame, fielded, plane, onSheet, V, put, lathe, tube, sheet, sawn, shelfOfBooks, lerp, TAU, Kit } from './kit.js';
 import { AT, CLOTH_AT } from './textures.js';
-import { BRASS, squircle, ball, plainChair, table, naturalCurtain, rod, picture, blossomBranch, flameGeo, chimney } from './furnish.js';
+import { BRASS, squircle, ball, plainChair, table, naturalCurtain, rod, picture, blossomBranch, flameGeo, chimney, trimPoles } from './furnish.js';
 import { HORSE_AT, HORSE_RY, rockingHorseLive } from './rocking-horse.js';
 export { HORSE_AT, HORSE_RY, rockingHorseLive };
 import { buildNurseryBed } from './nursery-bed.js';
+import { withBedMaterials } from './bed-materials.js';
 import { rng, smooth } from '../core/util.js';
 
 const PI = Math.PI, r = rng(831);
@@ -62,6 +63,33 @@ function miterCornice(profile, halfW, depth, y0) {
 export const NIGHT_AT = [-7.086, 1.08, 3.30];
 export const TOP_AT = [-4.16, 0, 4.18];
 export const YULA_AT = [-4.68, 0, 3.74];
+
+/** Три сестры с вишнями и маками. Радиус и высота даны в долях роста куклы. */
+function matryoshkas(kit) {
+  const profile = [
+    [0, 0], [.16, 0], [.178, .005], [.181, .018], [.207, .068], [.24, .16],
+    [.255, .228], [.26, .294], [.256, .366], [.246, .43],
+    [.244, .436], [.238, .441], [.244, .446], // проточка на стыке половинок
+    [.241, .46], [.219, .523], [.188, .584], [.181, .607], [.182, .628],
+    [.202, .68], [.214, .73], [.216, .787], [.205, .842], [.185, .892],
+    [.152, .936], [.11, .97], [.056, .993], [0, 1],
+  ];
+  // У каждой своя круговая роспись. Шов за спиной, V привязан к высоте на токарном профиле.
+  function doll(x, z, yaw, h, sides, [left, top, width, height]) {
+    const g = trimPoles(lathe(profile, sides, { start: -PI }), sides, true, true);
+    const { position, uv, normal } = g.attributes;
+    for (let j = 0; j < uv.count; j++) {
+      const y = position.getY(j);
+      uv.setXY(j, (left + width * uv.getX(j)) / 512, 1 - (top + height * (1 - y)) / 512);
+      if (y === 1) normal.setXYZ(j, 0, 1, 0);
+    }
+    // Верх 18-мм полки на 1 мм ниже отметки Y(1) для книг.
+    kit.add('matryoshka', put(g.scale(h, h, h), [x, -.001, z], [0, yaw, 0]));
+  }
+  doll(-.305, .047, .10, .130, 28, [4, 4, 440, 272]);
+  doll(-.245, .060, -.15, .088, 24, [4, 284, 248, 184]);
+  doll(-.360, .089, .26, .056, 20, [260, 284, 168, 136]);
+}
 
 /** «Дорогой, многоуважаемый шкаф!» — благородный русский усадебный книжный шкаф-витрина XIX века
  * из тёплого ореха с глубокой тёмно-ореховой дощатой задней стенкой, правильными пропорциями,
@@ -230,11 +258,7 @@ function dearCupboard(kit, x, z) {
       if (i === 1) {
         kit.at([.18, 0, 0], 0, () => shelfOfBooks(kit, .82, r, { h: [.18, .25], d: .155, AT, gap: .10 }));
         keepsakeRound(-.43, .084, .112, '#9eaec0');
-        // Расписная деревянная игрушка-матрёшка на полке
-        kit.at([-.26, 0, .035], .2, () => {
-          kit.add('paint', lathe([[0, 0], [.024, 0], [.032, .028], [.030, .058], [.020, .076], [.023, .094], [.016, .112], [0, .118]], 18), C('#c85a4a'));
-          kit.add('paint', ball(.014, [0, .095, .012], 10), C('#eddcc6'));
-        });
+        matryoshkas(kit);
       }
       if (i === 2) {
         kit.at([-.04, 0, 0], 0, () => shelfOfBooks(kit, 1.00, r, { h: [.17, .25], d: .155, AT, gap: .14, series: .55 }));
@@ -700,12 +724,17 @@ export function yulaLive(R) {
 }
 
 export function buildNursery(kit, onPart = null) {
+  if (onPart) return withBedMaterials(() => assembleNursery(kit, onPart));
+  assembleNursery(kit);
+}
+
+function assembleNursery(kit, onPart) {
   const R = room('nursery');
-  const part = (name, fn) => (onPart ? onPart(name, fn) : fn(kit));
+  const part = onPart ?? ((name, fn) => fn(kit));
 
   part('Cupboard', k => dearCupboard(k, -4.38, R.z0 + .025));
   // Резная дореволюционная деревянная детская кровать с пухлыми подушками, текстилем Зорвед и старинными игрушками (0 врезания в стены!)
-  buildNurseryBed(kit, onPart ? part : null);
+  buildNurseryBed(kit, onPart);
   // Контактная тень в карте floorAO под полозьями лошадки и игрушками
   occupy(HORSE_AT[0], HORSE_AT[2], .34, .92, { ry: HORSE_RY, y0: .004, y1: .62, walk: false });
   occupy(TOP_AT[0], TOP_AT[2], .12, .12, { y0: .003, y1: .12, walk: false });
@@ -860,11 +889,11 @@ export function buildNursery(kit, onPart = null) {
     });
   });
 
-  // ── Картина нашей усадьбы (акварель Astra) и вышивка в пяльцах в изящном тонком старинном багете ──
+  // Акварели усадьбы и лазоревок на цветущей вишне, вышивка в пяльцах.
   part('Wall_Pictures', k => {
     picture(k, [R.x0 + .012, 1.66, 4.96], PI / 2, .48, .36, null, { art: 'estateArt', k: .24, gilt: C('#88603c'), bin: 'wood', slip: BRASS, lean: .015 });
     embroideryHoop(k, R.x0 + .012, 1.60, 5.64, PI / 2);
-    picture(k, [-5.75, 1.62, R.z1 - .010], PI, .34, .27, AT.engraving, { k: .22, gilt: C('#785232'), bin: 'wood', slip: BRASS, lean: .015 });
+    picture(k, [-5.75, 1.62, R.z1 - .010], PI, .34, .27, null, { art: 'nurseryArt2', k: .22, gilt: C('#785232'), bin: 'wood', slip: BRASS, lean: .015 });
   });
 }
 

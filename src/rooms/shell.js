@@ -2,10 +2,11 @@
 // окно кабинета и задняя стена с окошком кухни.
 import * as THREE from 'three';
 import { ROOMS, OPENINGS, DOORS, T, room, inner, occupy, opening } from './plan.js';
-import { Kit, C, bar, run, frame, fielded, plane, panelDoor, knob, onSheet, lathe, put, tube, sheet, sawn, merge, mesh, V, TAU, lerp } from './kit.js';
+import { centroidMaterial, Kit, C, bar, run, frame, fielded, plane, panelDoor, knob, onSheet, lathe, put, tube, sheet, sawn, merge, mesh, V, TAU, lerp } from './kit.js';
 import { PARQUET } from './textures.js';
 import { M } from '../world/materials.js';
 import { std } from '../render/shading.js';
+import { wood } from '../world/textures.js';
 
 const PI = Math.PI, IVORY = C('#e2dac6'), WHITE = C('#ece7da'), CREAM = C('#d9d0b8'), LIME = C('#e8e4d8'), OAKDARK = C('#4a2a17');
 const ARCH = [[0, 0], [0, .024], [.010, .028], [.066, .028], [.074, .038], [.096, .038], [.110, .022], [.110, 0]], CORNICE = [[0, -.19], [.018, -.185], [.018, -.160], [.044, -.134], [.052, -.100], [.090, -.062], [.128, -.044], [.128, -.024], [.150, -.016], [.150, .02]], SKIRT = [[.018, 0], [.018, .125], [.012, .142], [.004, .156], [0, .158]], RAIL = [[.012, -.05], [.022, -.044], [.022, -.020], [.044, -.008], [.044, .010], [.012, .016]];
@@ -25,30 +26,47 @@ const piers = (w, H, sill = H) => { const out = []; let x = w.x0; for (const c o
 function paper(kit, r, bin, color) {
   for (const w of walls(r)) kit.at(w.o, w.ry, () => { const q = (a, b, y0, y1) => { if (b - a > .005 && y1 - y0 > .005) kit.add(bin, plane(b - a, y1 - y0, (a + b) / 2, (y0 + y1) / 2, 0), color); }; const e = .07, top = r.h + .08; let x = w.x0 - e; for (const c of w.cut) { const a = c.x - c.w / 2, b = c.x + c.w / 2; q(x, a, 0, top); if (c.y0) q(a, b, 0, c.y0); q(a, b, c.y1, top); x = b; } q(x, w.x1 + e, 0, top); }); // края уходят в толщу стен: солнцу не за что зацепиться
 }
-function openings(kit, r, tone, { sill = 'paint', arch = ARCH } = {}) { // откосы, подоконники, наличники, коробки дверей
+// Наличник между столовой и сенями. За широкой полкой плавный валик,
+// с внешней стороны скос доходит до обшивки стены.
+const ENTRY_ARCH = [[0, 0], [.003, .012], [.008, .023], [.016, .027], [.050, .027],
+  [.060, .028], [.075, .036], [.084, .038], [.094, .035], [.103, .025], [.110, 0]];
+
+// Масляная краска сохраняет волокно сосны. Узкие сколы исчезают
+// с уменьшением рисунка, без резкой отсечки по альфе древесины.
+function entryPaint() {
+  return centroidMaterial('paintEntry', std({ map: wood().map, roughness: .82, vertexColors: true }, {
+    room: true,
+    fColor: `{
+      vec2 span = fwidth(vMapUv) * vec2(textureSize(map, 0));
+      float wear = (1. - smoothstep(.06, .30, diffuseColor.a)) * (1. - smoothstep(1., 5., max(span.x, span.y)));
+      vec3 pine = diffuseColor.rgb / vec3(.285, .180, .108);
+      diffuseColor.rgb = mix(vec3(.89 + .15 * diffuseColor.a), pine, .06 + .34 * wear);
+    }`,
+  }));
+}
+
+function openings(kit, r, tone, { sill = 'paint', arch = ARCH, enamel } = {}) { // откосы, подоконники, наличники, коробки дверей
   for (const w of walls(r)) kit.at(w.o, w.ry, () => { for (const c of w.cut) {
     const h = c.y1 - c.y0, cy = (c.y0 + c.y1) / 2;
-    const casing = frame(arch, c.w, h, { x: c.x, y: cy, open: !c.win });
+    const entry = c.d && (c.d.a === 'seni' || c.d.b === 'seni');
+    const casing = frame(entry ? ENTRY_ARCH : arch, c.w, h, { x: c.x, y: cy, open: !c.win, smooth: entry });
     // На стороне сеней красим сам наличник в тон вагонке.
     // Коробка ниже сохраняет общий с соседней комнатой профиль.
     if (r.id === 'seni' && c.d) {
       const uv = casing.attributes.uv;
       for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getY(i) / .80, uv.getX(i) / 1.25);
       kit.add('seniPanel', casing, tone.map(x => x * 1.12));
-    } else kit.add('paint', casing, tone);
+    } else kit.add(entry ? enamel : 'paint', casing, tone);
     if (c.o) { const porch = c.o.id === 'porch', D = porch ? .112 : c.D - .055, k = porch ? .004 : c.k; if (c.win) { kit.add('plaster', frame([[-k, -D], [0, 0]], c.w, h, { x: c.x, y: cy }), LIME); kit.add(sill, bar(c.w + .20, .034, D + .11, [c.x, c.y0 + .004, -D / 2 + .055], [0, 0, 0], .010), tone); kit.add('paint', bar(c.w + .12, .07, .022, [c.x, c.y0 - .050, .013]), tone); }
       else for (const s of [-1, 1]) { const g = sheet(1, 1, (u, v) => V(c.x + s * (c.w / 2 - k * u), c.y0 + v * h, -D * u), { uv: (u, v) => [v * h, u * D] }); kit.add('plaster', s < 0 ? flipIf(g) : g, LIME); } if (!c.win) kit.add('plaster', put(plane(c.w, D, 0, 0, 0), [c.x, c.y1, -D / 2], [PI / 2, 0, 0]), LIME); }
-    else if (c.d && (c.d.a === 'seni' || c.d.b === 'seni')) {
-      // Две открытые половины сходятся единственным ребром в середине
-      // перегородки. Притвор выступает на 8 мм, у наличника профиль
-      // заканчивается ровно в (0, 0). Запилы стоек и притолоки общие.
+    else if (entry) {
+      // Общий притвор по оси стены. Обе половины у шва имеют одинаковую
+      // касательную, а их запилы сходятся с внутренним ребром наличника.
       const seam = -T / 2;
-      const jamb = r.id === 'seni'
-        ? [[-.030, seam], [-.032, seam + .002], [-.032, seam + .013], [-.030, seam + .015],
-           [-.024, seam + .015], [-.024, -.003], [-.021, 0], [0, 0]]
-        : [[-.030, seam], [-.024, seam + .002], [-.024, -.003], [-.021, 0], [0, 0]];
-      kit.add('paint', frame(jamb, c.w, h, { x: c.x, y: cy, open: true }), tone);
-      kit.add('paint', bar(c.w + .30, .045, .055, [c.x, h + .135, .026], [0, 0, 0], .008), tone);
+      const jamb = [[-.032, seam], [-.032, seam + .011], [-.030, seam + .018],
+        [-.024, seam + .027], [-.024, -.013], [-.021, -.006], [-.012, -.0015], [0, 0]];
+      kit.add(enamel, frame(jamb, c.w, h, { x: c.x, y: cy, open: true, smooth: true }), tone);
+      kit.add(enamel, bar(c.w + .30, .045, .066, [c.x, h + .110 + .045 / 2, .020], [0, 0, 0], .009), tone);
     }
     else { // коробка в перегородке: половину толщины закрывает каждая комната
       for (const s of [-1, 1]) kit.add('paint', bar(.030, h, T + .01, [c.x + s * (c.w / 2 - .013), h / 2, -T / 2]), tone); kit.add('paint', bar(c.w, .030, T + .01, [c.x, h - .013, -T / 2]), tone); kit.add('paint', bar(c.w + .30, .045, .055, [c.x, h + .135, .026], [0, 0, 0], .008), tone); } } });
@@ -70,7 +88,7 @@ function rosette(kit, x, y, z, R = .52) {
   kit.add('plaster', put(lathe([[R, 0], [R, .012], [R * .94, .026], [R * .88, .022], [R * .84, .010], [R * .52, .012], [R * .49, .030], [R * .43, .034], [R * .40, .016], [R * .16, .020], [R * .13, .046], [R * .05, .058], [0, .058]], 32), [x, y, z], [PI, 0, 0]), WHITE); const g = [];
   for (let i = 0; i < 16; i++) { const a = i * TAU / 16, l = R * .30; g.push(put(sheet(3, 4, (u, v) => { const q = u * 2 - 1, wv = Math.sin(Math.min(1, v * 1.15) * PI) * .5 + .12 * (1 - v); return V(q * wv * R * .19, .010 + .020 * Math.sin(v * PI) + .007 * (1 - q * q) - .004 * Math.abs(Math.sin(v * 14)) * Math.abs(q), R * .53 + v * l); }, { up: true }), [x, y, z], [PI, a, 0])); if (i % 2) g.push(put(new THREE.SphereGeometry(R * .024, 6, 5), [x + Math.sin(a) * R * .86, y - .022, z + Math.cos(a) * R * .86])); } for (let i = 0; i < 8; i++) { const a = i * TAU / 8; g.push(put(sheet(3, 4, (u, v) => { const q = u * 2 - 1; return V(q * Math.sin(v * PI * .92 + .1) * R * .075, .020 + .018 * Math.sin(v * PI), R * .15 + v * R * .22); }, { up: true }), [x, y, z], [PI, a, 0])); } kit.add('plaster', g, WHITE);
 }
-const leafAt = (kit, x, z, ry, w, tone, rows) => kit.at([x, .006, z], ry, () => { kit.add('paint', panelDoor(w - .012, 2.165, .042, rows), tone); kit.add('metal', [...knob(w - .06, 1.0, .021, 1), ...knob(w - .06, 1.0, -.021, -1)], C('#a07a3c')); for (const y of [.25, 1.9]) kit.add('metal', put(new THREE.CylinderGeometry(.008, .008, .09, 8), [0, y, .024]), C('#7a5c30')); });
+const leafAt = (kit, x, z, ry, w, tone, paint = 'paint') => kit.at([x, .006, z], ry, () => { kit.add(paint, panelDoor(w - .012, 2.165), tone); kit.add('metal', [...knob(w - .06, 1.0, .021, 1), ...knob(w - .06, 1.0, -.021, -1)], C('#a07a3c')); for (const y of [.25, 1.9]) kit.add('metal', put(new THREE.CylinderGeometry(.008, .008, .09, 8), [0, y, .024]), C('#7a5c30')); });
 const threshold = (kit, d, tone) => kit.add('wood', d.axis === 'x' ? bar(T + .05, .014, d.w, [d.at, .004, d.c], [0, 0, 0], .005) : bar(d.w, .014, T + .05, [d.c, .004, d.at], [0, 0, 0], .005), tone);
 
 // Сосна под масляной краской. У стыка двух досок V-паз глубиной 5 мм
@@ -147,15 +165,16 @@ function lining(kit, wall, a, b, h, panel, trim) {
 
 export function buildShell(kits) {
   const { dining: D, kitchen: K, seni: S, nursery: N, study: B } = kits, rd = room('dining'), rk = room('kitchen'), rs = room('seni'), rn = room('nursery'), rb = room('study');
+  const enamel = entryPaint();
   // Столовая: светлая буазери, дамаск, розетка
-  floor(D, rd, 'parquet', herring); paper(D, rd, 'damask'); dado(D, rd, .92, 'paint', IVORY); openings(D, rd, IVORY); cornice(D, rd); ceiling(D, rd); rosette(D, 2.35, rd.h, 5.05); for (const w of walls(rd)) D.at(w.o, w.ry, () => D.add('paint', run([[0, -.022], [.014, -.016], [.018, 0], [.006, .012], [0, .014]], w.x0, w.x1, { y: 2.86 }), IVORY));
+  floor(D, rd, 'parquet', herring); paper(D, rd, 'damask'); dado(D, rd, .92, 'paint', IVORY); openings(D, rd, IVORY, { enamel }); cornice(D, rd); ceiling(D, rd); rosette(D, 2.35, rd.h, 5.05); for (const w of walls(rd)) D.at(w.o, w.ry, () => D.add('paint', run([[0, -.022], [.014, -.016], [.018, 0], [.006, .012], [0, .014]], w.x0, w.x1, { y: 2.86 }), IVORY));
   // Кухня: белёные стены, скоблёный пол, тяжёлая балка
   floor(K, rk, 'bricks', (x, z) => [z, x]); paper(K, rk, 'plaster', LIME); skirting(K, rk, 'paint', C('#a9a088')); openings(K, rk, C('#cfc6ae')); ceiling(K, rk, C('#d8d2c0')); K.add('raw', bar(rk.x1 - rk.x0, .20, .20, [(rk.x0 + rk.x1) / 2, rk.h - .10, 9.5], [0, 0, 0], .012), C('#8a7256'));
   // Сени. Нижний простенок под окном уже расширен в piers на 108 мм.
   floor(S, rs, 'boardsSeni', (x, z) => [x, z]);
   paper(S, rs, 'plaster', C('#ddd9d4'));
   const SENI_PANEL = C('#7b928b'), SENI_TRIM = C('#6c827b');
-  openings(S, rs, SENI_TRIM);
+  openings(S, rs, SENI_TRIM, { enamel });
   for (const w of walls(rs)) S.at(w.o, w.ry, () => {
     for (const [a0, b0, h] of piers(w, 1.36)) {
       const cutL = w.cut.some(c => Math.abs(c.x + c.w / 2 - a0) < .01) && h > 1.3;
@@ -183,7 +202,7 @@ export function buildShell(kits) {
   // Кабинет: в едином светлом дачном духе дома — светлые панели до пояса, выцветшая шалфейная полоса, тёплый паркет
   floor(B, rb, 'parquetDark', herring); paper(B, rb, 'stripes'); dado(B, rb, .96, 'paint', IVORY, { cell: .60, rows: 1 }); openings(B, rb, IVORY); cornice(B, rb, WHITE); ceiling(B, rb, WHITE);
   // Двери
-  const d = (a, b) => DOORS.find(q => q.a === a && q.b === b), g = w => w * PI / 180; { const q = d('dining', 'nursery'); leafAt(D, -1.305, q.c + q.w / 2, g(-84), q.w, IVORY); threshold(D, q, C('#6b4526')); } { const q = d('dining', 'study'); leafAt(B, -1.535, q.c + q.w / 2, g(-96), q.w, IVORY); threshold(D, q, C('#6b4526')); } { const q = d('dining', 'seni'); leafAt(D, 4.865, q.c - q.w / 2, g(97), q.w, IVORY); threshold(D, q, C('#6b4526')); } { const q = d('dining', 'kitchen'); leafAt(D, q.c - q.w / 2, 7.865, g(113), q.w, IVORY); threshold(D, q, C('#6b4526')); occupy(1.40, 7.42, .10, .86, { ry: g(23), y1: 2, walk: false, ao: false }); } { const q = d('nursery', 'study'); leafAt(B, q.c - q.w / 2, 6.755, g(186), q.w, IVORY); threshold(N, q, C('#6b4526')); }
+  const d = (a, b) => DOORS.find(q => q.a === a && q.b === b), g = w => w * PI / 180; { const q = d('dining', 'nursery'); leafAt(D, -1.305, q.c + q.w / 2, g(-84), q.w, IVORY); threshold(D, q, C('#6b4526')); } { const q = d('dining', 'study'); leafAt(B, -1.535, q.c + q.w / 2, g(-96), q.w, IVORY); threshold(D, q, C('#6b4526')); } { const q = d('dining', 'seni'); leafAt(D, rd.x1 - .050, q.c - q.w / 2 - .014, g(97), q.w, IVORY, enamel); threshold(D, q, C('#6b4526')); } { const q = d('dining', 'kitchen'); leafAt(D, q.c - q.w / 2, 7.865, g(113), q.w, IVORY); threshold(D, q, C('#6b4526')); occupy(1.40, 7.42, .10, .86, { ry: g(23), y1: 2, walk: false, ao: false }); } { const q = d('nursery', 'study'); leafAt(B, q.c - q.w / 2, 6.755, g(186), q.w, IVORY); threshold(N, q, C('#6b4526')); }
   // Дверь на боковое крыльцо: низ глухой с цельной филёнкой на сплошном сердечнике, верх остеклён; все стойки, поперечины и переплёты строго разведены по глубине/стыкам (0 z-fighting, 0 щелей, 0 ряби!)
   {
     const q = opening('porch'), w = q.w - .03, h = 2.085, t = .044, sW = .10, pw = w - sW * 2, ph = .64, tone = SENI_TRIM;

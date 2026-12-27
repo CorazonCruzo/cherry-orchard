@@ -1,13 +1,12 @@
 // Сени (передняя): светлая чеховская передняя в духе Мелихова с дорожным сундуком и настенной вешалкой Ясной Поляны.
-// Ореховая консоль с овальным зеркалом, кувшином с цветущей вишней и подносиком для визиток; кованый дорожный сундук
+// Ореховая консоль с овальным зеркалом, кувшином с цветущей вишней и подносиком для визиток; дубовый дорожный сундук
 // с шерстяным клетчатым пледом и соломенной шляпой под окном; дубовая вешалка с летней пелериной, кружевным зонтиком,
 // ивовой корзинкой и шляпой-канотье; настенный барометр, ореховая зонтовница, кожаный саквояж с дороги,
-// старинные русские резиновые калоши с бордовой подкладкой и светлая плетёная циновка у крыльца.
+// старинные русские резиновые калоши с бордовой подкладкой, пеньковая циновка и банкетка под ботаническими листами.
 import * as THREE from 'three';
 import { occupy, room, opening } from './plan.js';
 import { C, bar, V, put, tube, sheet, sawn, lerp, TAU } from './kit.js';
-import { AT } from './textures.js';
-import { lathe, trimPoles, WALNUT, BRASS, TARNISH, SILVER, ball, picture, chain, chimney, flameGeo, blossomBranch } from './furnish.js';
+import { lathe, trimPoles, turnedWood, BRASS, TARNISH, SILVER, ball, picture, chain, chimney, flameGeo, blossomBranch } from './furnish.js';
 import { smooth, clamp } from '../core/util.js';
 
 const PI = Math.PI;
@@ -24,11 +23,11 @@ const hatGeo = (crown, dent, brim) => {
   g.computeVertexNormals(); return g;
 };
 
-// Общая текстура носиков зонтов и зонтовницы повторяется с шагом 1/1.15.
-const V_WOOD = 1 / 1.15;
-function alongUV(g, uScale = 1, vSpan = V_WOOD, uOff = 0, vOff = 0) {
+// U у черенка идёт вдоль образующей, у гнутой ручки — по длине дуги.
+// По окружности тонкой детали оставляем узкую полоску шпона.
+function alongUV(g, length = 1) {
   const uv = g.attributes.uv;
-  for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getY(i) * uScale + uOff, uv.getX(i) * vSpan + vOff);
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getY(i) * length / 1.05, .32 + uv.getX(i) * .085);
   return g;
 }
 // Мебельный шпон 105 × 65 см. Рисунок передней кромки переходит через
@@ -174,7 +173,7 @@ function walnutConsole(kit, x, z) {
   // Консоль отстоит от вагонки (x0 + .038) и оставляет просторный проход к столовой
   occupy(x + .17, z, .34, .82, { y0: 0, y1: .78, walk: false });
   kit.at([x, 0, z], PI / 2, () => {
-    const w = .82, d = .33, h = .78, walnut = C('#f3e9e0');
+    const w = .82, d = .33, h = .78, walnut = C('#f6f2f0');
     const top = board(w + .032, .024, d + .026, [0, h - .012, d / 2], .006, .54, .203);
     // Верхние два треугольника заменяем сеткой для мягких контактных
     // теней. Кромка и пласть сходятся точно по фаске, с общими UV.
@@ -215,7 +214,7 @@ function walnutConsole(kit, x, z) {
       const { position: p, uv } = leg.attributes;
       for (let i = 0; i < p.count; i++)
         uv.setXY(i, p.getY(i) / 1.05 + cut * .23, (.96 * p.getX(i) + .26 * p.getZ(i)) / .65 + .19 * cut + .158);
-      kit.add('seniWood', leg.translate(sx * .36, 0, sz), C('#ccbdae'));
+      kit.add('seniWood', leg.translate(sx * .36, 0, sz), C('#d7d0cd'));
       cut++;
     }
     kit.add('seniWood', wood, walnut);
@@ -281,7 +280,7 @@ function ovalMirror(kit, x, y, z) {
       const n = V().fromBufferAttribute(normals, i).add(V().fromBufferAttribute(normals, i + N)).normalize();
       for (const j of [i, i + N]) normals.setXYZ(j, n.x, n.y, n.z);
     }
-    kit.add('seniWood', frameGeo, C('#ad9787'));
+    kit.add('seniWood', frameGeo, C('#d9d3d0'));
     // Тонкий внутренний латунно-позолоченный ободок у самого стекла
     const giltPts = [...Array(N + 1)].map((_, i) => { const a = i / N * TAU; return [Math.cos(a) * (rx + .002), Math.sin(a) * (ry + .002), .022]; });
     kit.add('metal', tube(giltPts, .0045, 5, { closed: true }), BRASS);
@@ -401,14 +400,14 @@ function yasnayaTrunk(kit, x, z) {
   occupy(x, z + .24, .94, .46, { y0: 0, y1: .56, walk: false });
   kit.at([x, 0, z], 0, () => {
     const w = .92, d = .44, bodyH = .41, archH = .115;
-    const oakTone = C('#d7cfc7'), trimTone = C('#ad9d90');
+    const oakTone = C('#eee9e6'), trimTone = C('#c8c3bf');
     // Профиль мягкой выпуклой крышки сундука по глубине zz ∈ [0..d]
     const lidY = zz => {
       const u = clamp((zz / d) * 2 - 1, -1, 1);
       return bodyH + archH * Math.pow(Math.max(0, 1 - u * u), .72);
     };
 
-    const iron = [];
+    const fittings = [];
     const trim = [
       board(w + .022, .036, d + .022, [0, .018, d / 2], .005, .57, .72),
       board(w + .014, .032, .014, [0, .14, d + .004], .003, .05, .53),
@@ -417,7 +416,7 @@ function yasnayaTrunk(kit, x, z) {
     ];
     const wood = [board(w, bodyH, d, [0, bodyH / 2, d / 2], .005, .51, .44)];
 
-    // Свод, щёчки и железо построены по одному лекалу. Так у торцов
+    // Свод и щёчки построены по одному лекалу. Так у торцов
     // не проступают зубцы от пересечения двух слегка разных дуг.
     const n = 22, radius = w / 2 + .010;
     const arch = [], arc = [0];
@@ -444,44 +443,38 @@ function yasnayaTrunk(kit, x, z) {
     kit.add('seniOak', wood, oakTone);
     kit.add('seniOak', trim, trimTone);
 
-    // Полосы шириной 34 мм огибают выступающую обвязку крышки.
-    const strap = [[-.013, .414], [-.013, .42], [-.009, .424], [.002, .427],
-      ...arch.slice(1, -1).map(([zz, yy]) => [zz, yy + .0045]),
-      [d - .002, .427], [d + .009, .424], [d + .0145, .42], [d + .0145, .413]];
-    const band = [[-.017, -.0045], [-.017, -.001], [-.015, 0], [.015, 0], [.017, -.001], [.017, -.0045]];
-    for (const sx of [-w / 2 + .045, 0, w / 2 - .045]) {
-      iron.push(bar(.034, bodyH + .004, .014, [sx, bodyH / 2 + .002, d + .0075], [0, 0, 0], .001));
-      iron.push(sheet(band.length - 1, strap.length - 1, (u, v, i, j) => {
-        const [xx, depth] = band[i], [zz, yy] = strap[j];
-        const bend = smooth(d - .002, d + .0145, zz) - smooth(.002, -.013, zz);
-        return V(sx + xx, yy + depth * (1 - Math.abs(bend)), zz + depth * bend);
-      }));
-      // Заклёпки на передней полосе и на своде крышки
-      for (const ry of [.07, .21, .35]) iron.push(ball(.0052, [sx, ry, d + .015], 5));
-      for (const t of [.20, .50, .80]) iron.push(ball(.0052, [sx, lidY(t * d) + .0048, t * d], 5));
-    }
-    // Кованые уголки по бокам и накладной центральный замок с язычком-накладкой
+    // Короткие гнутые накладки охватывают только угол доски.
+    // Обе полки опираются на стенки между обвязками.
+    const studs = [];
     for (const s of [-1, 1]) {
-      for (const y of [.06, bodyH - .03]) {
-        iron.push(
-          bar(.055, .030, .006, [s * (w / 2 - .022), y, d + .013], [0, 0, 0], 0),
-          bar(.006, .030, .055, [s * (w / 2 + .009), y, d - .022], [0, 0, 0], 0),
+      for (const y of [.056, .376]) {
+        fittings.push(
+          bar(.055, .026, .005, [s * (w / 2 - .024), y, d + .002], [0, 0, 0], .0015),
+          bar(.005, .026, .051, [s * (w / 2 + .002), y, d - .024], [0, 0, 0], .0015),
         );
+        studs.push(ball(.0036, [s * (w / 2 - .039), y, d + .004], 6),
+          ball(.0036, [s * (w / 2 + .004), y, d - .039], 6));
       }
-      // Боковые кованые ручки на клёпаных накладках
-      const px = s * (w / 2 + .007), hy = .245;
-      iron.push(
-        bar(.009, .056, .132, [px, hy, d / 2], [0, 0, 0], .002),
-        ...[-.038, .038].map(dz => put(new THREE.TorusGeometry(.009, .0028, 4, 9), [px + s * .007, hy, d / 2 + dz], [0, PI / 2, 0])),
-        tube([[px + s * .012, hy, d / 2 - .038], [px + s * .026, hy - .036, d / 2 - .032], [px + s * .028, hy - .044, d / 2], [px + s * .026, hy - .036, d / 2 + .032], [px + s * .012, hy, d / 2 + .038]], .0048, 5, { steps: 10, caps: false }),
+      const px = s * (w / 2 + .004), hy = .245;
+      fittings.push(
+        bar(.009, .052, .128, [px, hy, d / 2], [0, 0, 0], .003),
+        ...[-.038, .038].map(dz => put(new THREE.TorusGeometry(.009, .003, 5, 10), [px + s * .007, hy, d / 2 + dz], [0, PI / 2, 0])),
+        tube([[px + s * .012, hy, d / 2 - .038], [px + s * .026, hy - .036, d / 2 - .032], [px + s * .028, hy - .044, d / 2], [px + s * .026, hy - .036, d / 2 + .032], [px + s * .012, hy, d / 2 + .038]], .0048, 6, { steps: 10, caps: false }),
       );
     }
-    // Центральная стальная личинка замка и накидная проушина
-    iron.push(
-      bar(.064, .092, .010, [0, bodyH - .052, d + .011], [0, 0, 0], .003),
-      bar(.024, .052, .012, [0, bodyH + .006, d + .016], [0, 0, 0], .002),
-    );
-    kit.add('iron', iron);
+    // Щиток с фигурным низом, шарнир на пояске крышки и скважина под бородку ключа.
+    const shield = new THREE.Shape();
+    shield.moveTo(-.037, .393); shield.lineTo(.037, .393); shield.lineTo(.037, .335);
+    shield.bezierCurveTo(.016, .335, .017, .317, 0, .317);
+    shield.bezierCurveTo(-.017, .317, -.016, .335, -.037, .335); shield.closePath();
+    fittings.push(sawn(shield, .008, 4, .002).translate(0, 0, d + .0035),
+      bar(.026, .041, .011, [0, .384, d + .011], [0, 0, 0], .003));
+    studs.push(put(new THREE.CylinderGeometry(.006, .006, .049, 10), [0, .403, d + .015], [0, 0, PI / 2]));
+    for (const sx of [-.027, .027]) for (const y of [.345, .382]) studs.push(ball(.0035, [sx, y, d + .007], 6));
+    kit.add('seniBrass', fittings, C('#987b50'));
+    kit.add('seniBrass', studs, C('#b29a6e'));
+    kit.add('iron', [new THREE.CircleGeometry(.0058, 12).translate(0, .35, d + .008),
+      bar(.006, .012, .001, [0, .341, d + .008], [0, 0, 0], 0)]);
 
     // ── Сложенный шерстяной дорожный клетчатый плед (как в Ясной Поляне!), мягко перекинутый через левую половину крышки ──
     const plaidPt = (u, v) => {
@@ -656,7 +649,7 @@ function wallCoatRack(kit, x, z) {
       board(w, .118, .022, [0, yRail, .011], .005, .48, .765),
       board(w + .024, .018, .028, [0, yRail + .056, .014], .004, .27, .084),
       board(w + .018, .014, .026, [0, yRail - .056, .013], .004, .66, .65),
-    ], C('#dbcec0'));
+    ], C('#e2dcda'));
     const hooks = [-.396, -.076, .129, .418];
     for (const hx of hooks) {
       const reach = hx === hooks[1] ? .016 : 0;
@@ -921,7 +914,9 @@ function wallBarometer(kit, x, y, z) {
   kit.at([x, y, z], -PI / 2, () => {
     const R = .118;
     // Ступенчатый точёный ореховый корпус
-    kit.add('wood', put(lathe([[0, 0], [R + .022, 0], [R + .024, .014], [R + .014, .028], [R + .002, .034], [R - .004, .024]], 40), [0, 0, 0], [PI / 2, 0, 0]), WALNUT);
+    const bezel = lathe([[0, 0], [R + .022, 0], [R + .024, .014], [R + .014, .028],
+      [R + .002, .034], [R - .004, .024]], 48, { uvScale: [1, .31] });
+    kit.add('seniWood', bezel.rotateX(PI / 2), C('#e0d9d6'));
     // Латунный безель и верхнее подвесное колечко
     kit.add('metal', [
       put(new THREE.TorusGeometry(R, .0065, 5, 40), [0, 0, .034]),
@@ -940,24 +935,30 @@ function umbrellaStand(kit, x, z) {
   kit.at([x, 0, z], 0, () => {
     // Ореховый корпус с продольным распилом. Цоколь и горловина
     // выточены поперёк волокон, у закраины видна внутренняя стенка.
-    const wood = (profile, tone, length, offset) => {
+    const wood = (profile, tone, offset, upright = false) => {
       const g = lathe(profile, 32);
-      kit.add('wood', alongUV(g, length, V_WOOD, offset, .13), C(tone));
+      const { position: p, uv } = g.attributes;
+      for (let i = 0; i < p.count; i++) {
+        const u = uv.getX(i), v = uv.getY(i);
+        if (upright) uv.setXY(i, offset + p.getY(i) / 1.05, u);
+        else uv.setXY(i, u, offset + v * .18);
+      }
+      kit.add('seniWood', g, C(tone));
     };
     wood([
       [.101, .044], [.102, .075], [.104, .168], [.108, .381], [.110, .46],
-    ], '#9a6039', .61, .17);
+    ], '#f5efed', .17, true);
     wood([
       [0, .001], [.116, .001], [.12, .004], [.12, .012], [.119, .014],
       [.114, .016], [.114, .021], [.118, .025], [.118, .03], [.114, .034],
       [.109, .035], [.104, .042], [.102, .049], [.104, .052], [.104, .057], [.101, .061],
-    ], '#66391e', .23, .34);
+    ], '#c8c1bd', .34);
     wood([
       [.109, .439], [.113, .441], [.114, .445], [.113, .448], [.110, .450],
       [.111, .458], [.115, .465], [.120, .47], [.121, .476], [.12, .482],
       [.116, .486], [.109, .488], [.103, .487], [.099, .482], [.098, .472], [.098, .454],
-    ], '#804826', .143, .53);
-    wood([[.098, .454], [.091, .084], [.087, .036]], '#482718', .62, .15);
+    ], '#ddd6d1', .53);
+    wood([[.098, .454], [.091, .084], [.087, .036]], '#958d88', .15, true);
     // Съёмный поддон с завальцованным краем и два узких чеканных обруча.
     kit.add('metal', lathe([
       [.087, .036], [.088, .071], [.09, .073], [.089, .077], [.086, .077],
@@ -984,11 +985,11 @@ function umbrellaStand(kit, x, z) {
     lean([.028, -.018], [.051, -.036], -.21, () => foldedParasol(kit, .967, '#30303c', '#645044', true));
     lean([-.024, -.013], [-.056, -.016], 2.62, () => foldedParasol(kit, .864, '#dfcba9', '#97704d'));
     lean([0, .037], [.032, .079], -.87, () => {
-      kit.add('wood', alongUV(lathe([[.007, .024], [.009, .73], [.01, .767], [.01, .797]], 10), .76), WALNUT);
-      kit.add('wood', alongUV(tube([
+      kit.add('seniWood', alongUV(lathe([[.007, .024], [.009, .73], [.01, .767], [.01, .797]], 10), .76), C('#d7cfca'));
+      kit.add('seniWood', alongUV(tube([
         [0, .795, 0], [0, .842, 0], [.009, .88, 0], [.035, .895, 0],
         [.063, .89, 0], [.082, .866, 0], [.083, .842, 0],
-      ], t => .0103 + .0023 * Math.sin(PI * t), 9, { steps: 19 })), C('#593221'));
+      ], t => .0103 + .0023 * Math.sin(PI * t), 9, { steps: 19 })), C('#e4d9d1'));
       kit.add('metal', lathe([
         [.0096, .763], [.012, .765], [.012, .769], [.011, .771],
         [.011, .792], [.012, .794], [.012, .798], [.0095, .800],
@@ -1002,18 +1003,18 @@ function umbrellaStand(kit, x, z) {
 // до середины дуги крюка. Все зонты, в том числе настенный, стоят остриём вниз.
 function foldedParasol(kit, h, silk, binding, dark = false) {
   const { sin, cos } = Math, top = h - .176, crown = .076, strap = .755;
-  const warm = C(dark ? '#593224' : '#90552b');
+  const handleTone = C(dark ? '#cdc6c3' : '#faf3e9');
   const metal = [], handle = [[0, h - .118, 0], [0, h - .041, 0]];
   for (let i = 0; i <= 16; i++) {
     const a = i * PI / 16;
     handle.push([.037 * (1 - cos(a)), h - .037 + .037 * sin(a), 0]);
   }
   handle.push([.074, h - .051, 0], [.0715, h - .062, 0]);
-  kit.add('wood', [
+  kit.add('seniWood', [
     alongUV(tube(handle, t => .0082 + .0014 * sin(t * PI), 8)),
     alongUV(lathe([[.0052, .073], [.0057, top + .014], [.0066, h - .139],
       [.0083, h - .128], [.0078, h - .111]], 10), h),
-  ], warm);
+  ], handleTone);
   metal.push(
     lathe([[0, 0], [.0034, 0], [.0047, .012], [.006, .061], [.008, .066], [.0082, .075], [.006, .081]], 10),
     lathe([[.006, top - .015], [.011, top - .011], [.010, top + .003], [.008, top + .008], [.0055, top + .009]], 10),
@@ -1146,7 +1147,7 @@ function gladstoneBag(kit, x, z, ry) {
     for (const s of [-1, 1]) {
       brass.push(frame(.36, .015, .016, [0, .25, s * .009], .003));
       worn.push(frame(.356, .003, .002, [0, .248, s * .017]));
-      const hinge = new THREE.TorusGeometry(.007, .002, 5, 12).rotateY(PI / 2);
+      const hinge = new THREE.TorusGeometry(.007, .0028, 6, 12).rotateY(PI / 2);
       brass.push(hinge.translate(s * .182, .247, 0), ball(.005, [s * .182, .247, 0], 7));
       brass.push(frame(.014, .012, .011, [.009 * s, .264, .006 * s]), ball(.0075, [.007 * s, .272, -.003 * s], 9));
     }
@@ -1161,6 +1162,29 @@ function gladstoneBag(kit, x, z, ry) {
       lock(frame(.003, .008, .001, [0, -.019, .0035], 0)));
     for (const i of [-1, 1]) worn.push(lock(ball(.0025, [.017 * i, -.001, .003], 6)));
 
+    // Одна форма для литья обеих пряжек с просветом под ремень.
+    const rim = (path, x, y, r) => {
+      path.moveTo(-x + r, -y); path.lineTo(x - r, -y);
+      path.quadraticCurveTo(x, -y, x, -y + r); path.lineTo(x, y - r);
+      path.quadraticCurveTo(x, y, x - r, y); path.lineTo(-x + r, y);
+      path.quadraticCurveTo(-x, y, -x, y - r); path.lineTo(-x, -y + r);
+      path.quadraticCurveTo(-x, -y, -x + r, -y);
+      return path;
+    };
+    const casting = rim(new THREE.Shape(), .019, .020, .006);
+    casting.holes.push(rim(new THREE.Path(), .013, .014, .003));
+    const cast = sawn(casting, .005, 3, .0012);
+    // У литой фаски скругляем переход нормали в лицевую плоскость.
+    // Узкий срез не должен вспыхивать целиком при повороте.
+    const normals = cast.attributes.normal;
+    for (let i = 0; i < normals.count; i++) {
+      const n = V().fromBufferAttribute(normals, i);
+      if (n.z > .1) {
+        n.z += .68;
+        n.normalize();
+        normals.setXYZ(i, n.x, n.y, n.z);
+      }
+    }
     // Ремни обнимают тот же профиль, что и кожа под ними. Края завёрнуты внутрь.
     for (const sx of [-.118, .118]) {
       const belt = (s, a, t, lift = 0) => {
@@ -1176,12 +1200,14 @@ function gladstoneBag(kit, x, z, ry) {
       // Конец поверх рамки и два полукруглых загиба.
       straps.push(frame(.024, .005, .038, [sx, .260, 0]));
       for (const s of [-1, 1]) straps.push(frame(.024, .015, .005, [sx, .254, s * .019]));
+      // Литая рамка с плоской лицевой частью и двумя скруглёнными
+      // кромками. Рамка, валик и язычок лежат в касательной к ремню.
       const buckle = (a, t, h) => belt(1, a, t, h);
-      const outline = [[-1.35, .483], [-1.35, .577], [-1.14, .594], [1.14, .594], [1.35, .577],
-        [1.35, .483], [1.14, .466], [-1.14, .466], [-1.35, .483]];
-      brass.push(tube(outline.map(([a, t]) => buckle(a, t, .008)), .00245, 7, { closed: true }));
-      brass.push(tube([buckle(-1.36, .521, .008), buckle(1.36, .521, .008)], .0016, 6));
-      brass.push(tube([buckle(0, .52, .008), buckle(0, .566, .011), buckle(0, .605, .005)], .00155, 6));
+      const mid = buckle(0, .53, .006), tangent = buckle(0, .59, .006).sub(buckle(0, .47, .006));
+      const fit = g => g.rotateX(Math.atan2(tangent.z, tangent.y)).translate(mid.x, mid.y, mid.z);
+      kit.add('seniBrass', [fit(cast.clone()),
+        fit(frame(.029, .0048, .0048, [0, -.002, 0], .0014)),
+        fit(tube([[0, -.004, 0], [0, .002, .003], [0, .013, .004], [0, .018, .003]], .00235, 7))], C('#96754a'));
       straps.push(sheet(6, 12, (u, v) => {
         const a = 1 - 2 * u;
         return buckle(a * .89, .25 + .29 * v + .033 * a * a * (1 - v) ** 6, .003 - .0027 * a ** 8);
@@ -1201,7 +1227,7 @@ function gladstoneBag(kit, x, z, ry) {
       welts.push(tube(handle.map(([x, y, z]) => [x, y - .003, z + s * .009]), .00135, 4, { steps: 20 }));
       for (const i of [-1, 1]) {
         brass.push(frame(.017, .009, .015, [i * .078, .259, s * .014]));
-        brass.push(new THREE.TorusGeometry(.011, .00245, 6, 14).translate(i * .078, .270, s * .016));
+        brass.push(new THREE.TorusGeometry(.011, .0031, 7, 14).translate(i * .078, .270, s * .016));
         straps.push(frame(.016, .017, .011, [i * .078, .281, s * .016], .004));
         brass.push(ball(.0032, [i * .078, .281, s * .0215], 7));
       }
@@ -1210,9 +1236,9 @@ function gladstoneBag(kit, x, z, ry) {
     kit.add('seniHide', gussets);
     kit.add('seniHide', straps, C('#6c361f'));
     kit.add('hide', welts, C('#4b271b'));
-    kit.add('cloth', stitches, C('#cc955f'));
-    kit.add('metal', brass, C('#d7aa60'));
-    kit.add('metal', worn, TARNISH);
+    kit.add('cloth', stitches, C('#af8056'));
+    kit.add('seniBrass', brass, C('#ab8955'));
+    kit.add('seniBrass', worn, TARNISH);
     kit.add('hide', dark, C('#271810'));
   });
 }
@@ -1223,23 +1249,33 @@ function sisalMat(kit) {
   const w = .58, d = .92, radius = .035, pos = [], uv = [], idx = [], colors = [];
   const profile = [[0, .001, .40], [.001, .006, .76], [.004, .010, .98],
     [.012, .013, 1], [.023, .011, 1], [.029, .0095, 1], [.033, .010, 1]];
-  const steps = 6, n = (steps + 1) * 4;
+  const steps = 6, n = (steps + 1) * 4, sideSteps = 8;
+  // Длинные стороны пересекают ходовую полосу поперёк двери.
+  // Коса на этом участке примята вместе с серединой циновки.
+  const ring = n + 2 * (sideSteps - 1);
   for (const [inset, y, shade] of profile) {
     const base = pos.length / 3;
+    const point = (x, z) => {
+      const p = pos.length / 3, q = base + (p - base + 1) % ring;
+      const wear = 1 - smooth(.035, .30, Math.abs(z + x * .08));
+      const lift = .0007 * Math.sin(x * 18 + z * 13) + .0005 * Math.cos(z * 49 - x * 23);
+      pos.push(x, Math.max(.0004, y * (1 - .22 * wear) + lift), z);
+      colors.push(shade, shade, shade);
+      uv.push(.5 + x / w, .5 - z / d);
+      if (base) idx.push(p - ring, p, q - ring, p, q, q - ring);
+    };
     for (let k = 0; k < 4; k++) for (let j = 0; j <= steps; j++) {
       const a = (k + j / steps) * PI / 2 + PI;
       const x = (k === 0 || k === 3 ? -1 : 1) * (w / 2 - radius) + (radius - inset) * Math.cos(a);
       const z = (k < 2 ? -1 : 1) * (d / 2 - radius) + (radius - inset) * Math.sin(a);
-      const p = pos.length / 3, q = base + (p - base + 1) % n;
-      pos.push(x, y + .0007 * Math.sin(x * 18 + z * 13), z);
-      colors.push(shade, shade, shade);
-      uv.push(.5 + x / w, .5 - z / d);
-      if (base) idx.push(p - n, p, q - n, p, q, q - n);
+      point(x, z);
+      if (j === steps && k % 2 === 1)
+        for (let i = 1; i < sideSteps; i++) point(x, lerp(z, -z, i / sideSteps));
     }
   }
   const center = pos.length / 3;
-  pos.push(0, .0088, 0); uv.push(.5, .5); colors.push(1, 1, 1);
-  for (let j = 0; j < n; j++) idx.push(center, center - n + (j + 1) % n, center - n + j);
+  pos.push(0, .007, 0); uv.push(.5, .5); colors.push(1, 1, 1);
+  for (let j = 0; j < ring; j++) idx.push(center, center - ring + (j + 1) % ring, center - ring + j);
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
@@ -1276,6 +1312,80 @@ function muslin(kit, center, side) {
   kit.add('metal', rings, BRASS);
 }
 
+// Невысокая банкетка у глухой стены. Свет проходит под царгами:
+// у ножек четыре маленьких пятна контакта, у сиденья широкая полутень.
+function hallBench(kit, x, z) {
+  occupy(x, z, 1, .30, { y0: .31, y1: .46, walk: false, ao: true });
+  kit.at([x, 0, z], 0, () => {
+    const rails = [
+      board(1, .028, .30, [0, .381, 0], .008, .62, .39),
+      board(.974, .013, .279, [0, .363, 0], .004, .12, .73),
+      board(.89, .054, .02, [0, .33, .109], .003, .52, .67),
+      board(.89, .027, .024, [0, .114, 0], .005, .35, .30),
+    ];
+    // Неглубокий фигурный вырез на передней царге.
+    const apron = new THREE.Shape();
+    apron.moveTo(-.446, .36); apron.lineTo(-.446, .28);
+    apron.bezierCurveTo(-.372, .28, -.407, .327, -.274, .321);
+    apron.bezierCurveTo(-.084, .317, -.132, .296, 0, .296);
+    apron.bezierCurveTo(.132, .296, .084, .317, .274, .321);
+    apron.bezierCurveTo(.407, .327, .372, .28, .446, .28);
+    apron.lineTo(.446, .36); apron.closePath();
+    rails.push(sawn(apron, .023, 6, .003).translate(0, 0, -.11));
+    const leg = [[.017, 0], [.022, .006], [.023, .014], [.018, .029], [.014, .034],
+      [.015, .055], [.021, .077], [.021, .083], [.017, .09], [.019, .094],
+      [.021, .142], [.016, .169], [.015, .214], [.019, .241], [.028, .255],
+      [.029, .265], [.021, .279], [.024, .285], [.024, .36]];
+    let cut = .19;
+    for (const sx of [-.445, .445]) {
+      rails.push(board(.022, .057, .218, [sx, .33, 0], .004, .45, cut),
+        board(.026, .031, .22, [sx, .114, 0], .005, .78, cut));
+      for (const sz of [-.11, .11]) {
+        occupy(x + sx, z + sz, .045, .045, { y1: .31, walk: false, ao: true });
+        rails.push(turnedWood(lathe(leg, 14), cut).translate(sx, 0, sz));
+        cut += .23;
+      }
+    }
+    kit.add('seniWood', rails, C('#e6dfdb'));
+
+    // Три утяжки в льняной обивке. Край пласти и кантик идут по
+    // одному контуру со скруглёнными углами.
+    const linen = C('#b7bd9e'), shades = [];
+    const seat = (u, v) => {
+      const x = .9 * (u - .5), z = .234 * (v - .5);
+      const pinch = Math.exp(-((Math.hypot(x - .225 * Math.round(x / .225), z) / .043) ** 2));
+      const tuft = pinch * smooth(.40, .32, Math.abs(x)) * smooth(.117, .084, Math.abs(z));
+      const crown = Math.sin(PI * u) * Math.sin(PI * v);
+      shades.push(...linen.map(c => c * (1 - .53 * tuft)));
+      return V(x, .445 + .020 * crown - .017 * tuft, z);
+    };
+    const cushion = sheet(32, 10, seat, { uv: (u, v) => [u * 4, v] });
+    for (const i of [8, 16, 24]) {
+      const p = V().fromBufferAttribute(cushion.attributes.position, 5 * 33 + i);
+      kit.add('seniLinen', put(new THREE.SphereGeometry(.009, 10, 6), p.toArray(), [0, 0, 0], [1, .56, 1]), C('#697e72'));
+    }
+    kit.add('seniLinen', cushion.setAttribute('color', new THREE.Float32BufferAttribute(shades, 3)));
+    const edge = [[.012, .394], [.021, .400], [.025, .414], [.023, .431], [.014, .441], [0, .445]];
+    const rim = (t, r, y) => {
+      const side = Math.floor(t / 5) % 4, a = (side + t % 5 / 4) * PI / 2;
+      return V((side === 0 || side === 3 ? .45 : -.45) + r * Math.cos(a),
+        y, (side < 2 ? .117 : -.117) + r * Math.sin(a));
+    };
+    const cord = Array.from({ length: 21 }, (_, i) => rim(i, .024, .427));
+    const arc = [0];
+    for (let i = 1; i < cord.length; i++) arc.push(arc[i - 1] + cord[i].distanceTo(cord[i - 1]));
+    const boxing = sheet(20, edge.length - 1, (u, v, i, j) => rim(i, ...edge[j]),
+      { uv: (u, v) => [10 * arc[Math.round(20 * u)] / arc[20], v * .33] });
+    // На верхнем ряду четыре дуги сходятся каждая в одну точку.
+    const lastRow = boxing.index.count - 6 * (cord.length - 1);
+    const indices = boxing.index.array.filter((_, i) =>
+      i < lastRow || i % 6 < 3 || Math.floor(i / 6) % 5 === 4);
+    boxing.setIndex(new THREE.BufferAttribute(indices, 1));
+    kit.add('seniLinen', boxing, linen);
+    kit.add('cloth', tube(cord, .0032, 6, { closed: true }), C('#ddd0b2'));
+  });
+}
+
 export function buildSeni(kit) {
   const R = room('seni');
 
@@ -1283,12 +1393,12 @@ export function buildSeni(kit) {
   walnutConsole(kit, R.x0 + .038, 3.26);
   ovalMirror(kit, R.x0 + .014, 1.78, 3.26);
 
-  // ── 2. Окно на сад и зона под окном (Ясная Поляна): воздушные льняные шторы, кованый дорожный сундук с пледом, шляпой и резиновыми калошами ──
+  // ── 2. Окно на сад и зона под окном (Ясная Поляна): воздушные льняные шторы, дубовый дорожный сундук с пледом, шляпой и резиновыми калошами ──
   {
     const o = opening('seni'), w = o.w / 2 + .18;
     kit.at([0, 0, R.z0], 0, () => {
       const ends = [o.c - w - .05, o.c + w + .05];
-      kit.add('wood', tube(ends.map(x => [x, 2.48, .158]), .0085, 12), C('#5e4028'));
+      kit.add('seniWood', alongUV(tube(ends.map(x => [x, 2.48, .158]), .0085, 12)), C('#c2bcb7'));
       for (const x of ends) kit.add('metal', [
         ball(.017, [x, 2.48, .158], 8),
         tube([[x, 2.48, 0], [x, 2.48, .158]], .005, 8),
@@ -1306,14 +1416,20 @@ export function buildSeni(kit) {
   umbrellaStand(kit, 7.10, 2.90);
   gladstoneBag(kit, 7.12, 3.88, -PI / 2 - .12);
 
-  // ── 4. Светлая плетёная циновка из сизаля прямо у входа с крыльца (чистый край, полностью свободна!) ──
+  // ── 4. Вытертая плетёная циновка у входа с крыльца ──
   occupy(6.92, 4.86, .58, .92, { y0: 0, y1: .03, walk: false, ao: true });
   kit.at([6.92, 0, 4.86], .02, () => {
     sisalMat(kit);
   });
 
-  // ── 5. Старинная ботаническая гравюра в тонкой ореховой раме на дальней части левой стены (за дверью в столовую) ──
-  picture(kit, [R.x0 + .014, 1.64, 5.65], PI / 2, .34, .27, AT.engraving, { k: .24, gilt: C('#624228'), bin: 'wood', lean: .015 });
+  // Вид Москвы и два листа из одного ботанического атласа.
+  const walnut = { bin: 'seniWood', gilt: C('#ded7d1'), lean: .015 };
+  picture(kit, [R.x0 + .014, 1.64, 5.65], PI / 2, .42, .31, null,
+    { ...walnut, art: 'seniEngraving', k: .25 });
+  const center = (R.x0 + R.x1) / 2;
+  hallBench(kit, center, R.z1 - .189);
+  for (const [offset, art] of [[.207, 'seniCherry'], [-.207, 'seniRaspberry']])
+    picture(kit, [center + offset, 1.70, R.z1 - .012], PI, .291, .411, null, { ...walnut, art, k: .19 });
 }
 
 /** Авторский усадебный шестигранный подвесной фонарь из патинированной латуни и стекла на цепи. */
