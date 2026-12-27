@@ -1302,13 +1302,13 @@ function muslin(kit, center, side) {
     const z = .158 + puff + (.004 + .021 * Math.min(1, 4 * drop)) * pleat;
     return V(x, y, z);
   }, { uv: (u, v) => [u, v < .15 ? v * 1.6 : .24 + (v - .15) * .76 / .85] });
-  kit.add('sheer', cloth);
   const rings = [];
   for (let j = 0; j <= 4; j++) {
     const p = V().fromBufferAttribute(cloth.attributes.position, rows * (cols + 1) + j * cols / 4);
     rings.push(put(new THREE.TorusGeometry(.014, .0017, 4, 12), [p.x, 2.478, .158], [0, PI / 2, 0]));
     rings.push(bar(.009, .012, .003, [p.x, top - .002, p.z], [0, 0, 0], .0008));
   }
+  kit.add('sheer', cloth);
   kit.add('metal', rings, BRASS);
 }
 
