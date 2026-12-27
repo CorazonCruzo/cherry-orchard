@@ -275,14 +275,45 @@ async function open() {
     registry.item({ id, at, size: o.axis === 'x' ? [.35, 1.4, o.w] : [o.w, 1.4, .35], reach: 7.5, enabled: inRoom(rm), label: () => wind.target < .5 ? i18n.t.items.winOpen : i18n.t.items.winCalm, act: toggleBreeze });
   }
 
-  let soundOn = false; const setSound = v => { soundOn = v; audio.enabled = v; ui.setSound(v); };
+  let soundOn = false, userMuted = false;
+  const syncSoundUI = () => ui.setSound(soundOn && (!audio.ctx || audio.ctx.state === 'running'));
+  const bindAudioState = () => {
+    if (!audio.ctx || audio.ctx._boundState) return;
+    audio.ctx._boundState = true;
+    audio.ctx.addEventListener('statechange', () => {
+      if (audio.ctx.state === 'running' && soundOn) removeAudioUnlock();
+      syncSoundUI();
+    });
+  };
+  const setSound = (v, { manual = false } = {}) => {
+    if (manual) userMuted = !v;
+    soundOn = v;
+    audio.enabled = v;
+    bindAudioState();
+    syncSoundUI();
+  };
   const ui = stage.ui = new Interface(document.getElementById('ui'), director, {
-    zones: ZONES, onSound: () => setSound(!soundOn),
+    zones: ZONES, onSound: () => setSound(!(soundOn && (!audio.ctx || audio.ctx.state === 'running')), { manual: true }),
     onRockHorse: rockHorse, onMountHorse: mountHorse, onDismountHorse: () => dismountHorse(false),
     off: query.get('ui') === '0',
   });
+  // Разблокируем звук с первого же любого действия пользователя (клик по навигации, погоде, сцене или клавиша),
+  // не дожидаясь касания самого canvas; клик по кнопке выключения звука и клавишу M пропускаем.
+  const unlockSound = e => {
+    if (query.get('ui') === '0' || userMuted) return;
+    if (e.type === 'keydown' && (e.code === 'KeyM' || e.ctrlKey || e.metaKey || e.altKey)) return;
+    if (e.target && ui.sound.contains(e.target)) return;
+    if (!soundOn || audio.ctx?.state !== 'running') setSound(true);
+    if (audio.ctx?.state === 'running') removeAudioUnlock();
+  };
+  const removeAudioUnlock = () => {
+    for (const ev of ['pointerdown', 'keydown', 'touchstart', 'click']) removeEventListener(ev, unlockSound, true);
+  };
+  if (query.get('ui') !== '0') {
+    for (const ev of ['pointerdown', 'keydown', 'touchstart', 'click']) addEventListener(ev, unlockSound, { capture: true, passive: true });
+  }
   ui.wind.addEventListener('pointerdown', () => stage.windTouched = true); ui.wind.addEventListener('keydown', () => stage.windTouched = true);
-  rig.onChange = () => { director.current.zone = null; ui.mark(ui.zones, null); }; let firstTouch = true; const ndc = new THREE.Vector2(), mouse = { x: 0, y: 0, in: false }; const hit = () => { ndc.set(mouse.x / innerWidth * 2 - 1, 1 - mouse.y / innerHeight * 2); return registry.pick(ndc, camera); };
+  rig.onChange = () => { director.current.zone = null; ui.mark(ui.zones, null); }; const ndc = new THREE.Vector2(), mouse = { x: 0, y: 0, in: false }; const hit = () => { ndc.set(mouse.x / innerWidth * 2 - 1, 1 - mouse.y / innerHeight * 2); return registry.pick(ndc, camera); };
   // Физический интерактивный запуск волчка: зажим + направление/длина потяга проецируются на пол детской!
   let topGrab = null;
   const topFloorVec = (dx, dy) => {
@@ -304,7 +335,6 @@ async function open() {
   });
   canvas.addEventListener('pointerleave', () => mouse.in = false);
   canvas.addEventListener('pointerdown', e => {
-    if (firstTouch) { firstTouch = false; if (query.get('ui') !== '0' && !soundOn) setSound(true); }
     mouse.x = e.clientX; mouse.y = e.clientY;
     if (!rig.flight && rooms.area === 'nursery') {
       const it = hit();
@@ -429,6 +459,12 @@ async function open() {
   await paintFrame();
   tick(performance.now(), .016); await paintFrame(); tick(performance.now(), .016); await paintFrame(); await step(.98, 'ждём ветра');
   await pipeline.warmAsync(paintFrame); await step(1);
-  const loop = t => { if (resized) { fit(); quality.at = -1e9; } if (quality.due(t)) tick(t); }; window.estateDirector = director; director.debug = { stage, tick, loop, G }; await quality.learn(); last = performance.now(); renderer.setAnimationLoop(loop); veil.hide(query.get('ui') === '0'); window.__ready = true; dispatchEvent(new CustomEvent('estate:ready', { detail: director }));
+  const loop = t => { if (resized) { fit(); quality.at = -1e9; } if (quality.due(t)) tick(t); }; window.estateDirector = director; director.debug = { stage, tick, loop, G }; await quality.learn(); last = performance.now(); renderer.setAnimationLoop(loop); veil.hide(query.get('ui') === '0');
+  // Если браузер разрешает автозапуск (повторный визит / localhost), сразу оживляем сад; если ждёт жеста — буферы уже готовы и включатся с первого клика/клавиши за <15 мс.
+  if (query.get('ui') !== '0' && !userMuted) {
+    setSound(true);
+    audio.ctx?.resume?.().then(() => { if (audio.ctx?.state === 'running') removeAudioUnlock(); syncSoundUI(); }).catch(() => syncSoundUI());
+  }
+  window.__ready = true; dispatchEvent(new CustomEvent('estate:ready', { detail: director }));
 }
 open().catch(e => { console.error(e); veil.show(/WebGL/.test(e.message) ? i18n.t.veil.noWebGL : i18n.t.veil.loadFailed); });

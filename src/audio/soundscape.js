@@ -4,9 +4,10 @@
 import { clamp, damp, smooth, rng } from '../core/util.js';
 
 export class Soundscape {
-  constructor() { this.ctx = null; this.on = false; this.volume = .8; this.t = 0; this.next = { bird: 2, cuckoo: 14, thunder: 6, cricket: 0, pop: 0, stovePop: 0, bubble: 0, night: 5, string: 90 }; this.mix = { birds: 1, crickets: 0, thunder: 0 }; this.r = rng(Date.now() & 0xffff); }
+  constructor() { this.ctx = null; this.on = false; this.volume = .8; this.t = 0; this.mixSynced = false; this.next = { bird: .35, cuckoo: 9, thunder: 2.2, cricket: .25, pop: 0, stovePop: 0, bubble: 0, night: 2.0, string: 90 }; this.mix = { birds: 1, crickets: 0, thunder: 0 }; this.r = rng(Date.now() & 0xffff); }
   start() {
-    if (this.ctx) { this.ctx.resume(); return; } const C = globalThis.AudioContext ?? globalThis.webkitAudioContext; if (!C) return; const c = this.ctx = new C({ latencyHint: 'interactive' });
+    if (this.ctx) return this.ctx.resume?.().catch(() => {});
+    const C = globalThis.AudioContext ?? globalThis.webkitAudioContext; if (!C) return; const c = this.ctx = new C({ latencyHint: 'interactive' });
     this.master = c.createGain(); this.master.gain.value = 0; const comp = c.createDynamicsCompressor(); comp.threshold.value = -16; comp.ratio.value = 3; comp.attack.value = .01; comp.release.value = .3; this.master.connect(comp).connect(c.destination);
     this.out = c.createGain(); this.wall = c.createBiquadFilter(); this.wall.type = 'lowpass'; this.wall.Q.value = .3; this.wall.frequency.value = 18000; this.out.connect(this.wall).connect(this.master); this.home = c.createGain(); this.home.connect(this.master); const box = c.createConvolver(), bw = c.createGain(); this.muff = 0;
     this.white = this.noise(4, 0); this.pink = this.noise(6, 1); this.brown = this.noise(6, 2); this.hall = c.createConvolver(); this.hall.buffer = this.impulse(3.4); const wet = this.wet = c.createGain(); wet.gain.value = .5; this.hall.connect(wet).connect(this.out); box.buffer = this.impulse(.55); bw.gain.value = .42; this.home.connect(box).connect(bw).connect(this.master); this.clockPan = this.panner(.7, 1.5, this.home);
@@ -19,8 +20,23 @@ export class Soundscape {
     this.buildPour();
     // Пчёлы в цвету: еле слышный гул
     const o = c.createOscillator(), o2 = c.createOscillator(), bf = c.createBiquadFilter(); this.beeG = c.createGain(); o.type = 'sawtooth'; o2.type = 'sawtooth'; o.frequency.value = 212; o2.frequency.value = 227; bf.type = 'bandpass'; bf.frequency.value = 460; bf.Q.value = 1.1; this.beeG.gain.value = 0; const lfo = c.createOscillator(), lg = c.createGain(); lfo.frequency.value = .37; lg.gain.value = 14; lfo.connect(lg); lg.connect(o.frequency); lg.connect(o2.frequency); const bp = this.panner(3, 1); this.place(bp, 1.2, 1.4, -5.6); o.connect(bf); o2.connect(bf); bf.connect(this.beeG).connect(bp); o.start(); o2.start(); lfo.start();
+    return c.state === 'suspended' ? c.resume?.().catch(() => {}) : Promise.resolve();
   }
-  set enabled(v) { if (v) this.start(); this.on = v; if (this.ctx) this.master.gain.setTargetAtTime(v ? this.volume : 0, this.ctx.currentTime, v ? .9 : .25); }
+  get running() { return this.on && this.ctx?.state === 'running'; }
+  set enabled(v) {
+    if (v) this.start();
+    this.on = v;
+    if (this.ctx) {
+      const now = this.ctx.currentTime;
+      this.master.gain.setTargetAtTime(v ? this.volume : 0, now, v ? .22 : .18);
+      if (v && this.t < .05) {
+        this.next.bird = Math.min(this.next.bird, .35);
+        this.next.cricket = Math.min(this.next.cricket, .25);
+        this.next.night = Math.min(this.next.night, 2.0);
+        this.next.thunder = Math.min(this.next.thunder, 2.2);
+      }
+    }
+  }
   noise(sec, kind) { const c = this.ctx, n = sec * c.sampleRate | 0, b = c.createBuffer(1, n, c.sampleRate), d = b.getChannelData(0); let b0 = 0, b1 = 0, b2 = 0, l = 0; for (let i = 0; i < n; i++) { const w = Math.random() * 2 - 1; if (kind === 0) d[i] = w * .5; else if (kind === 1) { b0 = .99765 * b0 + w * .0990460; b1 = .963 * b1 + w * .2965164; b2 = .57 * b2 + w * 1.0526913; d[i] = (b0 + b1 + b2 + w * .1848) * .14; } else { l = (l + .02 * w) / 1.02; d[i] = l * 3.2; } } const f = Math.min(n >> 3, c.sampleRate * .2 | 0); for (let i = 0; i < f; i++) { const k = i / f; d[i] = d[i] * Math.sqrt(k) + d[n - f + i] * Math.sqrt(1 - k); } const out = c.createBuffer(1, n - f, c.sampleRate); out.copyToChannel(d.subarray(0, n - f), 0); return out; }
   impulse(sec) { const c = this.ctx, n = sec * c.sampleRate | 0, b = c.createBuffer(2, n, c.sampleRate); for (let ch = 0; ch < 2; ch++) { const d = b.getChannelData(ch); let l = 0; for (let i = 0; i < n; i++) { const k = i / n, w = Math.random() * 2 - 1, a = .5 - .42 * k; l += (w - l) * a; d[i] = l * Math.pow(1 - k, 2.6) * .5; } } return b; }
   loop(buf, rate) { const s = this.ctx.createBufferSource(); s.buffer = buf; s.loop = true; s.playbackRate.value = rate; s.start(0, Math.random() * buf.duration); return s; }
@@ -220,7 +236,15 @@ export class Soundscape {
   cue(name) { if (!this.on || !this.ctx) return; ({ string: () => this.string(), axe: () => this.axe(), thunder: () => this.thunder(), cuckoo: () => this.cuckoo(), nightingale: () => this.nightingale() })[name]?.(); }
   // ── Кадр ──
   update(dt, { camera, wind, samovar, cup, samPos, pourPos, mix, area = null, clock = null, stove = null }) {
-    if (!this.ctx || !this.on) return; const c = this.ctx, now = c.currentTime, set = (p, v, k = .12) => p.setTargetAtTime(v, now, k); this.t += dt; for (const k in this.mix) this.mix[k] = damp(this.mix[k], mix[k] ?? 0, .5, dt);
+    if (!this.ctx || !this.on || this.ctx.state !== 'running') return;
+    const c = this.ctx, now = c.currentTime, set = (p, v, k = .12) => p.setTargetAtTime(v, now, k);
+    this.t += dt;
+    if (!this.mixSynced) {
+      this.mixSynced = true;
+      for (const k in this.mix) this.mix[k] = mix[k] ?? 0;
+    } else {
+      for (const k in this.mix) this.mix[k] = damp(this.mix[k], mix[k] ?? 0, .5, dt);
+    }
     const L = c.listener, p = camera.position, e = camera.matrixWorld.elements; if (L.positionX) { set(L.positionX, p.x, .05); set(L.positionY, p.y, .05); set(L.positionZ, p.z, .05); L.forwardX.value = -e[8]; L.forwardY.value = -e[9]; L.forwardZ.value = -e[10]; L.upX.value = e[4]; L.upY.value = e[5]; L.upZ.value = e[6]; } else { L.setPosition(p.x, p.y, p.z); L.setOrientation(-e[8], -e[9], -e[10], e[4], e[5], e[6]); }
     const wallOf = { dining: .52, kitchen: .74, seni: .46, nursery: .66, study: .92 }; this.muff = damp(this.muff, area ? wallOf[area] * smooth(2.4, 3.8, p.z) : 0, 2.2, dt); const m = this.muff; set(this.wall.frequency, 18000 * Math.pow(620 / 18000, m), .1); set(this.out.gain, 1 - .42 * m, .1); set(this.roomG.gain, .20 * smooth(0, .5, m), .3); if (clock) { this.place(this.clockPan, ...clock.at); const k = Math.floor(clock.t + .5); if (k !== this.beat) { this.beat = k; if (m > .2) this.tick(k & 1, area === 'study' ? 1 : .15); } }
     this.windV.forEach((v, i) => { const s = wind.level * (.22 + .95 * wind.gust(p.x + (i ? 5 : -5), p.z - 4)), k = 1; set(v.low.g.gain, s * .34 * k); set(v.mid.g.gain, s * .20 * k); set(v.leaf.g.gain, Math.pow(s, 1.35) * .105); set(v.mid.b.frequency, 460 + s * 520); set(v.leaf.b.frequency, 3400 + s * 1900); });
@@ -230,7 +254,13 @@ export class Soundscape {
     const n = this.next, r = this.r, due = k => this.t > n[k], M = this.mix;
     if (B > .25 && on < .5 && due('bubble')) { const q = r.range(240, 520); this.burst(this.brown, { f: q, f1: q * 1.5, q: 7, a: .008, d: .05, gain: .35 * B, p: this.samPan }); n.bubble = this.t + r.range(.05, .22); } if (samovar.fire > .1 && due('pop')) { this.burst(this.white, { f: r.range(1600, 5200), q: 3, a: .001, d: r.range(.006, .03), gain: .11 * samovar.fire * r(), p: this.samPan }); n.pop = this.t + r.range(.12, 1.5) / (samovar.fire + .3); }
     if (stove?.isOpen && area === 'dining' && due('stovePop')) { this.burst(this.white, { f: r.range(1500, 4600), q: 3.2, a: .001, d: r.range(.006, .032), gain: .09 * stove.level * (.4 + .6 * r()), p: this.home }); n.stovePop = this.t + r.range(.14, .85) / Math.max(1, stove.level); }
-    const dawn = clamp((M.birds - 1) * 3); if (due('bird')) { if (r() < M.birds) this.bird(); if (r() < dawn * .5) this.bird(); n.bird = this.t + r.range(1.4, 5.5) * (1 - .62 * dawn); } // на заре поют все сразу
+    const dawn = clamp((M.birds - 1) * 3);
+    if (due('bird')) {
+      // Первая птица при старте звучит гарантированно (если в этом времени суток птицы поют), а не откладывается случайным промахом.
+      if (M.birds > .25 && (this.t < 1.5 || r() < M.birds)) this.bird();
+      if (r() < dawn * .5) this.bird();
+      n.bird = this.t + r.range(1.4, 5.0) * (1 - .62 * dawn);
+    } // на заре поют все сразу
     if (due('cuckoo')) { if (r() < M.birds * .75) this.cuckoo(); n.cuckoo = this.t + r.range(26, 70); } if (due('cricket')) { if (r() < M.crickets) this.cricket(); n.cricket = this.t + r.range(.25, 1.1); } if (due('night')) { if ((M.crickets > .7 && M.birds < .3) || r() < dawn * .55) this.nightingale(); n.night = this.t + r.range(5, 13); } if (due('thunder')) { if (M.thunder > .5) this.thunder(); n.thunder = this.t + r.range(15, 38); } if (due('string')) { if (M.crickets > .7 && r() < .5) this.string(); n.string = this.t + r.range(140, 300); }
   }
 }
