@@ -102,7 +102,7 @@ export class Cup {
       }`,
     }), { scale: 1.5, ccScale: 1.8, maxVar: .42 });
     this.tea = mesh(tGeo, m, { cast: false, name: 'чай' }); this.tea.renderOrder = 2; this.tea.userData.live = true; c.add(this.tea);
-    this.steam = steam ? new Steam({ w: .086, h: .27, seed: 4, soft: true, strands: 5 }) : null; if (this.steam) { this.steam.position.y = lift + .048; this.group.add(this.steam); }
+    this.steam = steam ? new Steam({ w: .086, h: .27, seed: 4, soft: true }) : null; if (this.steam) { this.steam.position.y = lift + .048; this.group.add(this.steam); }
     this.strong = strong;
     // Заварка и кипяток раздельно: fill распределяется в соответствии с исходной крепостью
     this.teaAmt = clamp(fill) * clamp(strong * .48, 0, .55);

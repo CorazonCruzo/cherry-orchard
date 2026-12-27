@@ -93,16 +93,22 @@ export class Pipeline {
         float ray = 0.;
         if (uRays > 0.) {
           float len = min(far, uFar), acc = 0., dusty = 0., room = 0.;
+          // Отрезок между двумя точками внутри дома целиком в помещении.
+          vec3 end = eye + dir*len;
+          bool interior = uHouse > .5 && max(abs(eye.x),abs(end.x)) < 7.36 &&
+            min(eye.z,end.z) > 2.62 && max(eye.z,end.z) < 11.06 && max(eye.y,end.y) < 3.3;
           // 12 сглаженных шагов по глубине; лучи живут строго в садовом воздухе за пределами веранды и дома — ноль прямоугольников света на потолке и резьбе!
-          for (int i = 0; i < 12; i++) {
-            float k = (float(i) + n) / 12., t = k*k*len;
+          if (!interior) for (int i = 0; i < 12; i++) {
+            float k = (float(i) + mix(.5, n, .72)) / 12., t = k*k*len;
             float nearFade = smoothstep(2.2, 5.2, t);
             float seg = k * len * (2./12.) * exp(-t*.045) * nearFade;
             if (seg < 1e-4) continue;
             vec3 q = eye + dir*t;
             bool home = uHouse > .5 && q.z > 2.62 && q.z < 11.06 && abs(q.x) < 7.36 && q.y < 3.3;
-            bool porch = q.z > -2.55 && q.z <= 2.62 && abs(q.x) < 5.05 && q.y < 3.25;
-            if (home || porch) continue;
+            // Вдоль карниза последний отрезок входит в солнечный воздух постепенно.
+            float porch = max(max(-2.62 - q.z, q.z - 2.62), max(abs(q.x) - 5.05, q.y - 3.25));
+            seg *= smoothstep(-.12, .32, porch);
+            if (home || seg < 1e-4) continue;
             float lit;
             // 2×2 мягкая выборка по карте теней: дрожащие на ветру веточки вишен не вызывают мерцания солнечного воздуха
             vec4 s = uShadowM * vec4(q, 1.); vec2 e = abs(s.xy - .5);
@@ -208,7 +214,12 @@ export class Pipeline {
       float coc(float z){ return clamp(uAp * (1. - uFocus/max(z,.05)), -uMax*.7, uMax); }
       vec3 tame(vec3 q){ return q / (1. + max(q.r, max(q.g, q.b))); }
       void main(){
-        float z = viewZ(vUv), own = abs(coc(z)), most = own, maxC = max(uAp, .7 * uMax); vec3 c = tame(T(tHalf, vUv).rgb); float tot = 1.;
+        // Один отсчёт depth не описывает весь блок 2×2. Приоритет
+        // ближнему контуру, чтобы фон не перетекал поверх тонкой латуни.
+        vec2 h = .25 * uPx;
+        vec4 z4 = vec4(viewZ(vUv-h), viewZ(vUv+h), viewZ(vUv+vec2(h.x,-h.y)), viewZ(vUv+vec2(-h.x,h.y)));
+        float z = min(min(z4.x,z4.y), min(z4.z,z4.w));
+        float own = abs(coc(z)), most = own, maxC = max(uAp, .7 * uMax); vec3 c = tame(T(tHalf, vUv).rgb); float tot = 1.;
         for (int i = 0; i < 24; i++) {
           float rad = sqrt(float(i + 1)/24.)*uMax; if (rad - 1.2 > maxC) break;
           vec2 uv = vUv + BOKEH[i]*uPx*uMax;
@@ -222,15 +233,38 @@ export class Pipeline {
       varying vec2 vUv; uniform sampler2D tA; uniform vec2 uPx;
       void main(){ gl_FragColor = (T(tA, vUv + vec2(-.5,-.5)*uPx) + T(tA, vUv + vec2(.5,-.5)*uPx) + T(tA, vUv + vec2(-.5,.5)*uPx) + T(tA, vUv + vec2(.5,.5)*uPx))*.25; }`, { tA: { value: null }, uPx: { value: new THREE.Vector2() } });
 
+    // История хранит готовый цвет и логарифм глубины. Матрица переводит
+    // точку из координат текущего глаза прямо в предыдущий кадр.
+    this.prevVP = new THREE.Matrix4();
+    this.prevEye = new THREE.Vector3();
+    const history = { tPrev: { value: null }, uPrev: { value: new THREE.Matrix4() },
+      uHistory: { value: 0 }, uTravel: { value: 0 } };
     this.mFinal = pass(/* glsl */`
       varying vec2 vUv; uniform sampler2D tCol, tBloom, tDof, tAir; uniform float uBloom, uDof, uSat, uContrast, uVig, uFade, uAspect, uHasAir, uRoll, uGrain; uniform vec3 uShT, uLiT; uniform vec2 uAirPx, uPx;
+      uniform sampler2D tPrev; uniform mat4 uPrev; uniform float uHistory, uTravel;
       #include <common>
       #include <tonemapping_pars_fragment>
       ${DEPTH} ${AIR}
+      float depthCode(float z){ return clamp((log2(z) + 5.) / 16., 0., 1.); }
       void main(){
-        vec3 c = wide(F(tCol, vUv).rgb);
-        if (uHasAir > .5) { // Честный билинейный joint-bilateral upsample: плавный субпиксельный сдвиг без перескоков блоками 2×2 при повороте!
-          float z = viewZ(vUv);
+        float z = viewZ(vUv);
+        vec3 src = F(tCol, vUv).rgb;
+        float rangeY = 0.;
+        if (uHistory >= 0.) {
+          vec2 ex = vec2(uPx.x, 0.), ey = vec2(0., uPx.y);
+          vec3 l0 = F(tCol, vUv-ex).rgb, r0 = F(tCol, vUv+ex).rgb;
+          vec3 d0 = F(tCol, vUv-ey).rgb, t0 = F(tCol, vUv+ey).rgb;
+          vec3 lo = min(src, min(min(l0,r0), min(d0,t0))), hi = max(src, max(max(l0,r0), max(d0,t0)));
+          rangeY = dot(hi-lo, vec3(.3,.6,.1));
+          // Фильтруем преимущественно одиночные экстремумы. На прямой
+          // границе берём вдоль неё, на пологом градиенте сохраняем центр.
+          vec3 xx = .5*(l0+r0), yy = .5*(d0+t0);
+          float wx = .018 + length(l0-r0), wy = .018 + length(t0-d0);
+          vec3 local = (wy*xx + wx*yy)/(wx+wy);
+          src = mix(src, local, .22*smoothstep(.045,.22,rangeY));
+        }
+        vec3 c = wide(src);
+        if (uHasAir > .5) {
           vec2 tc = vUv / uAirPx - .5, f = clamp(fract(tc), 0., 1.), base = (floor(tc) + .5) * uAirPx;
           float aoAcc = 0., aoW = 0., airW = 0.; vec2 airAcc = vec2(0.);
           for (int i = 0; i < 4; i++) {
@@ -238,10 +272,13 @@ export class Pipeline {
             float bw = (fx > .5 ? f.x : 1. - f.x) * (fy > .5 ? f.y : 1. - f.y);
             vec4 a = T(tAir, base + vec2(fx, fy) * uAirPx);
             float dz = abs(a.z - z) / max(z, .25);
-            float ka = bw / (.008 + dz * 1.4), kr = bw / (.035 + dz * 2.4);
+            // Не нормализуем четыре почти нулевых веса за силуэтом
+            // в полный солнечный луч на передней кромке.
+            float ka = bw / (1. + dz * 100.), kr = bw / (1. + dz * 36.);
             aoAcc += a.x*ka; aoW += ka; airAcc += a.yw*kr; airW += kr;
           }
-          c = withAir(c, vec3(aoAcc/max(aoW, 1e-5), airAcc/max(airW, 1e-5)), vUv);
+          float ao = 1. + (aoAcc - aoW)/max(aoW, .11);
+          c = withAir(c, vec3(ao, airAcc/max(airW, .075)), vUv);
         }
         if (uDof > .5) { vec4 d = T(tDof, vUv); c = mix(c, d.rgb, smoothstep(.55, 1.7, d.a)); }
         c += T(tBloom, vUv, uAirPx * 2.).rgb * uBloom;
@@ -257,21 +294,45 @@ export class Pipeline {
         // Мягкое плечо: солнце на скатерти, пионах и вишне округляется к тёплому белому и не упирается в край бумаги. Полутона и тени не трогаются вовсе.
         float m = max(c.r, max(c.g, c.b));
         if (m > .74) { float k = m - .74, t = .74 + k/(1. + k*1.35); c = mix(c, mix(c*(t/m), vec3(t)*vec3(1., .985, .945), smoothstep(.74, 1.15, m)*.22), uRoll); }
-        gl_FragColor = vec4(c + (ign(gl_FragCoord.xy) - .5)*uGrain, 1.);
-      }`, { ...D, ...A, tAir: air, uHasAir: this.mHalf.uniforms.uHasAir, uAirPx: { value: new THREE.Vector2() }, uPx: { value: new THREE.Vector2() }, toneMappingExposure: { value: 1 }, tCol: this.mHalf.uniforms.tCol, tBloom: { value: null }, tDof: { value: null }, uBloom: { value: .1 }, uDof: { value: 0 }, uSat: { value: 1 }, uContrast: { value: 1 }, uVig: { value: .3 }, uFade: { value: 0 }, uRoll: { value: 1 }, uGrain: { value: 0 }, uAspect: { value: 1 }, uShT: { value: this.look.shadowTint }, uLiT: { value: this.look.lightTint } });
+        if (uHistory > 0.) {
+          vec4 prev = uPrev * vec4(viewAt(vUv, z), 1.);
+          vec2 uv = .5 + .5*prev.xy/max(prev.w, .001);
+          vec2 delta = (uv-vUv)/uPx;
+          float motion = length(delta);
+          if (prev.w > 0. && all(lessThan(abs(uv-.5), .5-uPx)) && motion < 96.) {
+            // Смягчаем билинейную интерполяцию истории, чтобы при долгом
+            // панорамировании не расползались тонкие вертикали и тычинки.
+            vec2 f = fract(uv/uPx - .5);
+            vec4 old = F(tPrev, uv + .38*(smoothstep(0.,1.,f)-f)*uPx);
+            // Без параллакса совпадает сам луч даже на границе двух глубин.
+            // При обходе сбрасываем историю вновь открывшегося фона.
+            float parallax = smoothstep(.0002, .004, uTravel/max(z,.1));
+            float reject = parallax*smoothstep(.005, .023, abs(old.a-depthCode(prev.w)));
+            float w = mix(.28, .72, smoothstep(.02, .85, motion)) * (1. - reject) * (1. - smoothstep(50.,96.,motion));
+            // Ограничиваем след от ветра, движущихся предметов и смены света
+            // локальным контрастом, сохраняя оттенок предыдущего отсчёта.
+            vec3 diff = old.rgb - c;
+            float limit = min(.18, .010 + .48*rangeY);
+            float err = max(abs(diff.r),max(abs(diff.g),abs(diff.b)));
+            c += diff * w * min(1., limit/max(err,.0001)) * (1.-smoothstep(.21,.46,err));
+          }
+        }
+        gl_FragColor = vec4(c + (ign(gl_FragCoord.xy) - .5)*uGrain, depthCode(z));
+      }`, { ...D, ...A, ...history, tAir: air, uHasAir: this.mHalf.uniforms.uHasAir, uAirPx: { value: new THREE.Vector2() }, uPx: { value: new THREE.Vector2() }, toneMappingExposure: { value: 1 }, tCol: this.mHalf.uniforms.tCol, tBloom: { value: null }, tDof: { value: null }, uBloom: { value: .1 }, uDof: { value: 0 }, uSat: { value: 1 }, uContrast: { value: 1 }, uVig: { value: .3 }, uFade: { value: 0 }, uRoll: { value: 1 }, uGrain: { value: 0 }, uAspect: { value: 1 }, uShT: { value: this.look.shadowTint }, uLiT: { value: this.look.lightTint } });
 
-    // Показ: только если рисуется доля кадра. Она ложится на холст увеличением Catmull–Rom, а не размывающим браузерным; предел по соседям не даёт каёмок и ряби.
-    // Полный кадр сведение пишет прямо на холст, точка в точку.
+    // Показ один к одному, при неполной доле — увеличение Catmull–Rom.
     this.mShow = pass(/* glsl */`
       varying vec2 vUv; uniform sampler2D tA; uniform vec2 uSize; uniform float uGrain, uCrisp;
       void main(){
+        float grain = (fract(52.9829189*fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) - .5)*uGrain;
+        if (all(equal(uK, vec2(1.)))) { gl_FragColor = vec4(F(tA, vUv).rgb + grain, 1.); return; }
         vec2 px = 1./uSize, p = vUv*uSize - .5, i = floor(p), f = p - i; i += .5;
         vec2 w0 = f*(-.5 + f*(1. - .5*f)), w1 = 1. + f*f*(-2.5 + 1.5*f), w2 = f*(.5 + f*(2. - 1.5*f)), w3 = f*f*(-.5 + .5*f), w12 = w1 + w2, o = w2/w12;
         vec3 a = F(tA, (i + vec2(o.x, -1.))*px).rgb, b = F(tA, (i + vec2(-1., o.y))*px).rgb, m = F(tA, (i + o)*px).rgb, d = F(tA, (i + vec2(2., o.y))*px).rgb, e = F(tA, (i + vec2(o.x, 2.))*px).rgb;
         float wa = w12.x*w0.y, wb = w0.x*w12.y, wm = w12.x*w12.y, wd = w3.x*w12.y, we = w12.x*w3.y;
         vec3 c = (a*wa + b*wb + m*wm + d*wd + e*we)/(wa + wb + wm + wd + we), lo = min(m, min(min(a, b), min(d, e))), hi = max(m, max(max(a, b), max(d, e)));
         c += (c - (a + b + d + e)*.25)*uCrisp; c = clamp(c, lo, hi);
-        c += (fract(52.9829189*fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) - .5)*uGrain;
+        c += grain;
         gl_FragColor = vec4(c, 1.);
       }`, { tA: { value: null }, uSize: { value: new THREE.Vector2() }, uGrain: { value: GRAIN }, uCrisp: { value: 0 } });
   }
@@ -285,12 +346,15 @@ export class Pipeline {
     this.main = new THREE.WebGLRenderTarget(w, h, { ...hdr, depthBuffer: true, depthTexture: depth, samples: this.opts.samples });
     // половинные и меньшие — от размера, кратного 32: тогда любая доля кадра делится пополам пять раз без остатка
     const W = Math.ceil(w / 32) * 32, H = Math.ceil(h / 32) * 32, rt = (k, o = hdr) => new THREE.WebGLRenderTarget(W >> k, H >> k, o), near = { ...hdr, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }, glow = { ...hdr, format: THREE.RGBFormat, internalFormat: 'R11F_G11F_B10F' };
-    this.air = [rt(1, near), rt(1, near)]; this.half = rt(1); this.dof = rt(1); this.soft = rt(1); this.page = new THREE.WebGLRenderTarget(w, h, { ...hdr, type: THREE.HalfFloatType }); this.down = [2, 3, 4, 5].map(k => rt(k, glow)); this.up = [2, 3, 4].map(k => rt(k, glow));
-    this.whole = [this.main, this.page]; this.parts = [...this.air, this.half, this.dof, this.soft, ...this.down, ...this.up]; this.setShare(this.share);
+    this.air = [rt(1, near), rt(1, near)]; this.half = rt(1); this.dof = rt(1); this.soft = rt(1);
+    // Два листа RGBA8 занимают столько же, сколько старый лист RGBA16F.
+    const page = () => new THREE.WebGLRenderTarget(w, h, { ...hdr, type: THREE.UnsignedByteType });
+    this.page = page(); this.previous = page(); this.down = [2, 3, 4, 5].map(k => rt(k, glow)); this.up = [2, 3, 4].map(k => rt(k, glow));
+    this.whole = [this.main, this.page, this.previous]; this.parts = [...this.air, this.half, this.dof, this.soft, ...this.down, ...this.up]; this.setShare(this.share);
   }
   /** Доля полного кадра по стороне, 0…1. Меняется хоть каждый кадр и ничего не стоит: сдвигается только окно просмотра. Шаг — 32 точки. */
   setShare(k) {
-    this.share = k; const [W, H] = this.full, all = k > .995, cut = (n, k) => Math.min(Math.floor(n / 32) * 32, Math.max(64, Math.round(n * k / 32) * 32)), w = all ? W : cut(W, k), h = all ? H : cut(H, k), id = w * 1e5 + h; if (this.cut === id) return; this.cut = id; this.size.set(w, h);
+    this.share = k; const [W, H] = this.full, all = k > .995, cut = (n, k) => Math.min(Math.floor(n / 32) * 32, Math.max(64, Math.round(n * k / 32) * 32)), w = all ? W : cut(W, k), h = all ? H : cut(H, k), id = w * 1e5 + h; if (this.cut === id) return; this.cut = id; this.hasHistory = false; this.size.set(w, h);
     const p = this.parts[0], x = all ? 1 : w / (p.width * 2), y = all ? 1 : h / (p.height * 2); K.uK.value.set(w / W, h / H); K.uLim.value.set(1 - .5 / w, 1 - .5 / h); K.uK2.value.set(x, y); K.uLim2.value.set(1 - 1 / w, 1 - 1 / h);
     for (const t of this.whole) t.viewport.set(0, 0, w, h); for (const t of this.parts) t.viewport.set(0, 0, Math.round(t.width * x), Math.round(t.height * y));
   }
@@ -367,8 +431,25 @@ export class Pipeline {
     const f = this.mFinal.uniforms;
     f.toneMappingExposure.value = L.exposure; f.uAirPx.value.set(1 / hw, 1 / hh); f.uPx.value.set(1 / w, 1 / h); f.tBloom.value = this.up[0]?.texture; f.tDof.value = this.soft.texture;
     f.uBloom.value = o.bloom ? L.bloom : 0; f.uDof.value = dof ? 1 : 0; f.uSat.value = L.sat; f.uContrast.value = L.contrast; f.uVig.value = L.vignette; f.uFade.value = L.fade; f.uRoll.value = L.roll; f.uAspect.value = w / h;
-    // Полный кадр — точка в точку на холст; доля — через промежуточный лист и увеличение. Зерно в долю яркостной ступени прячет полосы на вечернем небе.
-    if (w === this.canvas[0] && h === this.canvas[1]) { f.uGrain.value = GRAIN; this._draw(this.mFinal, null); } else { f.uGrain.value = 0; this._draw(this.mFinal, this.page); const v = this.mShow.uniforms; v.tA.value = this.page.texture; v.uSize.value.set(w, h); this._draw(this.mShow, null); }
+    const stable = !L.inside;
+    f.tPrev.value = this.previous.texture;
+    f.uPrev.value.multiplyMatrices(this.prevVP, camera.matrixWorld);
+    f.uTravel.value = this.prevEye.distanceTo(camera.position);
+    // -1 пропускает обе ступени в интерьере, 0 — первый кадр после смены вида.
+    f.uHistory.value = !stable ? -1 : this.hasHistory && f.uTravel.value < .35 ? 1 : 0;
+    this.hasHistory = stable;
+    this.prevVP.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    this.prevEye.copy(camera.position);
+    if (!stable && w === this.canvas[0] && h === this.canvas[1]) {
+      f.uGrain.value = GRAIN; this._draw(this.mFinal, null);
+    } else {
+      // Дизеринг до округления в RGBA8 сохраняет градиенты неба.
+      f.uGrain.value = GRAIN; this._draw(this.mFinal, this.page);
+      const v = this.mShow.uniforms;
+      v.tA.value = this.page.texture; v.uSize.value.copy(this.size); v.uGrain.value = 0;
+      this._draw(this.mShow, null);
+      const swap = this.previous; this.previous = this.page; this.page = swap;
+    }
     r.shadowMap.autoUpdate = auto; r.autoClear = clear;
   }
 }

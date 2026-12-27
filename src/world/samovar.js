@@ -93,10 +93,10 @@ export class Samovar {
       }`,
     });
     this.brewStream = mesh(bg, bm, { cast: false, name: 'струя заварки' }); this.brewStream.position.copy(this.spoutTipNow); this.brewStream.renderOrder = 12; this.brewStream.frustumCulled = false; this.brewStream.visible = false; g.add(this.brewStream);
-    // живой многослойный пар и лёгкий дымок
-    this.steamLid = new Steam({ w: .18, h: .48, seed: 1, strands: 5 }); this.steamLid.position.set(0, .386, .086);
-    this.steamPot = new Steam({ w: .12, h: .28, seed: 2, soft: true, strands: 4 }); this.steamPot.position.copy(this.spoutTip);
-    this.smoke = new Steam({ w: .22, h: .72, seed: 3, smoke: true, strands: 5 }); this.smoke.position.set(-.03, .455, -.03);
+    // пар из душничка и лёгкий дымок
+    this.steamLid = new Steam({ w: .18, h: .48, seed: 1 }); this.steamLid.position.set(0, .3895, .086);
+    this.steamPot = new Steam({ w: .12, h: .28, seed: 2, soft: true }); this.steamPot.position.copy(this.spoutTip);
+    this.smoke = new Steam({ w: .22, h: .72, seed: 3, smoke: true }); this.smoke.position.set(-.03, .455, -.03);
     g.add(this.steamLid, this.steamPot, this.smoke);
   }
   buildTeapot() {

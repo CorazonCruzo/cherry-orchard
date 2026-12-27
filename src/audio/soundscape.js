@@ -15,8 +15,8 @@ export class Soundscape {
     this.windV = [-.6, .55].map((pan, i) => { const p = c.createStereoPanner(); p.pan.value = pan; p.connect(this.out); const v = {}; for (const [k, buf, type, f, q] of [['low', this.brown, 'lowpass', 260, .4], ['mid', this.pink, 'bandpass', 620, .55], ['leaf', this.white, 'bandpass', 4300, .5]]) { const s = this.loop(buf, .92 + i * .13), b = c.createBiquadFilter(), g = c.createGain(); b.type = type; b.frequency.value = f; b.Q.value = q; g.gain.value = 0; s.connect(b).connect(g).connect(p); v[k] = { b, g }; } return v; });
     // Самовар: пение — узкие резонансы пузырьков на горячей стенке, кипение — низкое бормотание
     const at = this.samPan = this.panner(1.0, 1.1); this.sing = [[1180, 26], [1735, 34], [2390, 30], [3320, 22]].map(([f, q], i) => { const s = this.loop(this.white, .8 + i * .11), b = c.createBiquadFilter(), g = c.createGain(); b.type = 'bandpass'; b.frequency.value = f; b.Q.value = q; g.gain.value = 0; s.connect(b).connect(g).connect(at); return { b, g, f }; }); const bs = this.loop(this.brown, 1.7), bb = c.createBiquadFilter(); this.boilG = c.createGain(); bb.type = 'bandpass'; bb.frequency.value = 330; bb.Q.value = .8; this.boilG.gain.value = 0; bs.connect(bb).connect(this.boilG).connect(at); const hs = this.loop(this.white, 1.2), hb = c.createBiquadFilter(); this.hissG = c.createGain(); hb.type = 'highpass'; hb.frequency.value = 5200; this.hissG.gain.value = 0; hs.connect(hb).connect(this.hissG).connect(at);
-    // Струя
-    const pp = this.pourPan = this.panner(.8, 1); this.pour = [[900, 5, 1], [2300, 2.2, .35], [420, 7, .8]].map(([f, q, a]) => { const s = this.loop(this.white, 1.05), b = c.createBiquadFilter(), g = c.createGain(); b.type = 'bandpass'; b.frequency.value = f; b.Q.value = q; g.gain.value = 0; s.connect(b).connect(g).connect(pp); return { b, g, f, a }; });
+    this.pourPan = this.panner(.8, 1);
+    this.buildPour();
     // Пчёлы в цвету: еле слышный гул
     const o = c.createOscillator(), o2 = c.createOscillator(), bf = c.createBiquadFilter(); this.beeG = c.createGain(); o.type = 'sawtooth'; o2.type = 'sawtooth'; o.frequency.value = 212; o2.frequency.value = 227; bf.type = 'bandpass'; bf.frequency.value = 460; bf.Q.value = 1.1; this.beeG.gain.value = 0; const lfo = c.createOscillator(), lg = c.createGain(); lfo.frequency.value = .37; lg.gain.value = 14; lfo.connect(lg); lg.connect(o.frequency); lg.connect(o2.frequency); const bp = this.panner(3, 1); this.place(bp, 1.2, 1.4, -5.6); o.connect(bf); o2.connect(bf); bf.connect(this.beeG).connect(bp); o.start(); o2.start(); lfo.start();
   }
@@ -26,6 +26,99 @@ export class Soundscape {
   loop(buf, rate) { const s = this.ctx.createBufferSource(); s.buffer = buf; s.loop = true; s.playbackRate.value = rate; s.start(0, Math.random() * buf.duration); return s; }
   panner(ref = 1, roll = 1, bus = this.out) { const p = this.ctx.createPanner(); p.panningModel = 'HRTF'; p.distanceModel = 'inverse'; p.refDistance = ref; p.rolloffFactor = roll; p.connect(bus); return p; }
   place(p, x, y, z) { if (p.positionX) { p.positionX.value = x; p.positionY.value = y; p.positionZ.value = z; } else p.setPosition(x, y, z); }
+  /** Короткие, органично затухающие пузырьки Миннаэрта горячей воды (тонкая струйка из самовара в фарфоровую чашку):
+   * естественный разброс R = 0.45..2.15 мм, мягкое затухание 2.4..4.8 периода и лёгкий подъём тона при всплытии —
+   * живое журчание воды в чашке без синтетических «писков» и без однообразного шума душа. */
+  bubbles() {
+    const c = this.ctx, hz = c.sampleRate, r = this.r;
+    const buffer = c.createBuffer(1, Math.round(hz * 6.8), hz), data = buffer.getChannelData(0);
+    const k = Math.sqrt(3 * 1.4 * 101325 / 980) / (2 * Math.PI);
+    for (let t = 0; t < data.length; t += 1 + Math.floor(-Math.log(1 - r()) * hz / 96)) {
+      const size = clamp(1.02 * Math.exp(.38 * r.gauss()), .46, 2.05);
+      const burst = r.int(1, 4);
+      for (let j = 0; j < burst; j++) {
+        const radius = clamp(size * r.range(.65, 1.22), .42, 2.25);
+        const f0 = k * 1000 / radius;
+        const start = t + Math.floor(j * hz * r.range(.0005, .0032));
+        const cycles = r.range(2.3, 4.6);
+        const decay = cycles / f0, attack = .00028 + .38 / f0;
+        const amp = .036 * Math.pow(radius, .62) * r.range(.26, 1) / Math.sqrt(burst);
+        const glide = r.range(.09, .20) / Math.max(decay * hz, 1);
+        let ph = r() * 2 * Math.PI, w = 2 * Math.PI * f0 / hz;
+        const loss = Math.exp(-1 / (hz * decay)), onset = Math.exp(-1 / (hz * attack));
+        let env = amp, gate = 1, at = start % data.length;
+        const len = Math.min(Math.ceil(decay * 7 * hz), 2200);
+        for (let i = 0; i < len; i++) {
+          data[at] += (1 - gate) * env * Math.sin(ph);
+          if (++at === data.length) at = 0;
+          ph += w * (1 + glide * i);
+          env *= loss; gate *= onset;
+        }
+      }
+    }
+    return buffer;
+  }
+  buildPour() {
+    const c = this.ctx, bus = c.createGain(), drops = this.loop(this.bubbles(), 1);
+    bus.gain.value = 0;
+    bus.connect(this.pourPan);
+    const band = (source, type, hz, Q, amount) => {
+      const filter = c.createBiquadFilter(), gain = c.createGain();
+      filter.type = type; filter.frequency.value = hz; filter.Q.value = Q;
+      gain.gain.value = amount;
+      source.connect(filter).connect(gain).connect(bus);
+      return { filter, gain: gain.gain };
+    };
+
+    // Живая тонкая струя с неровным органическим дыханием (без ровного «шума крана»)
+    const air = this.loop(this.pink, .96), hissSrc = this.loop(this.white, 1.08), midSrc = this.loop(this.pink, 1.23);
+    const flutter = c.createGain(); flutter.gain.value = 1;
+    const mod = c.createOscillator(), modG = c.createGain();
+    mod.frequency.value = 5.3; modG.gain.value = .16;
+    mod.connect(modG).connect(flutter.gain); mod.start();
+    const mod2 = c.createOscillator(), modG2 = c.createGain();
+    mod2.frequency.value = 11.7; modG2.gain.value = .11;
+    mod2.connect(modG2).connect(flutter.gain); mod2.start();
+    const stream = band(air, 'bandpass', 540, .85, .055);
+    midSrc.connect(flutter);
+    const splash = band(flutter, 'bandpass', 2100, .88, .085);
+    const hiss = band(hissSrc, 'bandpass', 4900, .92, .038);
+    // Мягкая россыпь пузырьков тонкой струи (влажный перелив без резких «бульков»)
+    const direct = band(drops, 'bandpass', 2700, .58, .58);
+    // Отчётливый тёплый резонанс воздушной полости фарфоровой чашки — слышно, как чашка наполняется!
+    const drive = c.createGain(), airDrive = c.createGain(), dropDrive = c.createGain();
+    airDrive.gain.value = .28; dropDrive.gain.value = .62;
+    air.connect(airDrive).connect(drive);
+    drops.connect(dropDrive).connect(drive);
+    const cavity = band(drive, 'bandpass', 920, 3.25, .86);
+    const cavity2 = band(drive, 'bandpass', 2400, 2.3, .22);
+    // Деликатный звон тонкого фарфора в начале налива, затихающий по мере наполнения
+    const rim = band(drops, 'bandpass', 3620, 10.5, .14);
+    this.pour = { bus: bus.gain, drops, stream, splash, hiss, direct, cavity, cavity2, rim };
+  }
+  pourWater(tap, brew, level, now) {
+    const p = this.pour, flow = clamp(Math.max(tap, brew)), fill = clamp(level);
+    const set = (param, value, tau = .065) => param.setTargetAtTime(value, now, tau);
+    set(p.bus, flow * (1 - .36 * brew), .024);
+    if (flow < .001) return;
+    // Плавный подъём тона полости чашки от пустого дна к краю (~780 Гц → ~2250 Гц)
+    const depth = .052 - .044 * fill;
+    const fCav = 345 / (4 * (depth + .029));
+    set(p.cavity.filter.frequency, fCav, .085);
+    set(p.cavity.gain, (.92 - .26 * fill) * (1 - .20 * brew));
+    set(p.cavity2.filter.frequency, fCav * 2.35, .085);
+    set(p.cavity2.gain, (.24 - .09 * fill) * (1 - .24 * brew));
+    set(p.rim.filter.frequency, 3680 - 560 * fill);
+    set(p.rim.gain, (.16 - .125 * fill) * (1 - .35 * brew));
+    set(p.stream.filter.frequency, 440 + 230 * fill - 60 * brew);
+    set(p.stream.gain, (.058 - .014 * fill) * (1 - .26 * brew));
+    set(p.splash.filter.frequency, 1850 + 950 * fill - 260 * brew);
+    set(p.splash.gain, (.088 - .020 * fill) * (1 - .34 * brew));
+    set(p.hiss.gain, (.040 - .014 * fill) * (1 - .42 * brew));
+    set(p.direct.gain, (.44 + .32 * smooth(0, .32, fill)) * (1 - .30 * brew));
+    set(p.drops.playbackRate, .93 + .09 * flow + .10 * fill - .14 * brew);
+  }
+
   // ── Голоса ──
   chirp(notes, p, { gain = .05, wet = .35, type = 'sine' } = {}) { // notes: [t, f0, f1, длительность, сила]
     const c = this.ctx, t0 = c.currentTime + .03, o = c.createOscillator(), g = c.createGain(), w = c.createGain(); o.type = type; g.gain.value = 0; w.gain.value = wet; o.connect(g); g.connect(p); g.connect(w).connect(this.hall); let end = 0; for (const [t, f0, f1, d, a = 1] of notes) { const s = t0 + t; o.frequency.setValueAtTime(f0, s); o.frequency.exponentialRampToValueAtTime(f1, s + d); g.gain.setValueAtTime(0, s); g.gain.linearRampToValueAtTime(gain * a, s + Math.min(.012, d * .3)); g.gain.setTargetAtTime(0, s + d * .6, d * .16); end = Math.max(end, t + d); } o.start(t0); o.stop(t0 + end + .4); setTimeout(() => { p.disconnect(); }, (end + 1.4) * 1000);
@@ -110,14 +203,15 @@ export class Soundscape {
   axe() { const p = this.spot(38, 2); for (let i = 0; i < 5; i++) this.burst(this.brown, { type: 'bandpass', f: 330, f1: 180, q: 2.5, a: .002, d: .10, gain: 1.3, p, wet: 1.1, at: i * 1.45 + this.r() * .12 }); }
   cue(name) { if (!this.on || !this.ctx) return; ({ string: () => this.string(), axe: () => this.axe(), thunder: () => this.thunder(), cuckoo: () => this.cuckoo(), nightingale: () => this.nightingale() })[name]?.(); }
   // ── Кадр ──
-  update(dt, { camera, wind, samovar, cup, samPos, mix, area = null, clock = null, stove = null }) {
+  update(dt, { camera, wind, samovar, cup, samPos, pourPos, mix, area = null, clock = null, stove = null }) {
     if (!this.ctx || !this.on) return; const c = this.ctx, now = c.currentTime, set = (p, v, k = .12) => p.setTargetAtTime(v, now, k); this.t += dt; for (const k in this.mix) this.mix[k] = damp(this.mix[k], mix[k] ?? 0, .5, dt);
     const L = c.listener, p = camera.position, e = camera.matrixWorld.elements; if (L.positionX) { set(L.positionX, p.x, .05); set(L.positionY, p.y, .05); set(L.positionZ, p.z, .05); L.forwardX.value = -e[8]; L.forwardY.value = -e[9]; L.forwardZ.value = -e[10]; L.upX.value = e[4]; L.upY.value = e[5]; L.upZ.value = e[6]; } else { L.setPosition(p.x, p.y, p.z); L.setOrientation(-e[8], -e[9], -e[10], e[4], e[5], e[6]); }
     const wallOf = { dining: .52, kitchen: .74, seni: .46, nursery: .66, study: .92 }; this.muff = damp(this.muff, area ? wallOf[area] * smooth(2.4, 3.8, p.z) : 0, 2.2, dt); const m = this.muff; set(this.wall.frequency, 18000 * Math.pow(620 / 18000, m), .1); set(this.out.gain, 1 - .42 * m, .1); set(this.roomG.gain, .20 * smooth(0, .5, m), .3); if (clock) { this.place(this.clockPan, ...clock.at); const k = Math.floor(clock.t + .5); if (k !== this.beat) { this.beat = k; if (m > .2) this.tick(k & 1, area === 'study' ? 1 : .15); } }
     this.windV.forEach((v, i) => { const s = wind.level * (.22 + .95 * wind.gust(p.x + (i ? 5 : -5), p.z - 4)), k = 1; set(v.low.g.gain, s * .34 * k); set(v.mid.g.gain, s * .20 * k); set(v.leaf.g.gain, Math.pow(s, 1.35) * .105); set(v.mid.b.frequency, 460 + s * 520); set(v.leaf.b.frequency, 3400 + s * 1900); });
-    this.place(this.samPan, ...samPos); this.place(this.pourPan, ...samPos); const T = samovar.temp, S = samovar.singing, B = samovar.boiling; this.sing.forEach((v, i) => { const wob = 1 + .012 * Math.sin(this.t * (1.3 + i * .7)) + .006 * Math.sin(this.t * 6.1 + i); set(v.b.frequency, v.f * (.80 + .34 * smooth(45, 97, T)) * wob); set(v.g.gain, S * [.50, .42, .26, .16][i] * (.7 + .3 * Math.sin(this.t * (.9 + i * .37) + i))); }); set(this.boilG.gain, B * .62 * (.8 + .2 * Math.sin(this.t * 5.3))); set(this.hissG.gain, (B * .030 + S * .010)); set(this.beeG.gain, .010 * this.mix.birds * (1 - .8 * wind.level));
-    const on = samovar.uPour.value, f = clamp(cup.level); this.pour.forEach((v, i) => { set(v.b.frequency, v.f * (1 + (i === 0 ? 1.15 : i === 2 ? 1.5 : .2) * f) * (1 + .06 * Math.sin(this.t * 19 + i)), .05); set(v.g.gain, on * v.a * .16 * (.8 + .3 * Math.random()), .05); });
-    const n = this.next, r = this.r, due = k => this.t > n[k], M = this.mix; if (on > .5 && due('bubble')) { const q = 620 + 900 * f + r.range(-180, 380); this.chirp([[0, q, q * r.range(1.15, 1.7), r.range(.018, .04)]], this.panner(.8, 1), { gain: .03, wet: 0 }); n.bubble = this.t + r.range(.03, .12); }
+    this.place(this.samPan, ...samPos); this.place(this.pourPan, ...pourPos); const T = samovar.temp, S = samovar.singing, B = samovar.boiling; this.sing.forEach((v, i) => { const wob = 1 + .012 * Math.sin(this.t * (1.3 + i * .7)) + .006 * Math.sin(this.t * 6.1 + i); set(v.b.frequency, v.f * (.80 + .34 * smooth(45, 97, T)) * wob); set(v.g.gain, S * [.50, .42, .26, .16][i] * (.7 + .3 * Math.sin(this.t * (.9 + i * .37) + i))); }); set(this.boilG.gain, B * .62 * (.8 + .2 * Math.sin(this.t * 5.3))); set(this.hissG.gain, (B * .030 + S * .010)); set(this.beeG.gain, .010 * this.mix.birds * (1 - .8 * wind.level));
+    const on = Math.max(samovar.uPour.value, samovar.uBrew.value);
+    this.pourWater(samovar.uPour.value, samovar.uBrew.value, cup.level, now);
+    const n = this.next, r = this.r, due = k => this.t > n[k], M = this.mix;
     if (B > .25 && on < .5 && due('bubble')) { const q = r.range(240, 520); this.burst(this.brown, { f: q, f1: q * 1.5, q: 7, a: .008, d: .05, gain: .35 * B, p: this.samPan }); n.bubble = this.t + r.range(.05, .22); } if (samovar.fire > .1 && due('pop')) { this.burst(this.white, { f: r.range(1600, 5200), q: 3, a: .001, d: r.range(.006, .03), gain: .11 * samovar.fire * r(), p: this.samPan }); n.pop = this.t + r.range(.12, 1.5) / (samovar.fire + .3); }
     if (stove?.isOpen && area === 'dining' && due('stovePop')) { this.burst(this.white, { f: r.range(1500, 4600), q: 3.2, a: .001, d: r.range(.006, .032), gain: .09 * stove.level * (.4 + .6 * r()), p: this.home }); n.stovePop = this.t + r.range(.14, .85); }
     const dawn = clamp((M.birds - 1) * 3); if (due('bird')) { if (r() < M.birds) this.bird(); if (r() < dawn * .5) this.bird(); n.bird = this.t + r.range(1.4, 5.5) * (1 - .62 * dawn); } // на заре поют все сразу

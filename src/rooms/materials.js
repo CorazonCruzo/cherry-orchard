@@ -52,6 +52,46 @@ function antiqueWood(asset, { taps = null, nScale = .18, roughBase = .42, clearc
   return phys({ map: w.map, normalMap: w.normalMap, normalScale: v2(.18, .18), roughness: roughBase, clearcoat, clearcoatRoughness, vertexColors: true }, { room: true, gloss: true, taps, fColor: `{ vec3 g = texture2D(map, vMapUv).rgb/${GRAIN}; float a = rn(vWPos.xy*2.3 + vWPos.z*1.9); diffuseColor.rgb = mix(vec3(1.), g, .78)*(.84 + .28*a); }`, fRough: 'roughnessFactor = .34 + .22*rn(vWPos.xy*3.1 + vWPos.zz*2.7);' });
 }
 
+// Координаты полотна в метрах, как у геометрии стёжки. Подчёркиваем
+// утяжку и отдельные стежки только с близкого расстояния.
+function bedFabric(kind) {
+  const l = linen();
+  const sprig = kind === 'sprig';
+  const embroidery = {};
+  if (sprig) {
+    const url = new URL('../../assets/bed-sprig.webp', import.meta.url);
+    const thread = new THREE.TextureLoader().load(url.href);
+    thread.colorSpace = THREE.SRGBColorSpace;
+    thread.anisotropy = 4;
+    embroidery.uniforms = { tThread: { value: thread }, uGround: { value: new THREE.Color('#91b0b0') } };
+    embroidery.fPars = 'uniform sampler2D tThread; uniform vec3 uGround;';
+  }
+  return std({
+    map: l.map, normalMap: clone(l.normalMap, 5, 5), normalScale: v2(.23, .23),
+    roughness: .93, vertexColors: true, side: THREE.DoubleSide,
+  }, {
+    room: true, glow: { back: .25, fwd: .17, pow: 3 }, ...embroidery,
+    fColor: /* glsl */`{
+      diffuseColor.rgb *= vec3(1.20, 1.24, 1.32);
+      ${sprig ? `
+      vec4 thread = texture2D(tThread, vec2(.65, .39) + vMapUv * vec2(.91, -1.365));
+      diffuseColor.rgb *= mix(vec3(1.), thread.rgb / uGround, thread.a);
+      ` : ''}
+      ${kind === 'quilt' ? `
+      vec2 q = vMapUv * .76;
+      vec2 d = vec2(q.x + q.y, q.x - q.y);
+      vec2 dist = abs(fract(d + .5) - .5);
+      float line = min(dist.x, dist.y);
+      float fw = max(fwidth(d.x), fwidth(d.y));
+      float seam = 1. - smoothstep(.0, .012 + fw, line);
+      float stitch = smoothstep(-.3, .2, sin((d.x + d.y)*145.)) * (1. - smoothstep(.004,.023,fw));
+      diffuseColor.rgb *= 1. - .12*(1. - smoothstep(.0, .115, line))
+                         - seam * (.24 - .21*stitch) * (1. - smoothstep(.01, .07, fw));
+      ` : ''}
+    }`,
+  });
+}
+
 export const R = {
   // полы
   get parquet() { return once('parquet', () => parq([1.00, .99, .97], [[.95, 2.4, 1.1, 5.0], [1.1, 5.0, 2.06, 8.0], [1.1, 4.2, -1.4, 5.3]])); },
@@ -235,10 +275,23 @@ export const R = {
   get tableRunner() { return once('tableRunner', () => { const l = linen(); return std({ map: ASSETS.tableRunner ?? weave(), normalMap: l.normalMap, normalScale: v2(.24, .24), roughness: .90, transparent: true, alphaTest: .14, side: THREE.DoubleSide, vertexColors: false }, { room: true, glow: { back: .24, fwd: .18, pow: 2.6 } }); }); },
   get print() { return once('print', () => std({ map: sheet_(), roughness: .66, side: THREE.DoubleSide, vertexColors: true }, { room: true, gloss: true })); },
   get weave() { return once('weave', () => { const l = linen(); return std({ map: weave(), roughness: .97, side: THREE.DoubleSide, vertexColors: true }, { room: true, uniforms: { tLinen: { value: l.map } }, fPars: 'uniform sampler2D tLinen; float gAO;', fColor: 'diffuseColor.rgb *= .74 + .32*texture2D(tLinen, vWPos.xz*vec2(4.5) + vWPos.y*2.8).r; if (vWPos.y < .03) diffuseColor.rgb *= mix(.36, 1., floorAO(vWPos.xz));' }); }); },
-  // Авторское натуральное тканое покрывало кровати в детской (Зорвед, IV тетрадь) с рельефом льняной нити
-  get bedThrow() { return once('bedThrow', () => { const l = linen(); return std({ map: bedThrowTex(), normalMap: l.normalMap, normalScale: v2(.36, .36), roughness: .94, side: THREE.DoubleSide, vertexColors: false }, { room: true, glow: { back: .16, fwd: .12, pow: 2.8 } }); }); },
-  // Нежное ажурное кружево наволочек подушек (настоящие фестоны и прошва с прозрачностью, не плотный кусок ткани!)
-  get pillowLace() { return once('pillowLace', () => std({ map: laceEdge(), transparent: true, alphaTest: .04, depthWrite: false, side: THREE.DoubleSide, roughness: .94, color: 0xfbf8f0 }, { room: true, glow: { back: .55, fwd: .45, pow: 2.2 } })); },
+  // Префиксы wood_ и cloth_ сохраняют привязку текстур в open-nursery-blender.py.
+  // Вощёный орех кровати. В крупных порах матовее, на гладких волокнах — тёплый блик.
+  get wood_bed() { return once('bedWood', () => antiqueWood(ASSETS.walnut, {
+    nScale: .24, roughBase: .39, clearcoat: .32, clearcoatRoughness: .32,
+    midTone: [.1257, .0435, .0162],
+  })); },
+  get cloth_bed() { return once('bedLinen', () => bedFabric('linen')); },
+  get cloth_quilt() { return once('bedDuvet', () => bedFabric('quilt')); },
+  get cloth_sprig() { return once('bedSprig', () => bedFabric('sprig')); },
+  get bedThrow() { return once('bedThrow', () => std({
+    map: bedThrowTex(), normalMap: clone(linen().normalMap, 4.5, 2.6), normalScale: v2(.27, .27),
+    roughness: .93, side: THREE.DoubleSide, vertexColors: true,
+  }, { room: true, glow: { back: .16, fwd: .12, pow: 2.8 } })); },
+  get pillowLace() { return once('pillowLace', () => std({
+    map: laceEdge(), transparent: true, alphaTest: .045, depthWrite: false,
+    side: THREE.DoubleSide, roughness: .93, color: 0xfffcf6, vertexColors: true,
+  }, { room: true, glow: { back: .48, fwd: .38, pow: 2.2 } })); },
   // Полупрозрачная марля-кисея для детского сачка для бабочек
   get gauze() { return once('gauze', () => { const l = linen(); return std({ map: l.map, transparent: true, opacity: .54, depthWrite: false, side: THREE.DoubleSide, roughness: .96, color: 0xf6f2e8 }, { room: true, glow: { back: .95, fwd: .75, pow: 2.4 }, fEnd: 'diffuseColor.a = clamp(diffuseColor.a * (.78 + .42 * pow(1. - abs(dot(normalize(vViewPosition), normal)), 1.8)), .28, .82);' }); }); },
   // Мягкая контактная тень вокруг края овального коврика (приземляет ковёр на деревянные половицы)

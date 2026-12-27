@@ -143,12 +143,19 @@ const SHADOW_FN = /* glsl */`
       // Плавная оценка расстояния до преграды без жёстких веток и деления на скачущий счётчик попаданий
       float bRad = 2.0*px, sumPen = 0.;
       float dc = q.z - .006*m - texture(map, q.xy).r;
+      float closest = dc;
       sumPen += clamp(max(dc, 0.)*grow, 0., maxPen) * smoothstep(0., slack*4., dc) * 1.4;
       for (int i = 0; i < 8; i++) {
         vec2 o = BLK8[i]*bRad;
         float d = texture(map, q.xy + o).r, dz = q.z + dot(o, slope) - .008*m - d;
+        closest = min(closest, dz);
         sumPen += clamp(max(dz, 0.)*grow, 0., maxPen) * smoothstep(0., slack*4., dz);
       }
+      #ifdef ROOM
+        // Глубокая тень от стен: все девять проб за преградой.
+        // В полутени, на фасках и в просветах остаётся полное ядро.
+        if (closest > max(.10*m, 8.*slack)) return 0.;
+      #endif
       float pen = mix(minPen, maxPen, clamp(sumPen / max(3.2*maxPen, 1e-6), 0., 1.));
       float sl = slack * (1. + .26 * (pen / px));
       // 19-точечное гауссовское ядро (1 центр + 6 внутреннее кольцо + 12 внешнее кольцо)
@@ -160,8 +167,10 @@ const SHADOW_FN = /* glsl */`
   }
   vec2 sunSlope(vec3 n, vec3 L, vec2 meters){
     vec3 ax = normalize(vec3(L.z, 0., -L.x)), ay = cross(L, ax);
-    float nz = dot(n, L), den = abs(nz) < .34 ? (nz < 0. ? -.34 : .34) : nz;
-    vec2 sl = vec2(dot(n, ax), dot(n, ay)) / den * (meters.y / meters.x);
+    // Непрерывный предел при касательном освещении: на малом валике
+    // переход через nz=0 не должен менять знак полной поправки за пиксель.
+    float nz = dot(n, L), inv = nz / max(.34*.34, nz*nz);
+    vec2 sl = vec2(dot(n, ax), dot(n, ay)) * inv * (meters.y / meters.x);
     float lim = 1.25 * (meters.y / meters.x), len = length(sl);
     return len > lim ? sl * (lim / len) : sl;
   }
@@ -193,7 +202,7 @@ const SHADOW_FN = /* glsl */`
       if (rim > .499 || q.z > 1.) return 1.;
     #endif
     vec3 k = (uSunNearM*vec4(vWPos, 1.)).xyz; k.z += bias;
-    float w = uSunNear.x > 0. ? (1. - smoothstep(.47, .495, max(abs(k.x - .5), abs(k.y - .5))))*smoothstep(-2.72, -2.42, vWPos.z)*(1. - smoothstep(3.95, 4.55, vWPos.y)) : 0., perM = 1./uShadowMeters.y, s;
+    float w = uSunNear.x > 0. ? (1. - smoothstep(.47, .495, max(abs(k.x - .5), abs(k.y - .5))))*smoothstep(-3.32, -2.76, vWPos.z)*(1. - smoothstep(3.95, 4.55, vWPos.y)) : 0., perM = 1./uShadowMeters.y, s;
     #ifdef ROOM
       if (gRoom == 0 && uLowOn > .5) return lowSun(vWPos, wn)*(1. - .8*w*crownAt());
       if (lost) w = step(.5, w);

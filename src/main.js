@@ -114,7 +114,8 @@ async function open() {
   // комнаты: в подробную карту — всё, в общую — только стены (им хватает); кабинету нужна своя, из бокового окна
   castAs(rooms.root, LAYER.solid); castAs(rooms.annex, LAYER.solid); castAs(rooms.annex, LAYER.wide); rooms.root.traverse(o => { if (o.isMesh && o.castShadow && /damask|floral|stripes|plaster|чердак/.test(o.name)) o.layers.enable(LAYER.wide); }); castAs(rooms.groups.study, LAYER.study); house.traverse(o => { if (o.isMesh && /^(тёс|кровля)$/.test(o.name)) o.layers.enable(LAYER.study); }); castAs(rooms.annex, LAYER.study); for (const o of [rooms.attic, rooms.log]) { o.layers.enable(LAYER.wide); o.layers.enable(LAYER.study); o.layers.disable(0); } // чердак и сруб не видны, но не пускают солнце в комнаты через фронтоны и щели тёса
   rooms.outside = scene.children.filter(o => o !== rooms.root && !o.isLight && o !== sky.mesh && o.parent === scene);
-  rooms.mirrorHide = [grass, fallen, petals, shower, motes, bench, blanket];
+  rooms.front = [table.root, chairs, curtain, farewell, bench, blanket, fallen, grass, shower];
+  rooms.prepareMirror(scene, sky.mesh, [grass, fallen, petals, shower, motes, bench, blanket]);
 
   // ── Сцена как целое ──
   const rig = new CameraRig(camera, canvas, { reduced }), audio = new Soundscape(), cups = table.cups, touch = { petals: .5, petalsGoal: .5, petalBurst: 0, motes: 1, motesGoal: 1 };
@@ -304,9 +305,9 @@ async function open() {
   const looksOut = () => rooms.area === 'dining' && camera.position.z < 4.2 && camera.matrixWorld.elements[10] > .35;
   // пылинки живут там, где зритель: в саду, в комнате или в луче кабинета
   const dustIn = area => { if (area === stage.dustArea) return; stage.dustArea = area; const r = area && room(area), put = motes.userData.at; if (!r) put([-5.4, -.3, -6.6], [10.5, 3.6, 8.6]); else if (area === 'study') put([-7.3, .05, 7.9], [3.3, 2.5, 3.1], 1); else put([r.x0, .05, r.z0], [r.x1 - r.x0, r.h - .3, r.z1 - r.z0], 0); };
-  let last = performance.now(), frames = 0; const samPos = w(0, .25, 0), focusV = V(), potProxy = registry.items.get('teapot').proxy, topProxy = registry.items.get('top').proxy, horseProxy = registry.items.get('horse').proxy, _potW = V();
+  let last = performance.now(), frames = 0; const samPos = w(0, .25, 0), pourPos = w(0, .038, TAP.z), focusV = V(), potProxy = registry.items.get('teapot').proxy, topProxy = registry.items.get('top').proxy, horseProxy = registry.items.get('horse').proxy, _potW = V();
   const tick = (now, dtForce) => {
-    const raw = (now - last) / 1000, dt = dtForce ?? clamp(raw, 0, .1); last = now; motes.userData.u.uPx.value = pipeline.size.y; G.uTime.value += dt; wind.update(dt); director.update(dt); atmosphere.update(dt); rig.update(dt); rooms.place(camera); rooms.update(dt, G.uTime.value, atmosphere); rooms.see(camera); if (rooms.outdoors) grass.see(camera.position); atmosphere.setArea(rooms.area && looksOut() ? 'veranda' : rooms.area); atmosphere.adaptTo(camera, rooms.inside, frames ? dt : 0); samovar.update(dt, camera); lamp.update(dt, G.uTime.value);
+    const raw = (now - last) / 1000, dt = dtForce ?? clamp(raw, 0, .1); last = now; motes.userData.u.uPx.value = pipeline.size.y; G.uTime.value += dt; wind.update(dt); director.update(dt); atmosphere.update(dt); rig.update(dt); rooms.place(camera); rooms.update(dt, G.uTime.value, atmosphere); rooms.see(camera); if (rooms.frontVisible) grass.see(camera.position); atmosphere.setArea(rooms.area && looksOut() ? 'veranda' : rooms.area); atmosphere.adaptTo(camera, rooms.inside, frames ? dt : 0); samovar.update(dt, camera); lamp.update(dt, G.uTime.value);
     // Область касания волчка и развёрнутой лошадки следует за ними по полу детской!
     if (rooms.area === 'nursery') {
       if (rooms.top) { const [tx_, , tz_] = rooms.top.pos; topProxy.position.set(tx_, .06, tz_); topProxy.updateMatrixWorld(true); }
@@ -338,7 +339,7 @@ async function open() {
     if (pour <= .05 && brew <= .05) c.temp = damp(c.temp, 24, .008, dt);
     if (c.drink) { const lv = Math.max(0, c.level - dt * .46); c.level = lv; if (lv <= .002) { c.level = 0; c.drink = false; } }
     c.uRip.value = damp(c.uRip.value, Math.max(pour, brew * .85), 3.6, dt);
-    c.steam.amount = smooth(48, 94, c.temp) * smooth(.06, .32, c.level) * 1.15;
+    c.steam.amount = smooth(48, 94, c.temp) * smooth(.06, .32, c.level) * .50;
     c.sync();
     // Обе струи входят на 2.5 мм ниже поверхности жидкости — ноль воздушного зазора при любом наполнении
     const cupYLocal = (c.tea.visible ? c.tea.position.y : .0085) + .0010;
@@ -360,11 +361,11 @@ async function open() {
     const inGrass = director.current.zone === 'grass';
     touch.petals = damp(touch.petals, touch.petalsGoal + (inGrass ? .35 : 0), .45, dt); touch.motes = damp(touch.motes, touch.motesGoal, .5, dt); petals.userData.amount.value = clamp((touch.petals * .62 + touch.petalBurst * .38) * (touch.petalsK ?? 1) * (.55 + .9 * wind.level)); motes.userData.u.uAmount.value = touch.motes; if (atmosphere.warm) { motes.userData.u.tShadow.value = G.tSunWide.value; motes.userData.u.uShadowM.value.copy(atmosphere.sun.shadow.matrix); if (stage.dustArea === 'dining' && ROOM.uLowOn.value) { motes.userData.u.tShadow.value = ROOM.tLow.value; motes.userData.u.uShadowM.value.copy(ROOM.uLowM.value); } } motes.visible = !!atmosphere.warm && touch.motes > .02;
     dustIn(looksOut() ? null : rooms.area); rooms.reflect(renderer, scene, camera, dt);
-    const k = pipeline.look; k.focus = rig.lens.focus; k.aperture = rig.lens.aperture; k.beam = !!rooms.shown.study; k.house = rooms.inside || camera.position.z > -4.5;
+    const k = pipeline.look; k.inside = rooms.inside; k.focus = rig.lens.focus; k.aperture = rig.lens.aperture; k.beam = !!rooms.shown.study; k.house = rooms.inside || camera.position.z > -4.5;
     if (mouse.in && frames % 3 === 0) { const it = rig.busy ? null : hit(); if (registry.setHot(it)) canvas.classList.toggle('can-touch', !!it); if (it) ui.hint(it.label()); else if (!(stage.hintUntil > now)) ui.hint(''); } else if (!mouse.in && stage.hintUntil && stage.hintUntil < now) { ui.hint(''); stage.hintUntil = 0; }
     if (rig.flight) flew = true; else if (flew) { flew = false; quality.moved(); }
-    if (frames % 10 === 0) { const td = camera.position.distanceTo(TABLE); table.detail.visible = td < 7.2; for (const [o, r] of small) td * .0042 > r ? o.layers.disable(0) : o.layers.enable(0); }   // издали из сада ягоды, ложки, пенсне и лепестки меньше точки экрана
-    if (frames % 6 === 0) ui.tick(samovar, c, lamp, director.current.zone === 'samovar' && !rig.flight); audio.update(dt, { camera, wind, samovar, cup: c, samPos, mix: stage.mix, area: rooms.area, clock: { at: CLOCK_AT, t: G.uTime.value }, stove: rooms.stove }); if (rig.stride > .72) { rig.stride = 0; camera.position.z > HOUSE.front - 1.4 ? audio.wood(rooms.inside) : audio.grassStep(); }
+    if (frames % 10 === 0) { const td = camera.position.distanceTo(TABLE); table.detail.visible = td < 7.2; for (const [o, r] of small) !rooms.frontVisible || td * .0042 > r ? o.layers.disable(0) : o.layers.enable(0); }   // издали из сада ягоды, ложки, пенсне и лепестки меньше точки экрана
+    if (frames % 6 === 0) ui.tick(samovar, c, lamp, director.current.zone === 'samovar' && !rig.flight); audio.update(dt, { camera, wind, samovar, cup: c, samPos, pourPos, mix: stage.mix, area: rooms.area, clock: { at: CLOCK_AT, t: G.uTime.value }, stove: rooms.stove }); if (rig.stride > .72) { rig.stride = 0; camera.position.z > HOUSE.front - 1.4 ? audio.wood(rooms.inside) : audio.grassStep(); }
     if (rooms.outdoors) stand.see(camera); pipeline.render(scene, camera, atmosphere.sun); frames++; void focusV;
   };
   await step(.88, 'ждём ветра');

@@ -170,60 +170,7 @@ function useCrownDetail(m, isLeaf = false) {
   m.onBeforeShadow = () => { g.instanceCount = total; g.setDrawRange(flat, 6); };
 }
 
-/**
- * Экранно-адаптивная защита вишнёвых крон от ряби на дистанции веранды (4–14 м):
- * вблизи (< 3.6 м, в траве под ветвями) сохраняет всю ювелирную резкость лепестков и тычинок,
- * а с веранды мягко усредняет высокочастотную контрастность, mip-смещение и дрожание нормалей лепестков.
- */
-function calmCherryMaterial(mat, isLeaf) {
-  if (!mat || mat.userData._verandaCalm || typeof mat.fragmentShader !== 'string') return;
-  mat.userData._verandaCalm = true;
-  let fs = mat.fragmentShader;
-  fs = fs.replace(
-    'vec4 flower = texture2D(tFlower,vUv);',
-    `float _cDist = length(cameraPosition - vWPos);
-    float _cCalm = smoothstep(2.6, 5.8, _cDist);
-    vec4 flower = texture2D(tFlower, vUv, 1.10 * _cCalm);`
-  );
-  fs = fs.replace(
-    'float mask = stem ? 1. : smoothstep(.12, .8, flower.a);',
-    `float _fwA = clamp(fwidth(flower.a), .05, .34);
-    float mask = stem ? (1. - _cCalm * .92) : smoothstep(max(.08, .16 - _fwA * .45 - .05 * _cCalm), min(.92, .74 + _fwA * .45 + .10 * _cCalm), flower.a);`
-  );
-  fs = fs.replace(
-    'sun = mix(through, .38 + .62 * aperture, sun);',
-    'sun = mix(through, .38 + .62 * aperture, mix(sun, .52 + .48 * aperture, _cCalm * .34));'
-  );
-  if (isLeaf) {
-    fs = fs.replace(
-      'float direct = max(dot(normal,L),0.);',
-      'vec3 _ln = normalize(mix(normal, macro, _cCalm * .78)); float direct = max(dot(_ln, L), 0.);'
-    ).replace(
-      'float back = max(dot(-normal,L),0.);',
-      'float back = max(dot(-_ln, L), 0.);'
-    );
-  } else {
-    fs = fs.replace(
-      'vec3 albedo = flower.rgb * mix(vec3(.99,.98,.89),vec3(1.07,1.084,1.01),vSeed);',
-      'vec3 _seedTint = mix(vec3(.99,.98,.89), vec3(1.07,1.084,1.01), vSeed); vec3 albedo = flower.rgb * mix(_seedTint, vec3(1.03, 1.03, .96), _cCalm * .80);'
-    ).replace(
-      'albedo = mix(albedo,vec3(.29,.32,.075),sepals);',
-      'albedo = mix(albedo, vec3(.29,.32,.075), sepals * (1. - .90 * _cCalm));'
-    ).replace(
-      'vec3 N = normalize(mix(macro,normal,.34));',
-      'vec3 N = normalize(mix(macro, normal, mix(.34, .06, _cCalm)));'
-    ).replace(
-      'cherryDirect(albedo,N,normal,L,V,uSunCol,sun,uCherryLight.z)',
-      'cherryDirect(albedo, N, normalize(mix(normal, N, _cCalm * .88)), L, V, uSunCol, sun, uCherryLight.z)'
-    );
-  }
-  mat.fragmentShader = fs;
-  mat.needsUpdate = true;
-}
-
 export function plantCherry(group, tree, materials) {
-  calmCherryMaterial(materials.flower, false);
-  calmCherryMaterial(materials.leaf, true);
   const { seed, p } = tree;
   const random = rng(seed), grain = rng(seed+901), wood = [], buds = [];
   const limbs = scaffold(tree);

@@ -62,7 +62,7 @@ const vertex = /* glsl */`
   uniform float uBloomAmt;
   uniform vec2 uDetail;
   uniform vec3 uFar;
-  varying vec2 vUv;
+  centroid varying vec2 vUv;
   varying float vSeed;
   varying vec3 vWPos, vNW;
   varying vec4 vLight;
@@ -109,7 +109,9 @@ const vertex = /* glsl */`
     #endif
     vLight = aLight; vSeed = seed;
     #ifndef STILL
-      vec4 sh = uSunWideM*vec4(p+offset,1.);
+      // На дальней паре треугольников один цветок получает свет в своей
+      // середине. Ближняя чашечка сохраняет светотень по каждому сгибу.
+      vec4 sh = uSunWideM*vec4(p + offset * detail, 1.);
       float sun = 1.;
       if (max(abs(sh.x-.5),abs(sh.y-.5)) < .49){
         // Тот же честный билинейный 4-точечный PCF, но в вершинном шейдере (цветок всего ~3.5 см!):
@@ -134,39 +136,53 @@ const fragment = /* glsl */`
   uniform vec3 uAmbSky, uAmbGnd, uSunCol, uCherryLight;
   ${CHERRY_LIGHT_GLSL}
   uniform sampler2D tFlower;
-  varying vec2 vUv;
+  centroid varying vec2 vUv;
   varying float vSeed;
   varying vec3 vWPos, vNW;
   varying vec4 vLight;
   varying float vSun;
   void main() {
-    vec4 flower = texture2D(tFlower,vUv);
+    // У атласа уже есть мипы с сохранением площади. Не сдвигаем LOD
+    // повторно. Оцениваем короткую ось проекции, включая наклон к глазу.
+    vec2 dx = dFdx(vUv), dy = dFdy(vUv);
+    float footprint = sqrt(max(dot(dx, dx), dot(dy, dy)));
+    float small = smoothstep(.085, .34, footprint);
+    vec4 flower = textureGrad(tFlower, clamp(vUv, 0., 1.), dx, dy);
     bool stem = vUv.x < -.5;
-    float mask = stem ? 1. : smoothstep(.12, .8, flower.a);
-    if (!stem && max(abs(vUv.x-.5),abs(vUv.y-.5)) > .5) discard;
+    float mask = smoothstep(.12, .80, flower.a);
+    #ifndef LEAF
+      // На 2–4 пикселях отдельные прорези уже неразличимы. Сохраняем
+      // непрозрачную середину и узкий мягкий край, MSAA режет саму карточку.
+      float disc = 1. - smoothstep(.31, .51, length(vUv - .5));
+      mask = stem ? 1. : mix(mask, disc, small * .84);
+    #endif
     if (mask < .03) discard;
     vec3 normal = normalize(gl_FrontFacing ? vNW : -vNW);
     float sky = vLight.w;
     vec3 macro = vLight.xyz;
     vec3 L = uSunDir, V = normalize(cameraPosition-vWPos);
+    float calm = max(small, smoothstep(2.6, 6., length(cameraPosition - vWPos)));
     float sun = vSun;
     // В толще кроны свет проходит через лепестки, сохраняя ясную световую лепку и чистую жемчужную тень.
     float aperture = clamp(.48 + .60 * dot(macro, L), .12, 1.);
     float through = .055 + .29 * aperture * sky;
-    sun = mix(through, .38 + .62 * aperture, sun);
+    sun = mix(through, .38 + .62 * aperture, mix(sun, .52 + .48 * aperture, calm * .36));
     #ifdef LEAF
       vec3 albedo = flower.rgb*mix(vec3(.55,.61,.72),vec3(.97,1.06,.94),vSeed*vSeed);
+      normal = normalize(mix(normal, macro, calm * .78));
       float direct = max(dot(normal,L),0.);
       float back = max(dot(-normal,L),0.);
       vec3 c = albedo*(mix(uAmbGnd,uAmbSky,.67)*(.26+.74*sky)
         + uSunCol*sun*.3183*(.22 + .72*direct + .94*back));
     #else
-      vec3 albedo = flower.rgb * mix(vec3(.99,.98,.89),vec3(1.07,1.084,1.01),vSeed);
+      vec3 tint = mix(vec3(.99,.98,.89),vec3(1.07,1.084,1.01),vSeed);
+      vec3 albedo = flower.rgb * mix(tint, vec3(1.03,1.03,.96), calm * .80);
       if(!gl_FrontFacing) {
         float sepals = 1.-smoothstep(.045,.20,length(vUv-.5));
-        albedo = mix(albedo,vec3(.29,.32,.075),sepals);
+        albedo = mix(albedo,vec3(.29,.32,.075),sepals * (1. - .94 * calm));
       }
-      vec3 N = normalize(mix(macro,normal,.34));
+      vec3 N = normalize(mix(macro, normal, mix(.34, .055, calm)));
+      normal = normalize(mix(normal, N, calm * .9));
       vec3 pearl = mix(vec3(.88,.93,1.06),vec3(1.06,1.035,.94),smoothstep(.16,.84,sky));
       vec3 c = cherryIndirect(albedo,macro,sky,uCherryLight.x,uCherryLight.y)*pearl*(.46+.82*sky)
              + cherryDirect(albedo,N,normal,L,V,uSunCol,sun,uCherryLight.z);
@@ -186,7 +202,7 @@ function flora(leaf) {
   mat.userData.depth = new THREE.ShaderMaterial({
     side: THREE.DoubleSide, uniforms: depthUniforms, colorWrite:false, defines:{...defines, STILL:1},
     vertexShader:vertex, fragmentShader:
-      'varying vec2 vUv; uniform sampler2D tFlower; void main(){ if(texture2D(tFlower,vUv).a<.48) discard; gl_FragColor=vec4(1.); }',
+      'centroid varying vec2 vUv; uniform sampler2D tFlower; void main(){ if(texture2D(tFlower,vUv).a<.48) discard; gl_FragColor=vec4(1.); }',
   });
   return mat;
 }
