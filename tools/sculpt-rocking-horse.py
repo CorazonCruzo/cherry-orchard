@@ -6,7 +6,9 @@
 Запуск:
     ~/.local/bin/blender -b --python tools/sculpt-rocking-horse.py
 """
+import json
 import math
+import struct
 import os
 import bpy
 import bmesh
@@ -895,7 +897,7 @@ for s in (-1,1):
     up = across.cross(axis)*s
     center = p3(s*.042,.830,.414)
     center = bvh_body.ray_cast(center+axis*.04,-axis)[0]
-    count = 48
+    count = 32
     rim, coords = [], []
     for k in range(count):
         a = TAU*k/count
@@ -912,13 +914,13 @@ for s in (-1,1):
         depth = lerp(depth,z+.00038,r**3.55)
         return center + .001*r*(across*u+up*v) + axis*depth
 
-    for bm, size in [(bm_iris,1),(bm_pup,.686)]:
+    for bm, size, steps in [(bm_iris,1,3),(bm_pup,.686,3)]:
         pole = bm.verts.new(glass(0,0)+axis*(.00024 if bm==bm_pup else 0))
         uvmap = {pole:(.12,.955)}
-        for j in range(1,10):
+        for j in range(1,steps+1):
             ring = []
             for k,(u,v) in enumerate(coords):
-                r = size*j/9
+                r = size*j/steps
                 if bm==bm_pup:
                     r *= 1.075-.22*(u/15)**2-.077*(u/15)
                 vert = bm.verts.new(glass(k,r)+axis*(.00024 if bm==bm_pup else 0))
@@ -948,12 +950,20 @@ for s in (-1,1):
                     section = j if lp.vert in loop else j-1
                     lp[skin_uv].uv = (.044+.122*[.74,.56,.34,.29,.32][section],.77)
         prev = loop
-    lash = [pt+axis*.00036 for pt in rim]
-    add_round_tube_bmesh(bm_lid,lash,.00093,8,closed=True)
-    add_round_tube_bmesh(bm_lid,[pt+up*.00077 for pt in lash[:25]],.00103,8)
+    # Один замкнутый ресничный край, чуть полнее над глазом.
+    lashes = []
+    for k,pt in enumerate(rim):
+        lift = .00040*smooth(-.07,.15,math.sin(k*TAU/count))
+        side = (rim[(k+1)%count]-rim[k-1]).cross(axis).normalized()
+        lash_center = pt+axis*.00036+up*lift
+        lashes.append([bm_lid.verts.new(lash_center+side*((.00097+lift)*math.cos(a))
+                                        +axis*(.001*math.sin(a)))
+                       for a in np.linspace(0,TAU,4,endpoint=False)])
+    close_sweep(bm_lid,lashes,True)
     for k,r,rad in [(8,.49,.00215),(6,.67,.00088)]:
-        sparkle = glass(k,r)+axis*.00025
-        add_ellipsoid(bm_glint,to_t3(sparkle),(rad,)*3,segs=14,rings=8)
+        i, frac = divmod(k*count/48,1)
+        sparkle = glass(int(i),r).lerp(glass(int(i)+1,r),frac)+axis*.00025
+        add_ellipsoid(bm_glint,to_t3(sparkle),(rad,)*3,segs=10 if k==8 else 6,rings=5 if k==8 else 4)
 
 for f in bm_lid.faces:
     for lp in f.loops:
@@ -1071,7 +1081,7 @@ for k, (y,z,w) in enumerate(tail):
     if k:
         for i in range(48):
             hair_face([last[i-1],last[i],ring[i],ring[i-1]],
-                      [(j/48,l/52) for j,l in [(i-1,k-1),(i,k-1),(i,k),(i-1,k)]])
+                      [(j/48 if i else 1+j/48,l/52) for j,l in [(i-1,k-1),(i,k-1),(i,k),(i-1,k)]])
     if k in (0,52):
         bm_hair.faces.new(ring)
     last = ring
@@ -1086,18 +1096,68 @@ sm.iterations = 5
 bpy.ops.object.modifier_apply(modifier=sm.name)
 
 
+def simplify_surface(obj, budget):
+    """Убираем вершины на пологих участках после моделирования и расчёта UV."""
+    bpy.context.view_layer.objects.active = obj
+    original = obj.data.copy()
+    mod = obj.modifiers.new("Surface", 'DECIMATE')
+    mod.ratio = budget / len(obj.data.loop_triangles)
+    mod.use_collapse_triangulate = True
+    bpy.ops.object.modifier_apply(modifier=mod.name)
+
+    # Вернуть плавный свет исходной поверхности, особенно в ложбинках гривы.
+    src = original.vertices
+    triangles = [tuple(t.vertices) for t in original.loop_triangles]
+    tree = BVHTree.FromPolygons([v.co for v in src], triangles, all_triangles=True)
+    normals = []
+    for v in obj.data.vertices:
+        point, _, index, _ = tree.find_nearest(v.co)
+        a, b, c = (src[i] for i in triangles[index])
+        normal = barycentric_transform(point, a.co, b.co, c.co, a.normal, b.normal, c.normal)
+        normals.append(normal.normalized())
+    obj.data.normals_split_custom_set_from_vertices(normals)
+    bpy.data.meshes.remove(original)
+
+
+simplify_surface(hair, 7050)
+
+
 # 5. Сбруя
 print("[5/6] Попона, седло и ремни")
 
 
+def simplify_path(points, tolerance, closed=False):
+    """Оставляем изгибы, ограничивая отклонение от хорды в метрах."""
+    path = points + points[:1] if closed else points
+
+    def section(lo, hi):
+        a = path[lo]
+        line = path[hi] - a
+        length_sq = max(line.length_squared, 1e-16)
+        worst, split = tolerance, None
+        for i in range(lo+1,hi):
+            d = path[i]-a
+            t = min(1, max(0, line.dot(d)/length_sq))
+            distance = (d-line*t).length
+            if distance > worst:
+                worst, split = distance, i
+        if split is None:
+            return [lo]
+        return section(lo, split) + section(split, hi)
+
+    keep = section(0,len(path)-1)
+    return keep if closed else keep+[len(path)-1]
+
+
 def add_flat_strap_bmesh(bm, pts_b, norms_b, width=0.010, thick=0.003, closed=False):
     hw, ht = width * 0.5, thick * 0.5
-    prof = [
-        ( hw * 0.82,  ht), ( hw,  ht * 0.4), ( hw, -ht * 0.4), ( hw * 0.82, -ht),
-        (-hw * 0.82, -ht), (-hw, -ht * 0.4), (-hw,  ht * 0.4), (-hw * 0.82,  ht),
-    ]
+    prof = [(.82*hw, ht), (hw, 0), (.82*hw, -ht),
+            (-.82*hw, -ht), (-hw, 0), (-.82*hw, ht)]
+    keep = simplify_path(pts_b, .00036 if closed else .00062, closed)
+    axes = list(tangents(pts_b,closed))
     rings = []
-    for pt,n,T in zip(pts_b,norms_b,tangents(pts_b,closed)):
+    for i in keep:
+        pt, n, T = pts_b[i], norms_b[i], axes[i]
         N = n-T*n.dot(T)
         if N.length < 1e-5:
             N = Vector((0, 0, 1))
@@ -1107,13 +1167,18 @@ def add_flat_strap_bmesh(bm, pts_b, norms_b, width=0.010, thick=0.003, closed=Fa
     close_sweep(bm,rings,closed)
 
 
-def add_brass_ring(bm, center_b, normal_b, major_r, minor_r=0.0024, segs=18, rad=7):
+def add_brass_ring(bm, center_b, normal_b, major_r, minor_r=0.0024, segs=18, rad=4):
     n = normal_b.normalized()
     ref = Vector((0, 0, 1)) if abs(n.z) < 0.9 else Vector((1, 0, 0))
     u = n.cross(ref).normalized()
     v = n.cross(u).normalized()
-    pts = [center_b + (u * math.cos(i / segs * TAU) + v * math.sin(i / segs * TAU)) * major_r for i in range(segs)]
-    add_round_tube_bmesh(bm, pts, radius=minor_r, rad=rad, closed=True)
+    rings = []
+    for a in np.linspace(0,TAU,segs,endpoint=False):
+        radial = u*math.cos(a)+v*math.sin(a)
+        center = center_b+radial*major_r
+        rings.append([bm.verts.new(center+(radial*math.cos(b)+n*math.sin(b))*minor_r)
+                      for b in np.linspace(0,TAU,rad,endpoint=False)])
+    close_sweep(bm,rings,True)
 
 
 # Все слои опираются на одну карту радиусов корпуса в полярных
@@ -1166,7 +1231,7 @@ def panel(bm, shape, nu, nv, uv=False):
         edges.append([r[0] for r in grid[:-1]] + grid[-1][:-1] +
                      [r[-1] for r in grid[:0:-1]] + grid[0][:0:-1])
     bridge(bm,*edges)
-    return [p.co.lerp(q.co,.78) for p,q in zip(*edges)]
+    return [p.co.lerp(q.co,.9) for p,q in zip(*edges)]
 
 
 def blanket(u,v,top):
@@ -1180,7 +1245,7 @@ def blanket(u,v,top):
 
 panel(bm_velvet,blanket,48,32)
 bmesh.ops.recalc_face_normals(bm_velvet,faces=list(bm_velvet.faces))
-new_mesh_obj("Saddle_Velvet", bm_velvet, mat_velvet)
+simplify_surface(new_mesh_obj("Saddle_Velvet", bm_velvet, mat_velvet), 1500)
 # Для каждого края делаем отступ в двух координатах выкройки.
 # У переднего угла нужен дополнительный запас на закругление.
 for inset, radius in [(.004,.0022),(.011,.0014)]:
@@ -1196,7 +1261,8 @@ for inset, radius in [(.004,.0022),(.011,.0014)]:
     for _ in range(3):
         path = [(path[i-1]+p*2+path[(i+1)%len(path)])*.25 for i,p in enumerate(path)]
     cord = [wrap(a,z,.0077) for a,z in path]
-    add_round_tube_bmesh(bm_gold,cord,radius=radius,rad=7,closed=True)
+    cord = [cord[i] for i in simplify_path(cord,.00056,True)]
+    add_round_tube_bmesh(bm_gold,cord,radius=radius,rad=4,closed=True)
 
 
 def flap(u,v,top):
@@ -1215,16 +1281,53 @@ def seat(u,v,top):
     return a,z,.040+lift-.003*u*u if top else .028
 
 
-for pattern, nu, nv, r in [(flap,44,26,.0034),(seat,22,30,.003)]:
-    rim = panel(bm_saddle,pattern,nu,nv,True)
-    for _ in range(2):
-        rim = [(rim[i-1]+p*2+rim[(i+1)%len(rim)])*.25 for i,p in enumerate(rim)]
-    add_round_tube_bmesh(bm_tack,rim,radius=r,rad=7,closed=True)
+# На луках и по краю крыла шаг меньше, чтобы сохранить силуэт, свет
+# на сгибах и регулярность стёжки вплоть до самого канта.
+def edge_spacing(t):
+    return .24*t+.76*math.sin(t*PI/2)
+
+
+for pattern, nu, nv, r in [(flap,20,10,.0034),(seat,12,12,.003)]:
+    def cut(u,v,top):
+        return pattern(edge_spacing(u),edge_spacing(v),top)
+
+    rim = panel(bm_saddle,cut,nu,nv,True)
+    rim = [p.lerp(rim[(i+1)%len(rim)],t) for i,p in enumerate(rim) for t in (.16,.84)]
+    rim = [rim[i] for i in simplify_path(rim,.00045,True)]
+    add_round_tube_bmesh(bm_tack,rim,radius=r,rad=4,closed=True)
 bmesh.ops.recalc_face_normals(bm_saddle, faces=list(bm_saddle.faces))
 new_mesh_obj("Saddle_Leather", bm_saddle, mat_saddle)
+
+
+def stud(location, normal, radius):
+    # Выпуклая латунная шляпка. Основание скрыто в коже.
+    n = normal.normalized()
+    u = n.orthogonal().normalized()
+    v = n.cross(u)
+    top = bm_brass.verts.new(location+n*radius)
+    for k, angle in enumerate((.82,1.84)):
+        center = location+n*(radius*math.cos(angle))
+        ring = [bm_brass.verts.new(center+(u*math.cos(a)+v*math.sin(a))*radius*math.sin(angle))
+                for a in np.linspace(0,TAU,9,endpoint=False)]
+        if k:
+            bridge(bm_brass,ring,prev)
+        else:
+            for i in range(len(ring)):
+                bm_brass.faces.new((top,ring[i-1],ring[i]))
+        prev = ring
+
+
 for i in range(-4,5):
     a,z,h = seat(i/4.6,-.93,True)
-    add_ellipsoid(bm_brass,to_t3(wrap(a,z,h)),(.0026,)*3,segs=10,rings=6)
+    stud(wrap(a,z,h),p3(math.sin(a),math.cos(a),.47),.0026)
+
+
+# Сгущение сетки только по скруглённым углам кожаных накладок.
+def tab(shape, nu, nv):
+    def clustered(u,v,top):
+        return shape(math.sin(u*PI/2), math.sin(v*PI/2), top)
+    panel(bm_tack,clustered,nu,nv)
+
 
 # Подпруга заканчивается под крыльями. Дополнительный припуск
 # над галуном постепенно уходит к нижней части грудной клетки.
@@ -1240,19 +1343,19 @@ for s in (-1,1):
     # Пряжка на верхнем конце короткого приструга.
     a = 1.215*s
     n = p3(math.sin(a),math.cos(a),0)
-    add_brass_ring(bm_brass,girth(a)+n*.002,n,.0115,.0016)
+    add_brass_ring(bm_brass,girth(a)+n*.002,n,.0115,.0016,8,3)
     # Откидная кожаная накладка над шнеллером.
     def skirt(u,v,top):
         return s*(.88+.218*u*(1-.194*v**4)), -.007+.036*v*(1-.16*u**4), .037 if top else .032
 
-    panel(bm_tack,skirt,10,14)
+    tab(skirt,7,7)
     for v in (-.68,.68):
-        add_ellipsoid(bm_brass,to_t3(wrap(*skirt(-.45,v,True))),(.0028,)*3,segs=10,rings=6)
+        stud(wrap(*skirt(-.45,v,True)),p3(s,.65,0),.0028)
 
     # Шнеллер закрыт накладкой и связан с крылом парой заклёпок.
     for z in (-.031,.017):
         pin = wrap(s*.80,z,.029)
-        add_ellipsoid(bm_brass,to_t3(pin),(.0048,.0048,.0021),segs=10,rings=6)
+        add_ellipsoid(bm_brass,to_t3(pin),(.0048,.0048,.0021),segs=6,rings=3)
     strap = [wrap(s*a,-.007,.029) for a in np.linspace(.83,1.40,13)]
     strap.extend([p3(s*.128,y,-.007) for y in (.557,.536,.501,.45,.397,.382)])
     normals = [p3(s*math.sin(a),math.cos(a),0) for a in np.linspace(.83,1.40,13)]
@@ -1263,26 +1366,26 @@ for s in (-1,1):
              for a in np.linspace(0,PI,10)]
     add_flat_strap_bmesh(bm_tack,curve+[p3(s*.124,.396,-.007),p3(s*.124,.424,-.007)],
                          [p3(s*math.cos(a),-math.sin(a),0) for a in np.linspace(0,PI,10)]+[p3(-s,0,0)]*2,.015,.003)
-    add_ellipsoid(bm_brass,(s*.129,.403,-.007),(.0018,.0021,.0021),segs=10,rings=6)
+    add_ellipsoid(bm_brass,(s*.129,.403,-.007),(.0018,.0021,.0021),segs=6,rings=3)
     arch = [p3(s*.123,.329,-.034)]
-    arch += [p3(s*.123,.346+.036*math.sin(a),-.007-.027*math.cos(a)) for a in np.linspace(0,PI,24)]
+    arch += [p3(s*.123,.346+.036*math.sin(a),-.007-.027*math.cos(a)) for a in np.linspace(0,PI,14)]
     arch.append(p3(s*.123,.329,.020))
-    add_round_tube_bmesh(bm_brass,arch,.0028,8)
+    add_round_tube_bmesh(bm_brass,arch,.0028,4)
     tread = bmesh.ops.create_cube(bm_brass,size=1.)
     for v in tread['verts']:
         v.co = p3(s*.123+v.co.x*.017,.329+v.co.z*.006,-.007-v.co.y*.059)
 
 # Нагрудник пряжками соединён с передним краем крыльев.
 chest, chest_n = project_to_body((0,.550,.38),(0,0,-1),.005)
-add_brass_ring(bm_brass,chest,chest_n,.012,.0026)
+add_brass_ring(bm_brass,chest,chest_n,.012,.0026,12,4)
 for s in (-1,1):
     # Усиленный язычок под кольцом припасован к передней подушке крыла.
     def tongue(u,v,top):
         return (s*(1.01+.088*u*(1-.15*v**4)), .061+.017*v*(1-.17*u**4),
                 .033 if top else .029)
 
-    panel(bm_tack,tongue,6,8)
-    add_ellipsoid(bm_brass,to_t3(wrap(*tongue(0,-.62,True))),(.0024,)*3,segs=10,rings=6)
+    tab(tongue,4,4)
+    stud(wrap(*tongue(0,-.62,True)),p3(s,.5,0),.0024)
     anchor = wrap(s*1.01,.074,.034)
     add_brass_ring(bm_brass,anchor,p3(s,.4,0),.009,.002)
     points = [anchor, wrap(s*1.026,.086,.033)]
@@ -1381,6 +1484,7 @@ fitted(throat,.0078,.00205)
 
 
 bit_rings = []
+eyelets = []
 for s in (-1,1):
     z_path = [(870,374),(850,379),(823,387),(803,395),
               (775,409),(748,421),(720,432),(699,440),(684,445)]
@@ -1392,7 +1496,7 @@ for s in (-1,1):
 
     pts,ns = fitted(cheek,.009,cheek_height)
     for i in (20,24,28):
-        add_brass_ring(bm_brass,pts[i]+ns[i]*.00126,ns[i],.00094,.00030,12,5)
+        eyelets.append((pts[i]+ns[i]*.00164,ns[i]))
     # Кожаные шлёвки у пряжки и трензельного кольца.
     for i in (10,18,47):
         n = ns[i]
@@ -1404,14 +1508,14 @@ for s in (-1,1):
     for i in (0,14):
         n = ns[i]
         pin = pts[i]+n*.0016
-        add_brass_ring(bm_brass,pin,n,.006 if i==0 else .0056,.00165,22,7)
+        add_brass_ring(bm_brass,pin,n,.006 if i==0 else .0056,.00165,20,4)
         if i==0:
-            add_ellipsoid(bm_brass,to_t3(pin),(.0032,)*3,segs=12,rings=8)
+            add_ellipsoid(bm_brass,to_t3(pin),(.0032,)*3,segs=6,rings=4)
     # Точки крепления принятых поводьев в системе Three.js.
     bit_p = (p3(-.0382511653,.679891944,.447869897) if s<0 else
              p3(.0382385143,.679873228,.4478384254))
     bit_rings.append(bit_p)
-    add_brass_ring(bm_brass,bit_p,p3(s,0,0),.0132,.00235,32,9)
+    add_brass_ring(bm_brass,bit_p,p3(s,0,0),.0132,.00235,20,4)
 
 # Латунное грызло трензеля внутри приоткрытых губ!
 add_round_tube_bmesh(bm_brass, [bit_rings[0], p3(0.0, 0.673, 0.448), bit_rings[1]], radius=0.0032, rad=6)
@@ -1437,7 +1541,21 @@ assert not reins_tree.overlap(hair_tree) and not reins_tree.overlap(bvh_body)
 bm_reins.free()
 add_flat_strap_bmesh(bm_tack,r_pts,r_nrms,.0085,.0025)
 
-new_mesh_obj("Tack_Leather", bm_tack, mat_tack)
+# Односторонние ободки строим после пересчёта нормалей замкнутых колец.
+# Обход от наружного края к внутреннему задаёт лицевую сторону люверса.
+leather_tree = BVHTree.FromBMesh(bm_tack)
+for center,n in eyelets:
+    point, normal, _, _ = leather_tree.ray_cast(center+n*.003,-n)
+    assert point and normal.dot(n) > .9
+    n = normal
+    center = point+n*.00010
+    u = n.orthogonal().normalized()
+    b = n.cross(u)
+    rings = [[bm_brass.verts.new(center+(u*math.cos(a)+b*math.sin(a))*radius)
+              for a in np.linspace(0,TAU,9,endpoint=False)] for radius in (.00124,.00062)]
+    bridge(bm_brass,*rings)
+
+tack = new_mesh_obj("Tack_Leather", bm_tack, mat_tack)
 new_mesh_obj("Tack_Brass", bm_brass, mat_brass)
 
 
@@ -1463,7 +1581,8 @@ for s in (-1, 1):
     # на высоте подошвы поверхность площадки остаётся плоской.
     half_width = .014
     cx = s * .118
-    n_seg = 112
+    # При шаге 28 мм отклонение хорды от параболы не превышает 0.04 мм.
+    n_seg = 40
     top_l, top_r, bot_l, bot_r = [], [], [], []
     for k in range(n_seg + 1):
         z = lerp(-0.560, 0.560, k / n_seg)
@@ -1484,27 +1603,27 @@ for s in (-1, 1):
         z_tip = ez * 0.527
         y_ctr = y_bot(z_tip) + 0.036
         ret_vol = bmesh.ops.create_cone(
-            bm_rocker, cap_ends=True, cap_tris=False, segments=22,
+            bm_rocker, cap_ends=True, cap_tris=False, segments=16,
             radius1=0.033, radius2=0.033, depth=2*half_width+.001,
         )
         rot_y = Matrix.Rotation(PI * 0.5, 4, 'Y')
         for v in ret_vol['verts']:
             v.co = (rot_y @ v.co) + p3(cx, y_ctr, z_tip)
         vol_pts = []
-        for k in range(20):
-            t = k / 19.0
+        for k in range(14):
+            t = k / 13.0
             a = t * TAU * 1.15
             r = lerp(0.022, 0.005, t)
             vol_pts.append(p3(cx + s * (half_width+.0008), y_ctr + math.sin(a) * r, z_tip - ez * math.cos(a) * r))
-        add_round_tube_bmesh(bm_gold, vol_pts, radius=0.0017, rad=5, closed=False)
+        add_round_tube_bmesh(bm_gold, vol_pts, radius=0.0017, rad=3, closed=False)
 
-    stripe_pts = [p3(cx + s * (half_width+.0006), y_bot(z) + rail_h(z) * 0.52, z) for z in [lerp(-0.504, 0.504, k / 38) for k in range(39)]]
-    add_round_tube_bmesh(bm_gold, stripe_pts, radius=.0014, rad=6)
-    fine_line = [p3(cx+s*(half_width+.0004),y_bot(z)+.010,z) for z in np.linspace(-.492,.492,64)]
-    add_round_tube_bmesh(bm_gold,fine_line,radius=.00078,rad=5)
+    stripe_pts = [p3(cx + s * (half_width+.0006), y_bot(z) + rail_h(z) * 0.52, z) for z in [lerp(-0.504, 0.504, k / 20) for k in range(21)]]
+    add_round_tube_bmesh(bm_gold, stripe_pts, radius=.0014, rad=3)
+    fine_line = [p3(cx+s*(half_width+.0004),y_bot(z)+.010,z) for z in np.linspace(-.492,.492,19)]
+    add_round_tube_bmesh(bm_gold,fine_line,radius=.00078,rad=3)
     for ez in (-1,1):
         add_ellipsoid(bm_gold, (cx+s*(half_width+.0006), y_bot(.492)+.010, ez*.492),
-                      (.0011,.0023,.0023), segs=10, rings=6)
+                      (.0011,.0023,.0023), segs=5, rings=3)
 
 for zz in (-0.115, -0.058, 0.000, 0.058, 0.115):
     yt = y_bot(zz) + 0.055
@@ -1512,7 +1631,7 @@ for zz in (-0.115, -0.058, 0.000, 0.058, 0.115):
     for v in ret['verts']:
         v.co = p3(v.co.x * 0.254, yt + v.co.z * 0.016, zz - v.co.y * 0.049)
     edges = {e for v in ret['verts'] for e in v.link_edges}
-    bmesh.ops.bevel(bm_rocker,geom=list(edges),offset=.0022,segments=2,affect='EDGES')
+    bmesh.ops.bevel(bm_rocker,geom=list(edges),offset=.0022,segments=1,affect='EDGES')
 
 for zz, y_top_pad in ((0.415, Y_SOLE_F), (-0.418, Y_SOLE_R)):
     ret = bmesh.ops.create_cube(bm_rocker, size=1.0)
@@ -1522,7 +1641,7 @@ for zz, y_top_pad in ((0.415, Y_SOLE_F), (-0.418, Y_SOLE_R)):
 for ez in (-1, 1):
     zz = ez * 0.515
     yy = y_bot(zz) + 0.054
-    ret = bmesh.ops.create_cone(bm_rocker, cap_ends=True, cap_tris=False, segments=16, radius1=0.016, radius2=0.016, depth=0.256)
+    ret = bmesh.ops.create_cone(bm_rocker, cap_ends=True, cap_tris=False, segments=10, radius1=0.016, radius2=0.016, depth=0.256)
     rot_y = Matrix.Rotation(PI * 0.5, 4, 'Y')
     for v in ret['verts']:
         v.co = (rot_y @ v.co) + p3(0.0, yy, zz)
@@ -1537,13 +1656,25 @@ rocker_obj.select_set(True)
 bpy.ops.object.modifier_apply(modifier="CrispWood")
 new_mesh_obj("Saddle_Trim", bm_gold, mat_gold)
 
-total_polys = sum(len(o.data.polygons) for o in scene.objects if o.type == 'MESH')
-print(f"=== Суммарно полигонов в сцене: {total_polys} ===")
-for o in scene.objects:
-    if o.type == 'MESH':
-        print(f"  - {o.name:18s}: {len(o.data.polygons):6d} polys")
+meshes = [o for o in scene.objects if o.type == 'MESH']
+total_tris = sum(len(o.data.loop_triangles) for o in meshes)
+print(f"=== Суммарно треугольников в сцене: {total_tris} ===")
+for o in meshes:
+    print(f"  - {o.name:18s}: {len(o.data.loop_triangles):6d} tris")
 
-verts = [v.co for o in scene.objects if o.type == 'MESH' for v in o.data.vertices]
+assert total_tris <= 48000
+assert {o.active_material.name for o in meshes} == {
+    "Horse_Coat", "Horse_Hair", "Horse_Eye_Iris", "Horse_Eye_Pupil",
+    "Horse_Eye_Glint", "Horse_Eyelid", "Saddle_Velvet", "Saddle_Trim",
+    "Saddle_Leather", "Tack_Leather", "Tack_Brass", "Rocker_Wood",
+}
+depsgraph = bpy.context.evaluated_depsgraph_get()
+tack_tree = BVHTree.FromObject(tack, depsgraph)
+assert not tack_tree.overlap(bvh_body)
+for name in ("Saddle_Velvet", "Saddle_Trim"):
+    assert not tack_tree.overlap(BVHTree.FromObject(scene.objects[name], depsgraph))
+
+verts = [v.co for o in meshes for v in o.data.vertices]
 min_margin_above_parabola = min(v.z - y_bot(-v.y) for v in verts)
 max_abs_x = max(abs(v.x) for v in verts)
 print(f"{min_margin_above_parabola=:.9f} {max_abs_x=:.9f}")
@@ -1554,11 +1685,99 @@ assert .98 <= max(v.z for v in verts) <= 1.00
 assert 18000 <= len(horse_body.data.polygons) <= 25000
 # Проверяем всю границу опоры после применения модификаторов.
 rocker_tree = BVHTree.FromObject(rocker_obj, bpy.context.evaluated_depsgraph_get())
+contacts = set()
 for v in horse_body.data.vertices:
     sole = Y_SOLE_F if v.co.y < 0 else Y_SOLE_R
     if abs(v.co.z-sole) < 1e-7:
+        contacts.add((v.co.x > 0, v.co.y < 0))
         hit = rocker_tree.ray_cast(v.co + Vector((0,0,.02)), Vector((0,0,-1)))[0]
         assert hit and abs(hit.z-sole) < 1e-7, "Копыто вне опорной площадки"
+
+assert len(contacts) == 4
+
+
+def pack_attributes(path):
+    """Уплотнить атрибуты GLB без декодера и без округления координат вершин."""
+    with open(path, 'rb') as src:
+        raw = src.read()
+    json_size, = struct.unpack_from('<I', raw, 12)
+    gltf = json.loads(raw[20:20+json_size])
+    binary = memoryview(raw)[28+json_size:]
+    views = gltf['bufferViews']
+    blocks = []
+    for view in views:
+        offset = view.get('byteOffset', 0)
+        blocks.append(binary[offset:offset+view['byteLength']])
+
+    # Blender добавляет в WebP профиль sRGB. Для baseColor это уже стандарт
+    # glTF. Оставляем непрозрачный VP8 без лишнего ICC и без перекодирования.
+    assert len(gltf['images']) == 3
+    for image in gltf['images']:
+        assert image['mimeType'] == 'image/webp'
+        i = image['bufferView']
+        webp = blocks[i]
+        if webp[12:16] == b'VP8X' and webp[20] == 0x20 and webp[30:34] == b'ICCP':
+            size, = struct.unpack_from('<I', webp, 34)
+            start = 38 + size + size % 2
+            if webp[start:start+4] == b'VP8 ' and 'sRGB'.encode('utf-16-be') in webp[38:start].tobytes():
+                blocks[i] = struct.pack('<4sI4s', b'RIFF', len(webp)-start+4, b'WEBP') + webp[start:]
+
+    assert len(gltf['buffers']) == 1
+    for mesh in gltf['meshes']:
+        for primitive in mesh['primitives']:
+            indices = gltf['accessors'][primitive['indices']]
+            if indices['componentType'] == 5123:
+                i = indices['bufferView']
+                assert not indices.get('byteOffset') and views[i]['byteLength'] == 2*indices['count']
+                faces = np.frombuffer(blocks[i], dtype='<u2')
+                if faces.max() < 255:
+                    blocks[i] = faces.astype('u1').tobytes()
+                    indices['componentType'] = 5121
+            for key, index in primitive['attributes'].items():
+                if key not in ('NORMAL', 'TEXCOORD_0'):
+                    continue
+                acc = gltf['accessors'][index]
+                i = acc['bufferView']
+                view = views[i]
+                # Экспортёр создаёт отдельный плотно упакованный буфер на атрибут.
+                assert acc['componentType'] == 5126 and not acc.get('byteOffset')
+                assert 'byteStride' not in view
+                values = np.frombuffer(blocks[i], dtype='<f4')
+                if key == 'NORMAL':
+                    # На левкасе сохраняем точность бликов. Шаг VEC3 кратен 4 байтам.
+                    fine = mesh['name'] == 'Horse_Body'
+                    array = np.zeros((acc['count'], 4), dtype='<i2' if fine else 'i1')
+                    array[:, :3] = np.rint(values.reshape(-1,3) * (32767 if fine else 127))
+                    acc['componentType'] = 5122 if fine else 5120
+                    view['byteStride'] = array.strides[0]
+                else:
+                    # При схлопывании граничных рёбер прядей возможен
+                    # небольшой выход UV за пределы исходной выкройки.
+                    if mesh['name'] == 'Horse_Hair':
+                        values = np.clip(values,0,1)
+                    assert values.min() >= 0 and values.max() <= 1
+                    assert values.size == 2*acc['count']
+                    array = np.rint(values*65535).astype('<u2')
+                    acc['componentType'] = 5123
+                acc['normalized'] = True
+                blocks[i] = array.tobytes()
+
+    for key in ('extensionsUsed', 'extensionsRequired'):
+        gltf.setdefault(key, []).append('KHR_mesh_quantization')
+    data = bytearray()
+    for view, block in zip(views, blocks):
+        view.update(byteOffset=len(data), byteLength=len(block))
+        data.extend(block)
+        data.extend(bytes(-len(data) % 4))
+    gltf['buffers'][0]['byteLength'] = len(data)
+    meta = json.dumps(gltf, separators=(',', ':')).encode()
+    meta += b' ' * (-len(meta) % 4)
+    with open(path, 'wb') as out:
+        out.write(struct.pack('<4sIII4s', b'glTF', 2, 28+len(meta)+len(data), len(meta), b'JSON'))
+        out.write(meta)
+        out.write(struct.pack('<I4s', len(data), b'BIN\0'))
+        out.write(data)
+
 
 bpy.ops.export_scene.gltf(
     filepath=GLB_OUT,
@@ -1567,6 +1786,9 @@ bpy.ops.export_scene.gltf(
     export_texcoords=True,
     export_normals=True,
     export_materials='EXPORT',
-    export_image_format='AUTO',
+    export_image_format='WEBP',
+    export_image_quality=92,
 )
+pack_attributes(GLB_OUT)
+assert os.path.getsize(GLB_OUT) <= 950_000
 print(f"=== Экспортировано в {GLB_OUT} ({os.path.getsize(GLB_OUT) / 1024:.1f} КБ) ===")
