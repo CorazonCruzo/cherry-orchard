@@ -188,12 +188,12 @@ def add_loft_tube(bm, stations_t3, radial=18, steps=28, cap_ends=True):
 print("[1/6] Лепка анатомического каркаса и воксельное слияние...")
 bm_body = bmesh.new()
 
-# 1A. КОРПУС И МОЩНАЯ ЛЕБЕДИНАЯ ШЕЯ В СБОРЕ (подтянутый благородный круп БЕЗ откляченной задницы!)
+# 1A. КОРПУС И МОЩНАЯ ЛЕБЕДИНАЯ ШЕЯ В СБОРЕ (ровный округлый скат крупа БЕЗ вмятины над хвостом!)
 torso_neck_stations = [
     # (x,   y,     z,     rx,    rUp,   rDn)
-    (0.0, 0.580, -0.262, 0.056, 0.050, 0.068),  # подтянутый покатый скат крупа к репице (0 «полки» сзади!)
-    (0.0, 0.596, -0.200, 0.083, 0.074, 0.084),  # стройный породный круп (уже грудной клетки — 0 широкой «попы»!)
-    (0.0, 0.570, -0.120, 0.085, 0.070, 0.095),  # гибкая поясница и плавный переход живота в пах (0 «висячего шарика»!)
+    (0.0, 0.588, -0.266, 0.056, 0.052, 0.064),  # гладкий покатый купол крупа к репице (0 ступеньки и вмятины!)
+    (0.0, 0.598, -0.200, 0.082, 0.072, 0.082),  # стройный породный круп
+    (0.0, 0.570, -0.120, 0.085, 0.070, 0.095),  # гибкая поясница и плавный переход живота в пах
     (0.0, 0.552, -0.020, 0.092, 0.080, 0.104),  # мягкая седельная спина и округлая грудная клетка
     (0.0, 0.560,  0.084, 0.098, 0.106, 0.114),  # глубокая подпруга, подъём к холке
     (0.0, 0.594,  0.168, 0.094, 0.112, 0.110),  # гордая холка и широкое основание шеи
@@ -204,12 +204,14 @@ torso_neck_stations = [
 ]
 add_loft_tube(bm_body, torso_neck_stations, radial=24, steps=44, cap_ends=True)
 
-# 1B. АНАТОМИЧНЫЕ МЫШЕЧНЫЕ ПЕРЕХОДЫ (стройный круп, плавный пах без выпирающего «мячика», плавная грудь!)
+# 1B. АНАТОМИЧНЫЕ МЫШЕЧНЫЕ ПЕРЕХОДЫ (идеально выпуклая гладкая дуга крупа БЕЗ вмятины над хвостом!)
 add_mirror_ellipsoid(bm_body, 0.035, 0.536, 0.204, 0.052, 0.066, 0.064, (0.28, 0.08, 0.0))
 add_mirror_ellipsoid(bm_body, 0.050, 0.602, 0.146, 0.042, 0.070, 0.086, (0.54, -0.08, 0.08))
+# Плавный выпуклый купол крупа + центральный крестцовый переход к репице (100% убирает любую вмятину над хвостом!)
+add_ellipsoid(bm_body, (0.0, 0.602, -0.226), (0.066, 0.058, 0.058), (-0.30, 0.0, 0.0))
+add_ellipsoid(bm_body, (0.0, 0.578, -0.264), (0.056, 0.062, 0.048), (-0.20, 0.0, 0.0))
 add_mirror_ellipsoid(bm_body, 0.038, 0.562, -0.214, 0.046, 0.074, 0.072, (-0.12, 0.04, -0.04))
-add_ellipsoid(bm_body, (0.0, 0.512, -0.226), (0.054, 0.052, 0.056), (0.18, 0.0, 0.0))
-# Мягкая аккуратная складка паха (выше и глубже в теле — 0 висячего шарика под животом!)
+add_ellipsoid(bm_body, (0.0, 0.514, -0.224), (0.054, 0.052, 0.056), (0.18, 0.0, 0.0))
 add_mirror_ellipsoid(bm_body, 0.046, 0.518, -0.188, 0.034, 0.044, 0.048, (0.24, -0.06, 0.0))
 add_ellipsoid(bm_body, (0.0, 0.676, 0.128), (0.033, 0.038, 0.080), (-0.26, 0.0, 0.0))
 
@@ -267,47 +269,51 @@ for s in (-1, 1):
     is_r = (s < 0)
     zf = Z_FRONT_R if is_r else Z_FRONT_L
     zr = Z_REAR_R  if is_r else Z_REAR_L
-    k_fwd = 0.018 if is_r else -0.010
-    k_up  = 0.000 if is_r else  0.010
+    # Деликатная живая асимметрия шага (аккуратные, крепкие, соразмерные суставы БЕЗ мелких шишек и «бородавок»!)
+    k_fwd = 0.008 if is_r else -0.006
+    k_up  = 0.000 if is_r else  0.005
 
+    # Передняя нога: мощное наклонное предплечье -> крепкое гладкое плоское запястье (колено) ->
+    # ровная статная пясть -> выразительный путовый сустав -> наклонная бабка -> роговое копыто!
     front_leg = [
         (s * 0.038, 0.576, 0.158, 0.052, 0.060, 0.060),
-        (s * 0.058, 0.472, 0.168, 0.042, 0.052, 0.052),
-        (s * 0.068, 0.398 + k_up, 0.252 + k_fwd * .6, 0.029, 0.036, 0.037),
-        (s * 0.072, 0.332 + k_up, 0.326 + k_fwd,      0.022, 0.027, 0.029),
-        (s * 0.075, 0.244,        zf - 0.052,         0.0138, 0.0170, 0.0200),
-        (s * 0.076, 0.184,        zf - 0.034,         0.0180, 0.0192, 0.0235),
-        (s * 0.077, 0.146,        zf - 0.014,         0.0138, 0.0148, 0.0152),
-        (s * 0.078, Y_SOLE_F + 0.026, zf - 0.005,     0.0168, 0.0188, 0.0168),
-        (s * 0.078, Y_SOLE_F + 0.001, zf + 0.005,     0.0230, 0.0260, 0.0218),
+        (s * 0.058, 0.474, 0.168, 0.043, 0.052, 0.052),
+        (s * 0.069, 0.402 + k_up, 0.248 + k_fwd * .6, 0.030, 0.036, 0.036),
+        (s * 0.073, 0.338 + k_up, 0.318 + k_fwd,      0.0235, 0.0275, 0.0255),  # цельное аккуратное запястье (колено)
+        (s * 0.074, 0.310 + k_up, 0.332 + k_fwd,      0.0205, 0.0230, 0.0225),  # плавный переход под запястьем (0 «бородавки»!)
+        (s * 0.075, 0.244,        zf - 0.050,         0.0162, 0.0188, 0.0205),  # крепкая изящная пясть
+        (s * 0.076, 0.184,        zf - 0.032,         0.0195, 0.0205, 0.0235),  # аккуратный путовый сустав
+        (s * 0.077, 0.146,        zf - 0.014,         0.0152, 0.0162, 0.0162),  # бабка
+        (s * 0.078, Y_SOLE_F + 0.026, zf - 0.005,     0.0176, 0.0195, 0.0176),  # венчик
+        (s * 0.078, Y_SOLE_F + 0.001, zf + 0.005,     0.0235, 0.0265, 0.0222),  # копыто ровно на опоре
     ]
-    add_loft_tube(bm_body, front_leg, radial=16, steps=34, cap_ends=True)
-    add_ellipsoid(bm_body, (s * 0.072, 0.326 + k_up, 0.312 + k_fwd), (0.016, 0.022, 0.020))
-    add_ellipsoid(bm_body, (s * 0.060, 0.464, 0.154), (0.026, 0.034, 0.032))
+    add_loft_tube(bm_body, front_leg, radial=18, steps=38, cap_ends=True)
+    add_ellipsoid(bm_body, (s * 0.058, 0.464, 0.154), (0.026, 0.034, 0.032))
 
-    h_sh = -0.012 if is_r else 0.010
-    # Задняя нога: широкое мускулистое бедро плавно стекает с крупа (ближе к центру по X -> 0 «кеглей» сзади!),
-    # затем сухая конусная голень, чёткий острый угол скакательного сустава и изящная сухая плюсна!
+    h_sh = -0.008 if is_r else 0.008
+    # Задняя нога: широкое бедро -> мускулистая голень -> широкий благородный скакательный сустав (без острых шишек!) ->
+    # стройная ровная плюсна -> путо -> бабка -> копыто!
     rear_leg = [
-        (s * 0.038, 0.562, -0.218, 0.052, 0.078, 0.076),  # высокий окорок прямо из ската крупа (0 откляченной полки!)
-        (s * 0.050, 0.478, -0.228, 0.044, 0.064, 0.068),  # глубокое плоское мускулистое бедро (внутр. сторона близка к оси!)
-        (s * 0.062, 0.402, -0.282 + h_sh * .4, 0.028, 0.044, 0.048),  # сужающаяся мускулистая голень (gaskin)
-        (s * 0.068, 0.330, -0.354 + h_sh,      0.0185, 0.024, 0.040),  # сухой выразительный скакательный сустав (hock)
-        (s * 0.073, 0.242, zr + 0.024,         0.0135, 0.0168, 0.0205),  # тонкая сухая плюсна
-        (s * 0.076, 0.184, zr + 0.002,         0.0178, 0.0190, 0.0235),  # путовый сустав
-        (s * 0.077, 0.146, zr + 0.002,         0.0138, 0.0148, 0.0152),  # наклонная бабка
-        (s * 0.078, Y_SOLE_R + 0.026, zr - 0.002, 0.0168, 0.0188, 0.0168),  # венчик
-        (s * 0.078, Y_SOLE_R + 0.001, zr + 0.006, 0.0230, 0.0260, 0.0218),  # копыто ровно на опоре
+        (s * 0.038, 0.564, -0.218, 0.052, 0.078, 0.076),
+        (s * 0.052, 0.480, -0.228, 0.044, 0.064, 0.068),
+        (s * 0.063, 0.404, -0.280 + h_sh * .4, 0.029, 0.044, 0.046),
+        (s * 0.069, 0.336, -0.342 + h_sh,      0.0215, 0.0275, 0.0365),  # крепкий плавный скакательный сустав
+        (s * 0.072, 0.294, -0.365 + h_sh,      0.0185, 0.0220, 0.0265),  # плавный переход в плюсну
+        (s * 0.075, 0.240, zr + 0.022,         0.0160, 0.0185, 0.0210),  # ровная крепкая плюсна
+        (s * 0.076, 0.184, zr + 0.002,         0.0192, 0.0202, 0.0235),  # путовый сустав
+        (s * 0.077, 0.146, zr + 0.002,         0.0152, 0.0162, 0.0162),  # бабка
+        (s * 0.078, Y_SOLE_R + 0.026, zr - 0.002, 0.0176, 0.0195, 0.0176),  # венчик
+        (s * 0.078, Y_SOLE_R + 0.001, zr + 0.006, 0.0235, 0.0265, 0.0222),  # копыто ровно на опоре
     ]
-    add_loft_tube(bm_body, rear_leg, radial=16, steps=34, cap_ends=True)
-    # Непрерывная задняя линия бедра и ахиллова сухожилия от ската крупа прямо к пяточному бугру скакательного сустава!
+    add_loft_tube(bm_body, rear_leg, radial=18, steps=38, cap_ends=True)
+    # Плавная задняя линия бедра и ахиллова сухожилия, мягко сливающаяся со скакательным суставом (0 выемки и бугра!)
     hamstring = [
-        (s * 0.036, 0.578, -0.258, 0.034, 0.034, 0.034),
-        (s * 0.046, 0.500, -0.278, 0.030, 0.030, 0.030),
-        (s * 0.058, 0.415, -0.312 + h_sh * .4, 0.021, 0.022, 0.022),
-        (s * 0.068, 0.336, -0.370 + h_sh,      0.013, 0.018, 0.016),
+        (s * 0.036, 0.584, -0.264, 0.038, 0.038, 0.038),
+        (s * 0.048, 0.500, -0.282, 0.032, 0.032, 0.032),
+        (s * 0.060, 0.414, -0.314 + h_sh * .4, 0.024, 0.025, 0.025),
+        (s * 0.069, 0.340, -0.354 + h_sh,      0.0180, 0.022, 0.022),
     ]
-    add_loft_tube(bm_body, hamstring, radial=12, steps=18, cap_ends=True)
+    add_loft_tube(bm_body, hamstring, radial=14, steps=20, cap_ends=True)
 
 horse_body = new_mesh_obj("Horse_Body", bm_body)
 
@@ -800,7 +806,7 @@ new_mesh_obj("Horse_Eyelid", bm_lid, mat_eyelid)
 print("[4/6] Создание густой сплошной волнистой гривы, чёлки и скульптурного хвоста...")
 
 
-def add_tapered_lock(bm, ctrl_t3, norm_t3, width_max=0.036, thick_max=0.0085, steps=20, rad=8, wave_amp=0.004, wave_freq=2.6, phase=0.0):
+def add_tapered_lock(bm, ctrl_t3, norm_t3, width_max=0.036, thick_max=0.0085, steps=20, rad=8, wave_amp=0.004, wave_freq=2.6, phase=0.0, root_min=0.08):
     """Объёмный плавно заострённый S-волнистый локон с текстурой тонких волосков."""
     uv_layer = bm.loops.layers.uv.verify()
     pts = catmull_rom(ctrl_t3, steps)
@@ -817,10 +823,10 @@ def add_tapered_lock(bm, ctrl_t3, norm_t3, width_max=0.036, thick_max=0.0085, st
         n.normalize()
         b = t.cross(n).normalized()
 
-        root_env = 0.08 + 0.92 * smooth(0.0, 0.24, v)
+        root_env = root_min + (1.0 - root_min) * smooth(0.0, 0.22, v)
         tip_env  = (max(0.018, 1.0 - (v ** 1.55))) ** 0.95
         w = width_max * 0.5 * root_env * tip_env
-        th = thick_max * 0.5 * (0.12 + 0.88 * smooth(0.0, 0.24, v)) * ((max(0.018, 1.0 - (v ** 1.40))) ** 0.90)
+        th = thick_max * 0.5 * (max(0.12, root_min) + (1.0 - max(0.12, root_min)) * smooth(0.0, 0.22, v)) * ((max(0.018, 1.0 - (v ** 1.40))) ** 0.90)
 
         sway = wave_amp * math.sin(v * TAU * wave_freq + phase) * smooth(0.12, 0.85, v)
         c_pos = pts[i] + b * sway
@@ -850,12 +856,12 @@ def add_tapered_lock(bm, ctrl_t3, norm_t3, width_max=0.036, thick_max=0.0085, st
 bm_hair = bmesh.new()
 uv_hair = bm_hair.loops.layers.uv.verify()
 
-# Находим точную линию верхнего гребня шеи от z = 0.160 (строго ДО попоны!) до затылка z = 0.354
+# Находим точную линию верхнего гребня шеи от холки z = 0.160 вплоть до макушки между ушками z = 0.362!
 crest_pts = []
-for k in range(28):
-    f = k / 27.0
-    z_q = lerp(0.160, 0.356, f)
-    y_q = lerp(0.71, 0.925, f)
+for k in range(30):
+    f = k / 29.0
+    z_q = lerp(0.160, 0.362, f)
+    y_q = lerp(0.71, 0.930, f)
     loc, norm = project_to_body((0.0, y_q + 0.22, z_q - 0.12), (0.0, -0.82, 0.57), offset=0.0)
     crest_pts.append((Vector(to_t3(loc)), Vector(to_t3(norm)).normalized()))
 
@@ -869,65 +875,66 @@ def eval_crest(u):
     return p, n
 
 
-# 4A. СПЛОШНАЯ СКУЛЬПТУРНАЯ ШЕЛКОВИСТАЯ ВОЛНА ГРИВЫ!
-# Одна цельная пышная масса: начинается мягко УТОПЛЕННОЙ в левый край гребня (0 резкого пробора, 0 «ёлочки»!),
-# плавно поднимается высокой расчёсанной дугой над гребнем и струится пышным волнистым каскадом по правому (−X) боку шеи!
-mane_nu, mane_nv = 54, 22
+# 4A. ГУСТАЯ ПЫШНАЯ ШЕЛКОВИСТАЯ ГРИВА НА ВИДИМУЮ ИЗ КОМНАТЫ ЛЕВУЮ (+X) СТОРОНУ!
+# Начинается мягко утопленной с правого края гребня (−X), поднимается высокой густой расчёсанной дугой
+# и струится пышным многослойным волнистым каскадом по всей левой (+X) стороне шеи (100% на виду в детской!).
+MANE_S = 1.0  # +1.0 = левая (обращённая к зрителю в детской!) сторона шеи
+mane_nu, mane_nv = 56, 24
 mane_out_pos = [[None] * (mane_nu + 1) for _ in range(mane_nv + 1)]
 mane_in_pos  = [[None] * (mane_nu + 1) for _ in range(mane_nv + 1)]
 
 for iu in range(mane_nu + 1):
     u = iu / mane_nu
     root_p, root_n = eval_crest(u)
-    # Естественный волнистый нижний край гривы + мягкое конусное схождение у холки (0 прямого «обруба» на виде сверху!)
-    wither_fade = smooth(0.0, 0.16, u)
-    poll_fade   = smooth(1.0, 0.94, u)
-    end_env = math.sin(u * PI * 0.92 + 0.08) ** 0.72
+    # Плавный сход у холки (0 прямого обруба!), а на затылке (u -> 1) оставляем полную густоту для плавного перехода в чёлку!
+    wither_fade = smooth(0.0, 0.15, u)
+    poll_fade   = 0.55 + 0.45 * smooth(1.0, 0.96, u)
+    end_env = math.sin(u * PI * 0.90 + 0.10) ** 0.62
     hem_scallop = 1.0 + 0.09 * math.sin(u * TAU * 4.5 + 0.4) + 0.05 * math.cos(u * TAU * 8.0 + 1.5)
-    drop_len = lerp(0.035, 0.236, wither_fade * end_env) * hem_scallop
+    drop_len = lerp(0.045, 0.258, wither_fade * end_env) * hem_scallop
     u_taper = wither_fade * poll_fade
 
     for iv in range(mane_nv + 1):
         v = iv / mane_nv
-        # 1) Мягкие длинные шелковистые волны вдоль полотна (0 резкой «гармошки»!)
         wave_mid = math.sin(v * PI)
         crest_wave = (
-            0.0028 * math.sin(u * TAU * 4.5 + 0.9 * math.sin(v * PI * 1.8))
-            + 0.0014 * math.sin(u * TAU * 9.0 - v * 3.0 + 0.7)
+            0.0034 * math.sin(u * TAU * 4.5 + 0.9 * math.sin(v * PI * 1.8))
+            + 0.0018 * math.sin(u * TAU * 9.0 - v * 3.0 + 0.7)
         ) * wave_mid * u_taper
 
-        if v <= 0.22:
-            t_arc = v / 0.22
-            # У холки (u -> 0) гребень плавно сходит в острую точку прямо по шее (0 ступеньки сверху!)
-            probe_x = lerp(0.008 * wither_fade, -0.024 * (0.35 + 0.65 * wither_fade), t_arc ** 1.15)
+        if v <= 0.24:
+            t_arc = v / 0.24
+            # Пышный перекат через весь гребень: от x = -0.012 (слегка справа) -> высоко вверх -> на левую (+X) сторону!
+            probe_x = MANE_S * lerp(-0.012 * wither_fade, 0.026 * (0.35 + 0.65 * wither_fade), t_arc ** 1.12)
             probe_y = root_p.y + lerp(-0.006, -0.014 * wither_fade, t_arc)
             probe_z = root_p.z - 0.006 * t_arc * wither_fade
             sb, nb = nearest_on_body((probe_x, probe_y, probe_z), offset=0.0)
             sp = Vector(to_t3(sb))
             sn = Vector(to_t3(nb)).normalized()
-            lift_out = (lerp(0.000, 0.015, smooth(0.0, 0.55, t_arc)) + 0.005 * math.sin(t_arc * PI)) * u_taper
-            po = sp + Vector((-0.005 * t_arc * u_taper, 0.009 * math.sin(t_arc * PI) * u_taper, 0.0)) + sn * (lift_out + crest_wave * 0.55)
+            lift_out = (lerp(0.000, 0.020, smooth(0.0, 0.52, t_arc)) + 0.007 * math.sin(t_arc * PI)) * u_taper
+            po = sp + Vector((MANE_S * 0.007 * t_arc * u_taper, 0.013 * math.sin(t_arc * PI) * u_taper, 0.0)) + sn * (lift_out + crest_wave * 0.55)
             pi = sp - sn * (0.004 * (1.0 - t_arc)) + sn * (0.001 * t_arc)
         else:
-            t_drape = (v - 0.22) / 0.78
-            raw_y = root_p.y - 0.014 * wither_fade - drop_len * (t_drape ** 1.05)
-            z_sway = 0.005 * math.sin(t_drape * PI * 2.0 + u * 6.5) * smooth(0.0, 0.6, t_drape)
-            raw_z = max(0.146, root_p.z - 0.006 - 0.042 * (t_drape ** 1.12) * wither_fade + z_sway)
-            raw_x = lerp(-0.024 * (0.35 + 0.65 * wither_fade), -0.104, t_drape ** 0.72)
+            t_drape = (v - 0.24) / 0.76
+            raw_y = root_p.y - 0.014 * wither_fade - drop_len * (t_drape ** 1.04)
+            z_sway = 0.006 * math.sin(t_drape * PI * 2.0 + u * 6.5) * smooth(0.0, 0.6, t_drape)
+            raw_z = max(0.146, root_p.z - 0.006 - 0.044 * (t_drape ** 1.12) * wither_fade + z_sway)
+            raw_x = MANE_S * lerp(0.026 * (0.35 + 0.65 * wither_fade), 0.114, t_drape ** 0.70)
             sb, nb = nearest_on_body((raw_x, raw_y, raw_z), offset=0.0)
             sp = Vector(to_t3(sb))
             sn = Vector(to_t3(nb)).normalized()
-            if sn.x > -0.25:
-                sn = Vector((-0.90, 0.34, -0.18)).normalized()
-            thick_env = (1.0 - (t_drape ** 1.55)) * u_taper
-            float_off = 0.003 + 0.009 * (t_drape ** 1.6) * wither_fade
-            po = sp + sn * (float_off + 0.016 * thick_env + crest_wave)
+            if sn.x * MANE_S < 0.25:
+                sn = Vector((MANE_S * 0.90, 0.34, -0.18)).normalized()
+            # Богатый пышный объём (до 24 мм толщины!) с нежным истончением к воздушным кончикам
+            thick_env = (1.0 - (t_drape ** 1.60)) * u_taper
+            float_off = 0.004 + 0.012 * (t_drape ** 1.55) * wither_fade
+            po = sp + sn * (float_off + 0.023 * thick_env + crest_wave)
             pi = sp + sn * (float_off + 0.0015 * thick_env)
 
         mane_out_pos[iv][iu] = p3(po.x, po.y, po.z)
         mane_in_pos[iv][iu]  = p3(pi.x, pi.y, pi.z)
 
-# 4 прохода мягкого сглаживания сетки гривы -> идеально шёлковые текучие волны без рубчиков и гармошки!
+# 4 прохода мягкого сглаживания сетки гривы -> идеально шёлковые текучие волны!
 for grid in (mane_out_pos, mane_in_pos):
     for _ in range(4):
         nxt = [[grid[iv][iu].copy() for iu in range(mane_nu + 1)] for iv in range(mane_nv + 1)]
@@ -948,81 +955,148 @@ mane_vi = [[bm_hair.verts.new(mane_in_pos[iv][iu])  for iu in range(mane_nu + 1)
 for iv in range(mane_nv):
     v0, v1 = 1.0 - iv / mane_nv, 1.0 - (iv + 1) / mane_nv
     for iu in range(mane_nu):
-        u0, u1 = (iu / mane_nu) * 3.5, ((iu + 1) / mane_nu) * 3.5
-        fo = bm_hair.faces.new((mane_vo[iv][iu], mane_vo[iv + 1][iu], mane_vo[iv + 1][iu + 1], mane_vo[iv][iu + 1]))
+        u0, u1 = (iu / mane_nu) * 3.8, ((iu + 1) / mane_nu) * 3.8
+        fo = bm_hair.faces.new((mane_vo[iv][iu], mane_vo[iv][iu + 1], mane_vo[iv + 1][iu + 1], mane_vo[iv + 1][iu]))
+        fo.loops[0][uv_hair].uv = (u0, v0)
+        fo.loops[1][uv_hair].uv = (u1, v0)
+        fo.loops[2][uv_hair].uv = (u1, v1)
+        fo.loops[3][uv_hair].uv = (u0, v1)
+        fi = bm_hair.faces.new((mane_vi[iv][iu], mane_vi[iv + 1][iu], mane_vi[iv + 1][iu + 1], mane_vi[iv][iu + 1]))
+        fi.loops[0][uv_hair].uv = (u0, v0)
+        fi.loops[1][uv_hair].uv = (u0, v1)
+        fi.loops[2][uv_hair].uv = (u1, v1)
+        fi.loops[3][uv_hair].uv = (u1, v0)
+for iu in range(mane_nu):
+    bm_hair.faces.new((mane_vo[0][iu], mane_vi[0][iu], mane_vi[0][iu + 1], mane_vo[0][iu + 1]))
+    bm_hair.faces.new((mane_vo[-1][iu], mane_vo[-1][iu + 1], mane_vi[-1][iu + 1], mane_vi[-1][iu]))
+for iv in range(mane_nv):
+    bm_hair.faces.new((mane_vo[iv][0], mane_vo[iv + 1][0], mane_vi[iv + 1][0], mane_vi[iv][0]))
+    bm_hair.faces.new((mane_vo[iv][-1], mane_vi[iv][-1], mane_vi[iv + 1][-1], mane_vo[iv + 1][-1]))
+
+# 4A-bis. 20 пышных шёлковых S-волнистых прядей в 2 яруса поверх нижней половины левой (+X) гривы!
+# (корни утоплены глубоко внутри сплошного массива -> сверху идеально густой гладкий поток, снизу роскошная живая бахрома!)
+for tier in range(2):
+    n_ov = 12 if tier == 0 else 8
+    for i in range(n_ov):
+        u = lerp(0.10, 0.94, i / (n_ov - 1))
+        iu_f = u * mane_nu
+        iu0 = min(mane_nu - 1, int(iu_f))
+        du = iu_f - iu0
+        ctrl, norms = [], []
+        extra_drop = lerp(0.014, 0.040, ((i * 5 + tier * 2 + 1) % 4) / 3.0)
+        v_start = 0.36 if tier == 0 else 0.48
+        for k in range(9):
+            t = k / 8.0
+            v_s = lerp(v_start, 1.0, min(1.0, t * 1.05))
+            iv_f = v_s * mane_nv
+            iv0 = min(mane_nv - 1, int(iv_f))
+            dv = iv_f - iv0
+            p00, p10 = mane_out_pos[iv0][iu0], mane_out_pos[iv0][iu0 + 1]
+            p01, p11 = mane_out_pos[iv0 + 1][iu0], mane_out_pos[iv0 + 1][iu0 + 1]
+            pb = p00.lerp(p10, du).lerp(p01.lerp(p11, du), dv)
+            pt = Vector(to_t3(pb))
+            sn = Vector((MANE_S * 0.88, 0.36, -0.22)).normalized()
+            lift = lerp(-0.008, 0.0055 + 0.004 * tier, smooth(0.0, 0.62, t)) + 0.003 * (t ** 2.0)
+            pt = pt + sn * lift + Vector((0.0, -extra_drop * (t ** 2.1), -0.007 * (t ** 2.0)))
+            ctrl.append(pt)
+            norms.append(sn)
+        add_tapered_lock(
+            bm_hair, ctrl, norms,
+            width_max=0.036 if tier == 0 else 0.028,
+            thick_max=0.0095 if tier == 0 else 0.0075,
+            steps=18, rad=8,
+            wave_amp=0.0055 if tier == 1 else 0.0042,
+            wave_freq=2.0, phase=i * 1.1 + tier * 1.7,
+        )
+
+# 4B. СПЛОШНАЯ ПЫШНАЯ ЧЁЛКА ОТ САМОГО ЗАТЫЛКА МЕЖДУ УШКАМИ (0 ЛЫСИНЫ НА ЛБУ!)
+# Начинается прямо в макушке между ушками (z=0.348, y=0.916 — бесшовно перетекает из верхнего края гривы!),
+# плотно накрывает лоб, перешагивает ПОВЕРХ затылочного ремня и налобника, и струится между глазами (глаза 100% открыты!)
+fl_nu, fl_nv = 14, 16
+fl_out = [[None] * (fl_nu + 1) for _ in range(fl_nv + 1)]
+fl_in  = [[None] * (fl_nu + 1) for _ in range(fl_nv + 1)]
+for iu in range(fl_nu + 1):
+    fu = (iu / fl_nu) * 2.0 - 1.0  # -1..+1 поперёк лба между ушек
+    edge_t = math.cos(fu * PI * 0.5)  # 0 на боковых краях, 1 в центре
+    fl_len = lerp(0.088, 0.145, edge_t ** 0.75) * (1.0 + 0.07 * math.sin(fu * PI * 3.0))
+    for iv in range(fl_nv + 1):
+        fv = iv / fl_nv
+        # От самой макушки между ушками (z=0.346, y=0.916) -> вперёд через лоб -> вниз между глазами!
+        # Мягкий наклон чёлки чуть в сторону основной гривы (+X), НЕ касаясь ни одного глаза (|x| <= 0.024)!
+        w_half = lerp(0.024, 0.019, fv ** 0.8) * (1.0 - 0.75 * (fv ** 2.4))
+        rx = fu * w_half + 0.006 * (fv ** 1.3)
+        if fv <= 0.28:
+            # Верхняя дуга прямо на макушке между ушками (перекрывает весь затылок и верх лба -> 0 лысины!)
+            t_top = fv / 0.28
+            ry_p = lerp(0.918, 0.890, t_top)
+            rz_p = lerp(0.348, 0.398, t_top)
+            sb, nb = project_to_body((rx, ry_p + 0.09, rz_p + 0.09), (0.0, -0.70, -0.71), offset=0.0)
+        else:
+            t_dn = (fv - 0.28) / 0.72
+            ry_p = lerp(0.890, 0.890 - fl_len * 0.82, t_dn)
+            sb, nb = project_to_body((rx, ry_p + 0.045, 0.56), (0.0, -0.34, -0.94), offset=0.0)
+        sp = Vector(to_t3(sb))
+        sn = Vector(to_t3(nb)).normalized()
+        # Деликатно облегаем лоб, мягко перешагивая поверх затылочного ремня и налобника (0 «козырька» в профиль и 0 лысины!)
+        strap_clear = 0.0058 * math.exp(-((sp.y - 0.864) / 0.024) ** 2) + 0.0046 * math.exp(-((sp.y - 0.896) / 0.022) ** 2)
+        fl_wave = 0.0018 * math.sin(fu * PI * 3.5 + fv * 4.0) * math.sin(fv * PI) * edge_t
+        thick_fl = (0.0085 * edge_t + 0.0025) * (1.0 - 0.82 * (fv ** 1.7)) * smooth(0.0, 0.14, fv)
+        base_lift = 0.0022 + strap_clear + 0.0015 * (fv ** 1.8)
+        po = sp + sn * (base_lift + thick_fl + fl_wave)
+        pi = sp + sn * (base_lift * 0.55)
+        fl_out[iv][iu] = p3(po.x, po.y, po.z)
+        fl_in[iv][iu]  = p3(pi.x, pi.y, pi.z)
+
+fl_vo = [[bm_hair.verts.new(fl_out[iv][iu]) for iu in range(fl_nu + 1)] for iv in range(fl_nv + 1)]
+fl_vi = [[bm_hair.verts.new(fl_in[iv][iu])  for iu in range(fl_nu + 1)] for iv in range(fl_nv + 1)]
+for iv in range(fl_nv):
+    v0, v1 = 1.0 - iv / fl_nv, 1.0 - (iv + 1) / fl_nv
+    for iu in range(fl_nu):
+        u0, u1 = (iu / fl_nu) * 1.4, ((iu + 1) / fl_nu) * 1.4
+        fo = bm_hair.faces.new((fl_vo[iv][iu], fl_vo[iv + 1][iu], fl_vo[iv + 1][iu + 1], fl_vo[iv][iu + 1]))
         fo.loops[0][uv_hair].uv = (u0, v0)
         fo.loops[1][uv_hair].uv = (u0, v1)
         fo.loops[2][uv_hair].uv = (u1, v1)
         fo.loops[3][uv_hair].uv = (u1, v0)
-        fi = bm_hair.faces.new((mane_vi[iv][iu], mane_vi[iv][iu + 1], mane_vi[iv + 1][iu + 1], mane_vi[iv + 1][iu]))
+        fi = bm_hair.faces.new((fl_vi[iv][iu], fl_vi[iv][iu + 1], fl_vi[iv + 1][iu + 1], fl_vi[iv + 1][iu]))
         fi.loops[0][uv_hair].uv = (u0, v0)
         fi.loops[1][uv_hair].uv = (u1, v0)
         fi.loops[2][uv_hair].uv = (u1, v1)
         fi.loops[3][uv_hair].uv = (u0, v1)
-# Зашиваем периметр полотна гривы
-for iu in range(mane_nu):
-    bm_hair.faces.new((mane_vo[0][iu], mane_vo[0][iu + 1], mane_vi[0][iu + 1], mane_vi[0][iu]))
-    bm_hair.faces.new((mane_vo[-1][iu], mane_vi[-1][iu], mane_vi[-1][iu + 1], mane_vo[-1][iu + 1]))
-for iv in range(mane_nv):
-    bm_hair.faces.new((mane_vo[iv][0], mane_vi[iv][0], mane_vi[iv + 1][0], mane_vo[iv + 1][0]))
-    bm_hair.faces.new((mane_vo[iv][-1], mane_vo[iv + 1][-1], mane_vi[iv + 1][-1], mane_vi[iv][-1]))
+for iu in range(fl_nu):
+    bm_hair.faces.new((fl_vo[0][iu], fl_vo[0][iu + 1], fl_vi[0][iu + 1], fl_vi[0][iu]))
+    bm_hair.faces.new((fl_vo[-1][iu], fl_vi[-1][iu], fl_vi[-1][iu + 1], fl_vo[-1][iu + 1]))
+for iv in range(fl_nv):
+    bm_hair.faces.new((fl_vo[iv][0], fl_vi[iv][0], fl_vi[iv + 1][0], fl_vo[iv + 1][0]))
+    bm_hair.faces.new((fl_vo[iv][-1], fl_vo[iv + 1][-1], fl_vi[iv + 1][-1], fl_vi[iv][-1]))
 
-# 4A-bis. 14 нежных волнистых шёлковых прядей ТОЛЬКО по нижней половине правой гривы
-# (начинаются глубоко ВНУТРИ сплошной волны с v = 0.42 — сверху идеальный шелковистый поток, снизу живой абрис кончиков!)
-for i in range(14):
-    u = lerp(0.10, 0.94, i / 13.0)
-    iu_f = u * mane_nu
-    iu0 = min(mane_nu - 1, int(iu_f))
+# 6 мягких воздушных локонов поверх нижней части чёлки (выходят из сплошной шапочки, оживляют кончики между глаз!)
+for idx_fl, (fu0, extra_l, wd, th) in enumerate((
+    (-0.55, 0.014, 0.020, 0.0062),
+    (-0.22, 0.024, 0.024, 0.0072),
+    ( 0.05, 0.028, 0.026, 0.0078),
+    ( 0.30, 0.022, 0.022, 0.0068),
+    ( 0.62, 0.012, 0.018, 0.0056),
+    (-0.08, 0.018, 0.020, 0.0064),
+)):
+    iu_f = ((fu0 + 1.0) * 0.5) * fl_nu
+    iu0 = min(fl_nu - 1, max(0, int(iu_f)))
     du = iu_f - iu0
     ctrl, norms = [], []
-    extra_drop = lerp(0.012, 0.034, ((i * 5 + 1) % 4) / 3.0)
     for k in range(8):
         t = k / 7.0
-        v_s = lerp(0.42, 1.0, min(1.0, t * 1.05))
-        iv_f = v_s * mane_nv
-        iv0 = min(mane_nv - 1, int(iv_f))
+        fv_s = lerp(0.18, 1.0, t)
+        iv_f = fv_s * fl_nv
+        iv0 = min(fl_nv - 1, int(iv_f))
         dv = iv_f - iv0
-        p00, p10 = mane_out_pos[iv0][iu0], mane_out_pos[iv0][iu0 + 1]
-        p01, p11 = mane_out_pos[iv0 + 1][iu0], mane_out_pos[iv0 + 1][iu0 + 1]
-        pb = p00.lerp(p10, du).lerp(p01.lerp(p11, du), dv)
-        pt = Vector(to_t3(pb))
-        sn = Vector((-0.88, 0.36, -0.22)).normalized()
-        # В корне глубоко внутри гривы (-0.007), мягко выходит наружу лишь у нижней кромки!
-        lift = lerp(-0.007, 0.0045, smooth(0.0, 0.65, t)) + 0.002 * (t ** 2.0)
-        pt = pt + sn * lift + Vector((0.0, -extra_drop * (t ** 2.1), -0.006 * (t ** 2.0)))
+        p00, p10 = fl_out[iv0][iu0], fl_out[iv0][iu0 + 1]
+        p01, p11 = fl_out[iv0 + 1][iu0], fl_out[iv0 + 1][iu0 + 1]
+        pt = Vector(to_t3(p00.lerp(p10, du).lerp(p01.lerp(p11, du), dv)))
+        sn = Vector((fu0 * 0.25, 0.35, 0.90)).normalized()
+        pt = pt + sn * lerp(-0.002, 0.0045, math.sin(t * PI * 0.85)) + Vector((0.003 * (t ** 1.6), -extra_l * (t ** 2.0), extra_l * 0.35 * (t ** 2.0)))
         ctrl.append(pt)
         norms.append(sn)
-    add_tapered_lock(
-        bm_hair, ctrl, norms,
-        width_max=0.032, thick_max=0.0075, steps=16, rad=8,
-        wave_amp=0.0045, wave_freq=2.0, phase=i * 1.1,
-    )
-
-# 4B. ПЫШНАЯ ШЕЛКОВИСТАЯ ЧЁЛКА МЕЖДУ УШКАМИ (непрерывно вытекает из гребня гривы, строго между глаз!)
-forelock_cfgs = [
-    # (x0,    x1,     len,   w_max, th,    off)
-    ( 0.000,  0.008, 0.112, 0.034, 0.0092, 0.0045),
-    ( 0.007,  0.016, 0.098, 0.026, 0.0076, 0.0065),
-    (-0.006, -0.011, 0.094, 0.026, 0.0074, 0.0060),
-    ( 0.003,  0.012, 0.120, 0.022, 0.0066, 0.0088),
-    (-0.003,  0.002, 0.104, 0.022, 0.0066, 0.0080),
-    ( 0.010,  0.019, 0.086, 0.018, 0.0056, 0.0052),
-    (-0.009, -0.014, 0.082, 0.018, 0.0054, 0.0048),
-]
-for idx_fl, (x0, x1, fl_len, wd, th, off_extra) in enumerate(forelock_cfgs):
-    ctrl, norms = [], []
-    for k in range(8):
-        t = k / 7.0
-        rx = lerp(x0, x1, t ** 1.1) + 0.0018 * math.sin(t * PI * 2.0 + idx_fl)
-        ry = lerp(0.905, 0.905 - fl_len, t)
-        surf_b, n_b = project_to_body((rx, ry + 0.045, 0.56), (0.0, -0.34, -0.94), offset=0.0)
-        sp = Vector(to_t3(surf_b))
-        sn = Vector(to_t3(n_b)).normalized()
-        brow_lift = 0.0055 * math.exp(-((ry - 0.864) / 0.020) ** 2)
-        off = lerp(0.000, off_extra, smooth(0.0, 0.35, t)) + brow_lift + 0.0012 * (t ** 1.8)
-        ctrl.append(sp + sn * off)
-        norms.append(sn)
-    add_tapered_lock(bm_hair, ctrl, norms, width_max=wd, thick_max=th, steps=16, rad=8, wave_amp=0.0020, wave_freq=1.8, phase=idx_fl)
+    add_tapered_lock(bm_hair, ctrl, norms, width_max=wd, thick_max=th, steps=15, rad=8, wave_amp=0.0022, wave_freq=1.8, phase=idx_fl, root_min=0.35)
 
 # 4C. ЕДИНЫЙ СКУЛЬПТУРНЫЙ ВОДОПАД-ХВОСТ (ИЗЯЩНАЯ УЗКАЯ РЕПИЦА ИЗ-ПОД ПЕТЛИ ПОДХВОСТНИКА ->
 #     ПЛАВНОЕ РАСКРЫТИЕ ПЫШНОЙ ВОЛНЫ ВНИЗ -> МЯГКИЕ ШЁЛКОВЫЕ КОНЧИКИ БЕЗ «ЛОПАТЫ» НАВЕРХУ!)
@@ -1517,17 +1591,17 @@ for s in (-1, 1):
 # Латунное грызло трензеля внутри приоткрытых губ!
 add_round_tube_bmesh(bm_brass, [bit_rings[0], p3(0.0, 0.664, 0.448), bit_rings[1]], radius=0.0032, rad=6)
 
-# Поводья: одна НЕПРЕРЫВНАЯ грациозная петля снаружи гривы, мягко перекинутая ПОВЕРХ холки перед лукой (0 врезания в шею!)
+# Поводья: одна НЕПРЕРЫВНАЯ грациозная петля строго СНАРУЖИ густой левой (+X) гривы (x=+0.136), мягко перекинутая ПОВЕРХ холки!
 wither_top, _ = project_to_body((0.0, 0.88, 0.140), (0.0, -1.0, 0.0), offset=0.014)
 rein_ctrl = [
     bit_rings[0],
-    p3(-0.088, 0.678, 0.348),
-    p3(-0.122, 0.694, 0.242),
-    p3(-0.084, 0.716, 0.165),
+    p3(-0.078, 0.678, 0.348),
+    p3(-0.092, 0.692, 0.242),
+    p3(-0.072, 0.714, 0.165),
     wither_top,
-    p3( 0.072, 0.714, 0.165),
-    p3( 0.090, 0.692, 0.242),
-    p3( 0.076, 0.678, 0.348),
+    p3( 0.092, 0.718, 0.165),
+    p3( 0.136, 0.696, 0.242),
+    p3( 0.096, 0.678, 0.348),
     bit_rings[1],
 ]
 r_pts = catmull_rom(rein_ctrl, 44)
