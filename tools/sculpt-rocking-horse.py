@@ -10,6 +10,7 @@ import math
 import os
 import bpy
 import bmesh
+from mathutils.geometry import barycentric_transform
 import numpy as np
 from mathutils import Vector, Matrix, Euler
 from mathutils.bvhtree import BVHTree
@@ -270,6 +271,10 @@ bm_s.from_mesh(me_b)
 detail = [e for e in bm_s.edges if all(v.co.y < -.421 and v.co.z < .727 for v in e.verts)]
 bmesh.ops.subdivide_edges(bm_s, edges=detail, cuts=2, use_grid_fill=True, smooth=.45)
 
+# Чистая поверхность и черновой рельеф для распределения бюджета
+# Decimate. Финальный портрет наносится на сохранённую форму ниже.
+guide = BVHTree.FromBMesh(bm_s)
+rest = [v.co.copy() for v in bm_s.verts]
 for v in bm_s.verts:
     tx, ty, tz = to_t3(v.co)
     ax = abs(tx)
@@ -313,6 +318,14 @@ for v in bm_s.verts:
 
 bm_s.normal_update()
 bm_s.to_mesh(me_b)
+# Переносим координаты с чернового рельефа обратно на гладкую форму
+# по треугольникам. Прямая проекция могла попасть на оборот уха.
+bm_s.verts.ensure_lookup_table()
+draft_points = [v.co.copy() for v in bm_s.verts]
+me_b.calc_loop_triangles()
+draft_triangles = [tuple(f.vertices) for f in me_b.loop_triangles]
+draft = BVHTree.FromPolygons(draft_points, draft_triangles, all_triangles=True)
+
 bm_s.free()
 
 dec = horse_body.modifiers.new("CleanDecimate", 'DECIMATE')
@@ -328,7 +341,166 @@ for v in bm_uv.verts:
     if v.co.z < sole + .0001:
         v.co.z = sole
 
+# Резьба головы после глобального упрощения. За затылком сетка и
+# распределение треугольников должны оставаться в точности прежними.
+def face_region(v):
+    x,y,z = to_t3(v.co * 1000)
+    return z > 328 and y > 620
+
+
+def resolution(v):
+    x,y,z = to_t3(v.co * 1000)
+    if y > 926 and z > 343:
+        return 4.3
+    if 792 < y < 863 and 384 < z < 440:
+        return 4.1
+    if 656 < y < 711 and z > 463:
+        return 2.08
+    return 10
+
+
+edges = [e for e in bm_uv.edges if all(face_region(v) for v in e.verts)]
+edges.sort(key=lambda e: e.calc_length()/max(map(resolution,e.verts)), reverse=True)
+bmesh.ops.subdivide_edges(bm_uv, edges=edges[:770], cuts=1, use_grid_fill=True)
+
+# Расправляем сетку на чистой поверхности Catmull–Clark до резьбы.
+facial = [v for v in bm_uv.verts if face_region(v) and -v.co.y > .337]
+for v in facial:
+    p,_,idx,_ = draft.find_nearest(v.co)
+    tri = draft_triangles[idx]
+    v.co = barycentric_transform(p, *[draft_points[j] for j in tri], *[rest[j] for j in tri])
+for _ in range(5):
+    bmesh.ops.smooth_vert(bm_uv, verts=facial, factor=.43,
+                          use_axis_x=True,use_axis_y=True,use_axis_z=True)
+for v in facial:
+    v.co = guide.find_nearest(v.co)[0]
+
+
+def bell(a, b):
+    return math.exp(-a*a-b*b)
+
+
+def carve_face(v):
+    # Размеры в миллиметрах, обе стороны лепятся в одной системе.
+    tx,y,z = to_t3(v.co*1000)
+    x = abs(tx)
+    weight = smooth(329,361,z)
+    if not weight or y < 620:
+        return 0,0
+    dx = dy = dz = 0
+    shade = blush = 0
+    if y > 915 and z < 400:
+        # Раковина раскрыта вперёд, наружный край завёрнут к вершине.
+        t = clamp((y-921)/72)
+        cx = 34 + 7*math.sin(t*PI*.85)
+        cz = 361 + 25*t**1.35
+        radius = 15 - 12*t**2.2
+        a = (x-cx)/radius
+        b = (z-cz)/radius
+        rim = smooth(-.54,.67,b)
+        leaf = smooth(921,943,y)*smooth(993,970,y)
+        cup = math.exp(-3.35*(a+.05)**2)*rim*leaf
+        dx = (x-cx)*.39*smooth(916,940,y) + 5*t - 6*t**4
+        dz = (z-cz)*.37*leaf - 18.7*cup + 5.2*leaf*rim
+        dz += 3*math.sin(t*PI*.89) + 6*t**3
+        shade = .90*smooth(.55,.99,t) + .67*cup
+        blush = .46*cup
+    elif y > 700:
+        # Висок, надглазничный край и ямка под стеклянным глазом.
+        lateral = smooth(10,34,x)
+        brow = bell((z-412)/21,(y-850+.22*(z-411))/8)
+        hollow = bell((z-382)/16,(y-845)/21)
+        orbit = bell((z-414)/16,(y-831)/12)
+        forehead = bell((z-415)/27,(y-859)/34)
+        dx = 5.6*forehead - 4.8*hollow + 8.7*brow - 6.8*orbit
+        dz = 3.5*forehead + 4.3*brow - 2.9*orbit
+        # Ганаш и диагональная грань скулы сходят на нет к капсюлю.
+        jaw = bell((z-366)/26,(y-798)/28)
+        ridge = 414 + .51*(806-y)
+        crest = bell((z-ridge)/6.4,(y-790)/29)
+        cheek = bell((z-ridge+13)/12,(y-790)/25)
+        dx += 9.8*jaw + 6.1*crest - 3.8*cheek
+        dx += 3.9*bell((z-413)/20,(y-815)/6)
+        dy -= 10.8*jaw
+        dz -= 3.5*jaw
+        dx *= lateral
+        # Вогнутость спинки носа и парные носовые кости.
+        dz -= 4.5*bell(x/25,(y-763)/39)*smooth(419,447,z)
+        dx -= 3.2*bell((z-449)/11,(y-764)/36)*smooth(4,19,x)
+        shade = .60*orbit + .21*hollow + .13*cheek
+    if y < 726:
+        # Косое сечение через крыло носа. В глубине отверстие сужается
+        # к верхнему углу. Пигмент привязан к тому же параметру, что и резьба.
+        p = .69*(x-21)-.72*(z-482)
+        h = (y-688)/13.2
+        q = (p-2.8*h)/(9.6-2.8*clamp(h,-1,1))
+        r = math.hypot(q,h)
+        mask = smooth(446,472,z)*smooth(0,12,x)
+        roll = 4.3*math.exp(-((r-1.22)/.45)**2)*mask*(1+.22*h)
+        roll += 1.6*bell((p-11)/4,(h-.56)/.67)*mask
+        inside = (1-smooth(.30,1.03,r))*mask
+        d = roll - 12.8*inside
+        dx += .74*d + 2.6*bell((z-472)/16,(y-689)/19)*mask
+        dz += .67*d
+        shade += .43*bell((z-474)/41,(y-675)/34)
+        shade += .028*roll+inside*(.50+.23*h)
+        blush = inside*(.71-.60*h)
+        # Линия рта восходит к углам губ вокруг трензеля.
+        lip = 652 + 25*smooth(489,441,z)
+        gap = (y-lip)/3.45
+        corner = smooth(430,448,z)
+        cut = math.exp(-gap*gap)*corner
+        upper = bell((y-lip-6)/6,(z-480)/24)
+        lower = bell((y-lip+6)/7,(z-466)/20)
+        dx += (1.5*upper-5.5*cut-2.1*lower)*smooth(1,18,x)
+        dz += 2.4*upper-4*cut*smooth(457,481,z)-5*lower
+        dz -= 2.2*bell((y-674)/20,(z-494)/11)
+        dy += 5.2*bell((z-462)/24,(y-638)/12)
+        dz += 4.7*bell((y-665)/10,(z-436)/11)
+        shade += .54*cut
+        blush += .67*cut
+    v.co = p3(math.copysign(x+dx*weight,tx)*.001,(y+dy*weight)*.001,(z+dz*weight)*.001)
+    return clamp(shade),clamp(blush)
+
+
+pigment = {v:carve_face(v) for v in bm_uv.verts if face_region(v)}
+for _ in range(3):
+    bmesh.ops.smooth_vert(bm_uv, verts=facial, factor=.39,
+                          use_axis_x=True,use_axis_y=True,use_axis_z=True)
+
+muzzle = [v for v in facial if v.co.z < .715]
+for _ in range(3):
+    bmesh.ops.smooth_vert(bm_uv, verts=muzzle, factor=.41,
+                          use_axis_x=True,use_axis_y=True,use_axis_z=True)
 bmesh.ops.triangulate(bm_uv, faces=bm_uv.faces)
+# Выровнять короткие диагонали только в пределах морды. Парные проходы
+# Таубина сглаживают неровности, сохраняя объём крыльев носа и подбородка.
+detail = {v for v in facial if v.co.z < .722}
+faces = [f for f in bm_uv.faces if all(v in detail for v in f.verts)]
+inner = [e for e in bm_uv.edges if all(v in detail for v in e.verts)]
+bmesh.ops.beautify_fill(bm_uv, faces=faces, edges=inner, method='AREA')
+neighbors = {v:[e.other_vert(v) for e in v.link_edges] for v in detail}
+for factor in [.53,-.44]*7:
+    shifts = {}
+    for v,ring in neighbors.items():
+        offsets = [p.co-v.co for p in ring]
+        weights = [1/max(d.length,.0002) for d in offsets]
+        shifts[v] = sum((w*d for w,d in zip(weights,offsets)),Vector())/sum(weights)
+    for v,d in shifts.items():
+        v.co += d * (factor*smooth(.722,.705,v.co.z))
+
+# Неглубокая щель на стыке губ вдоль дуги к грызлу.
+for v in detail:
+    x,y,z = to_t3(v.co*1000)
+    if y > 679 or z < 436:
+        continue
+    line = 653.4 + 22.5*smooth(489,441,z)
+    depth = math.exp(-((y-line)/2.55)**2)*smooth(436,451,z)
+    v.co.x -= math.copysign(.00165*depth*smooth(1,18,abs(x)),x)
+    v.co.y += .00185*depth*smooth(460,482,z)
+    dark,red = pigment[v]
+    pigment[v] = (clamp(dark+.17*depth),clamp(red+.09*depth))
+
 uv_layer = bm_uv.loops.layers.uv.verify()
 
 Z_MIN, Z_MAX = -0.49, 0.52
@@ -336,7 +508,17 @@ Y_MIN, Y_MAX =  0.08, 1.02
 for f in bm_uv.faces:
     cx = sum(to_t3(v.co)[0] for v in f.verts) / len(f.verts)
     right_side = (cx < 0.0)
+    portrait = all(v in pigment for v in f.verts)
+    cheek_zone = portrait and all(.725 < v.co.z < .913 for v in f.verts)
     for loop in f.loops:
+        if cheek_zone:
+            tx,ty,tz = to_t3(loop.vert.co)
+            loop[uv_layer].uv = (.636 + (tz-.40)*.90,.85 + (ty-.82)*1.14)
+            continue
+        if portrait:
+            shade,blush = pigment[loop.vert]
+            loop[uv_layer].uv = (.044+.122*shade,.766+.104*blush)
+            continue
         tx, ty, tz = to_t3(loop.vert.co)
         # Поворачиваем проекцию вокруг репицы, чтобы яблоки не растягивались
         # в полосы на тыльной стороне крупа.
@@ -498,36 +680,41 @@ def bake_coat_texture():
     G = G * (1.0 - stocking) + 0.255 * stocking
     B = B * (1.0 - stocking) + 0.275 * stocking
 
-    # Бархатная нежно-дымчатая серая мордочка (как на портрете: деликатный графитовый бархат, БЕЗ розового пятна снаружи!)
-    muz = gauss2(0.462, 0.674, 0.034, 0.038) * 0.50
-    R = R * (1.0 - muz) + 0.44 * muz
-    G = G * (1.0 - muz) + 0.448 * muz
-    B = B * (1.0 - muz) + 0.468 * muz
+    # Область над крупом в атласе свободна. Две оси палитры задают
+    # глубину резьбы и долю тёплой лазури внутри ноздрей, губ и уха.
+    region = (u < .21) & (v > .735)
+    dark = np.clip((u-.044)/.122,0,1)
+    rose = np.clip((v-.766)/.104,0,1)
+    r = .961-.777*dark+.43*rose
+    g = .937-.785*dark+.105*rose
+    b = .891-.747*dark+.067*rose
+    # Верхняя полоска — цвет стекла с медовым нижним полумесяцем.
+    iris_x,iris_y = (u-.12)/.077,(v-.955)/.034
+    rho = np.hypot(iris_x,iris_y)
+    rays = np.arctan2(iris_y,iris_x) * 39
+    amber = np.clip(1-(v-.931)/.054,0,1)**1.5
+    stripe = np.exp(-((rho-.723)/.194)**2)*(.31+amber)
+    stripe *= 1+.087*np.sin(rays)+.051*np.sin(1.87*rays+rho)
+    R = np.where(region,np.where(v>.91,.139+.523*stripe,r),R)
+    G = np.where(region,np.where(v>.91,.069+.255*stripe,g),G)
+    B = np.where(region,np.where(v>.91,.045+.085*stripe,b),B)
 
-    # Тёплая приглушённая терракота ТОЛЬКО в глубине вырезанной ямки боковой ноздри и в узенькой щели рта!
-    nos_in = np.exp(-(((tz-.475-.23*(ty-.691))/.006)**2+((ty-.691)/.0075)**2))
-    mouth_in = np.exp(-((ty-.650-.010*np.exp(-((tz-.445)/.016)**2))/.0018)**2)*np.clip((tz-.442)/.015,0,1)
-    ink = np.clip(nos_in*1.6+mouth_in*.73,0,1)
-    R = R*(1-ink)+.195*ink
-    G = G*(1-ink)+.084*ink
-    B = B*(1-ink)+.057*ink
-
-    # Затемнённые кончики ушек и деликатный румянец внутри чаши ушка
-    ear_tip = gauss2(0.384, 0.980, 0.020, 0.020) * 0.60
-    R = R * (1.0 - ear_tip) + 0.30 * ear_tip
-    G = G * (1.0 - ear_tip) + 0.28 * ear_tip
-    B = B * (1.0 - ear_tip) + 0.27 * ear_tip
-
-    ear_cup = gauss2(0.376, 0.942, 0.010, 0.022) * 0.40
-    R = R * (1.0 - ear_cup) + 0.72 * ear_cup
-    G = G * (1.0 - ear_cup) + 0.52 * ear_cup
-    B = B * (1.0 - ear_cup) + 0.48 * ear_cup
-
-    # Мягкая тёплая тень вокруг глазниц
-    eye_sh = gauss2(0.412, 0.830, 0.017, 0.016) * 0.30
-    R = R * (1.0 - eye_sh) + 0.42 * eye_sh
-    G = G * (1.0 - eye_sh) + 0.38 * eye_sh
-    B = B * (1.0 - eye_sh) + 0.35 * eye_sh
+    # Локальная развёртка лба и ганаша над неиспользуемой частью атласа.
+    z = (u-.636)/.90+.40
+    y = (v-.85)/1.14+.82
+    face_area = (u>.552) & (u<.727) & (v>.73)
+    edge = np.clip(np.minimum(.91-y,y-.727)/.022,0,1)*np.clip((z-.333)/.020,0,1)
+    def dab(cz,cy,w,h):
+        return np.exp(-((z-cz)/w)**2-((y-cy)/h)**2)
+    web = voronoi_dapples(z+.5*wx,y+.48*wy,61,64,seed=1.8)
+    patina = fbm_2d(z*91,y*91)-.5
+    dapple = np.clip((web-.21)/.34,0,1)*(.137*dab(.359,.793,.052,.05)+.059*dab(.394,.87,.058,.041))
+    shade = dapple + .10*dab(.383,.843,.014,.018) + .48*dab(.414,.83,.020,.016)
+    shade += .10*np.exp(-((z-.398-.56*(.806-y))/.009)**2-((y-.789)/.027)**2)
+    shade = (shade+.09*patina)*edge
+    R = np.where(face_area,.964-.84*shade,R)
+    G = np.where(face_area,.938-.885*shade,G)
+    B = np.where(face_area,.893-.83*shade,B)
 
     # Деликатная мягкая тень под животом
     belly_sh = gauss2(0.02, 0.425, 0.24, 0.052) * 0.16
@@ -626,7 +813,8 @@ def make_pbr_mat(name, color=(0.8, 0.8, 0.8, 1.0), rough=0.5, metal=0.0, img_pat
     bsdf.inputs['Metallic'].default_value = metal
     if img_path and os.path.exists(img_path):
         img = bpy.data.images.load(img_path, check_existing=True)
-        img.pack()
+        if not img.packed_file:
+            img.pack()
         tex = nt.nodes.new('ShaderNodeTexImage')
         tex.image = img
         nt.nodes.active = tex
@@ -636,10 +824,10 @@ def make_pbr_mat(name, color=(0.8, 0.8, 0.8, 1.0), rough=0.5, metal=0.0, img_pat
 
 mat_coat     = make_pbr_mat("Horse_Coat",      (0.95, 0.94, 0.90, 1.0), rough=0.42, img_path=COAT_PNG)
 mat_hair     = make_pbr_mat("Horse_Hair",      (0.96, 0.92, 0.82, 1.0), rough=0.62, img_path=HAIR_PNG, double_sided=True)
-mat_eye_iris = make_pbr_mat("Horse_Eye_Iris",  (0.18, 0.075, 0.025, 1.0), rough=0.04)
-mat_eye_pup  = make_pbr_mat("Horse_Eye_Pupil", (0.012, 0.008, 0.008, 1.0), rough=0.02)
+mat_eye_iris = make_pbr_mat("Horse_Eye_Iris",  (1, 1, 1, 1), rough=0.04, img_path=COAT_PNG)
+mat_eye_pup  = make_pbr_mat("Horse_Eye_Pupil", (0.005, 0.002, 0.002, 1.0), rough=0.02)
 mat_eye_gl   = make_pbr_mat("Horse_Eye_Glint", (1.00, 0.99, 0.96, 1.0), rough=0.02)
-mat_eyelid   = make_pbr_mat("Horse_Eyelid",    (0.32, 0.27, 0.25, 1.0), rough=0.52)
+mat_eyelid   = make_pbr_mat("Horse_Eyelid",    (1, 1, 1, 1), rough=0.52, img_path=COAT_PNG)
 mat_velvet   = make_pbr_mat("Saddle_Velvet",   (0.28, 0.013, 0.035, 1.0), rough=0.90, double_sided=True)
 mat_gold     = make_pbr_mat("Saddle_Trim",     (0.84, 0.55, 0.17, 1.0), rough=0.32, metal=0.60)
 mat_saddle   = make_pbr_mat("Saddle_Leather",  (0.50, 0.25, 0.12, 1.0), rough=0.42, img_path=SADDLE_PNG, double_sided=True)
@@ -695,35 +883,86 @@ def add_round_tube_bmesh(bm, pts_b, radius=.003, rad=7, closed=False):
     close_sweep(bm,rings,closed)
 
 
-for s in (-1, 1):
-    # Кроткий, добрый, глубокий тёмно-каштановый стеклянный глаз, мягко утопленный в резную глазницу (как на портрете!)
-    eye_surf, eye_n = project_to_body((s * 0.12, 0.831, 0.413), (-s, 0.0, 0.0), offset=-0.0012)
-    en_t3 = Vector(to_t3(eye_n)).normalized()
-    gaze = (en_t3 + Vector((0.0, 0.01, 0.24))).normalized()
-    ec_t3 = Vector(to_t3(eye_surf))
-    add_ellipsoid(bm_iris, ec_t3, (0.0112, 0.0112, 0.0112), segs=20, rings=14)
-    add_ellipsoid(bm_pup, ec_t3 + gaze * 0.0045, (0.0080, 0.0080, 0.0080), segs=18, rings=12)
-    add_ellipsoid(bm_glint, ec_t3 + gaze * 0.0108 + Vector((0.0, 0.0030, 0.0022)), (0.0020, 0.0020, 0.0020), segs=10, rings=6)
+# Стеклянная вставка и радужка лежат в общей касательной плоскости
+# бокового ската лба. Контур линзы следует рельефу глазницы.
+bm_skin = bmesh.new()
+skin_uv = bm_skin.loops.layers.uv.verify()
+lash_uv = bm_lid.loops.layers.uv.verify()
+iris_uv = bm_iris.loops.layers.uv.verify()
+for s in (-1,1):
+    axis = p3(s*.74,.12,.67).normalized()
+    across = p3(-s*.67,0,.74).normalized()
+    up = across.cross(axis)*s
+    center = p3(s*.042,.830,.414)
+    center = bvh_body.ray_cast(center+axis*.04,-axis)[0]
+    count = 48
+    rim, coords = [], []
+    for k in range(count):
+        a = TAU*k/count
+        u = 15.7*math.cos(a)
+        v = (11.7 if math.sin(a)>0 else 10.8)*math.sin(a)*(1-.235*math.cos(a)**2)-.097*u
+        coords.append((u,v))
+        start = center + .001*(across*u+up*v)
+        rim.append(bvh_body.ray_cast(start+axis*.04,-axis)[0])
+    # Непрерывная выпуклая линза, слегка выступающая из-под век.
+    def glass(k,r):
+        u,v = coords[k]
+        z = (rim[k]-center).dot(axis)
+        depth = .0096 - .000020*(u*u+v*v)*r*r
+        depth = lerp(depth,z+.00038,r**3.55)
+        return center + .001*r*(across*u+up*v) + axis*depth
 
-    # Миндалевидное спокойное верхнее веко (мягко прикрывает верхнюю четверть радужки — сразу добрый, а не испуганный взгляд!)
-    up_lid, lo_lid = [], []
-    for k in range(15):
-        t = k / 14.0
-        a = lerp(0.0, PI, t)
-        # Миндалевидный изгиб: сужен к уголкам и чуть прикрывает верхний край глаза
-        dy_u = (math.sin(a) ** 0.85) * 0.0086 + 0.0014
-        dz_u = math.cos(a) * 0.0128
-        # Слегка выдвигаем верхнее веко над глазным яблоком, чтобы оно мягко «козырьком» прикрывало верх глаза
-        off_u = 0.0048 * math.sin(a) + 0.0012
-        pu, _ = project_to_body((s * 0.12, 0.831 + dy_u, 0.413 + dz_u), (-s, 0.0, 0.0), offset=off_u)
-        up_lid.append(pu)
-        dy_l = -(math.sin(a) ** 0.90) * 0.0082 - 0.0005
-        off_l = 0.0026 * math.sin(a) + 0.0008
-        pl, _ = project_to_body((s * 0.12, 0.831 + dy_l, 0.413 + dz_u), (-s, 0.0, 0.0), offset=off_l)
-        lo_lid.append(pl)
-    add_round_tube_bmesh(bm_lid, up_lid, radius=0.0030, rad=7)
-    add_round_tube_bmesh(bm_lid, lo_lid, radius=0.0018, rad=6)
+    for bm, size in [(bm_iris,1),(bm_pup,.686)]:
+        pole = bm.verts.new(glass(0,0)+axis*(.00024 if bm==bm_pup else 0))
+        uvmap = {pole:(.12,.955)}
+        for j in range(1,10):
+            ring = []
+            for k,(u,v) in enumerate(coords):
+                r = size*j/9
+                if bm==bm_pup:
+                    r *= 1.075-.22*(u/15)**2-.077*(u/15)
+                vert = bm.verts.new(glass(k,r)+axis*(.00024 if bm==bm_pup else 0))
+                ring.append(vert)
+                uvmap[vert] = (.12+.077*u*r/15.7,.955+.034*v*r/11.8)
+            for k in range(count):
+                vs = [pole,ring[k-1],ring[k]] if j==1 else [last[k-1],ring[k-1],ring[k],last[k]]
+                f = bm.faces.new(vs if s<0 else vs[::-1])
+                if bm==bm_iris:
+                    for lp in f.loops:
+                        lp[iris_uv].uv = uvmap[lp.vert]
+            last = ring
+    # Тонкая складка века плавно переходит в резную глазницу.
+    for j,(width,raise_mm) in enumerate([(0,.42),(.85,1.42),(1.9,1.82),(3.4,1.24),(5.2,-.18)]):
+        loop = []
+        for k,(u,v) in enumerate(coords):
+            amount = (1 if k<count//2 else .69)*(.55+.45*abs(math.sin(k*TAU/count)))
+            exterior = (across*u+up*v).normalized()
+            ray = rim[k] + exterior*width*.001*amount+axis*.025
+            loc,n,_,_ = bvh_body.ray_cast(ray,-axis)
+            loop.append(bm_skin.verts.new(loc+n*raise_mm*amount*.001))
+        if j:
+            for i in range(count):
+                vertices = [prev[i-1],loop[i-1],loop[i],prev[i]]
+                f = bm_skin.faces.new(vertices if s<0 else vertices[::-1])
+                for lp in f.loops:
+                    section = j if lp.vert in loop else j-1
+                    lp[skin_uv].uv = (.044+.122*[.74,.56,.34,.29,.32][section],.77)
+        prev = loop
+    lash = [pt+axis*.00036 for pt in rim]
+    add_round_tube_bmesh(bm_lid,lash,.00093,8,closed=True)
+    add_round_tube_bmesh(bm_lid,[pt+up*.00077 for pt in lash[:25]],.00103,8)
+    for k,r,rad in [(8,.49,.00215),(6,.67,.00088)]:
+        sparkle = glass(k,r)+axis*.00025
+        add_ellipsoid(bm_glint,to_t3(sparkle),(rad,)*3,segs=14,rings=8)
 
+for f in bm_lid.faces:
+    for lp in f.loops:
+        lp[lash_uv].uv = (.154,.77)
+lid_mesh = bpy.data.meshes.new("LidSurface")
+bm_skin.to_mesh(lid_mesh)
+bm_skin.free()
+bm_lid.from_mesh(lid_mesh)
+bpy.data.meshes.remove(lid_mesh)
 new_mesh_obj("Horse_Eye_Iris", bm_iris, mat_eye_iris)
 new_mesh_obj("Horse_Eye_Pupil", bm_pup, mat_eye_pup)
 new_mesh_obj("Horse_Eye_Glint", bm_glint, mat_eye_gl)
@@ -806,10 +1045,10 @@ drape([
     [(-19,936,364),(0,941,362),(20,937,365)],
     [(-27,923,387),(0,931,391),(24,926,387)],
     [(-31,904,403),(-4,908,412),(23,904,407)],
-    [(-34,882,422),(-9,883,431),(18,881,428)],
-    [(-33,856,432),(-15,856,439),(7,855,439)],
-    [(-28,837,435),(-19,819,445),(-8,834,440)],
-], 36, 32, 2.9, 1.9, 6.3, True)
+    [(-34,884,418),(-12,886,430),(14,882,427)],
+    [(-32,862,424),(-18,862,434),(2,860,431)],
+    [(-25,851,432),(-12,834,441),(-6,848,437)],
+], 40, 34, 3.15, 2.6, 5.9, True)
 
 # Сечение хвоста разворачивается из почти вертикального в горизонтальное.
 tail = catmull_rom([(600,-287,15),(604,-316,22),(598,-351,29),
@@ -1091,69 +1330,91 @@ def head_wrap(q, ang, offset=0.0034):
     return loc + norm * offset, norm
 
 
-# Капсюль (noseband, q = 0.72)
-nb_pts, nb_n = [], []
-for k in range(28):
-    a = (k / 28.0) * TAU - PI
-    loc, n = head_wrap(0.72 + 0.02 * math.cos(a), a, offset=0.0032)
-    nb_pts.append(loc)
-    nb_n.append(n)
-add_flat_strap_bmesh(bm_tack, nb_pts, nb_n, width=0.0092, thick=0.0026, closed=True)
+# Ремни оголовья. Оба края ленты повторяют выпуклость головы.
+def fitted(path, width, gap=.0018, closed=False):
+    centers = [p.copy() for p in path]
+    for _ in range(6):
+        centers = [p if not closed and i in (0,len(path)-1) else
+                   (centers[i-1]+2*p+centers[(i+1)%len(path)])*.25
+                   for i,p in enumerate(centers)]
+    points, normals = [], []
+    for i,(c,t) in enumerate(zip(centers,tangents(centers,closed))):
+        p,n,_,_ = bvh_body.find_nearest(c)
+        side = t.cross(n).normalized()
+        # Найти наиболее выступающую точку под всей шириной кожи.
+        lift = max((bvh_body.find_nearest(p+side*w)[0]-p).dot(n)
+                   for w in (-width/2,0,width/2))
+        offset = gap(i/(len(path)-1)) if callable(gap) else gap
+        points.append(p+n*(offset+lift))
+        normals.append(n)
+    for _ in range(2):
+        relaxed = []
+        for i,p in enumerate(points):
+            if not closed and i in (0,len(points)-1):
+                relaxed.append(p)
+                continue
+            d = (points[i-1]+points[(i+1)%len(points)]-2*p)*.32
+            n = normals[i]
+            relaxed.append(p+d-n*min(d.dot(n),0))
+        points = relaxed
+    for _ in range(4):
+        normals = [n if not closed and i in (0,len(path)-1) else
+                   (normals[i-1]+2*n+normals[(i+1)%len(path)]).normalized()
+                   for i,n in enumerate(normals)]
+    add_flat_strap_bmesh(bm_tack,points,normals,width,.0025,closed)
+    return points,normals
 
-# Налобник (browband, q = 0.16, от виска до виска)
-bb_pts, bb_n = [], []
-for k in range(15):
-    a = lerp(-1.38, 1.38, k / 14.0)
-    loc, n = head_wrap(0.16 + 0.02 * math.cos(a), a, offset=0.0036)
-    bb_pts.append(loc)
-    bb_n.append(n)
-add_flat_strap_bmesh(bm_tack, bb_pts, bb_n, width=0.0088, thick=0.0026)
 
-# Затылочный ремень от розеток проходит позади ушей, под гривой.
-cr_pts = catmull_rom([head_wrap(.16,-1.38)[0], p3(-.057,.899,.354),
-                      p3(-.043,.920,.327), p3(0,.940,.322),
-                      p3(.043,.920,.327), p3(.057,.899,.354),head_wrap(.16,1.38)[0]],36)
-cr_n = [p3(-math.cos(i*PI/36), math.sin(i*PI/36),0) for i in range(37)]
-add_flat_strap_bmesh(bm_tack, cr_pts, cr_n, width=.0092, thick=.0026)
+nose = [head_wrap(.706+.014*math.cos(a),a)[0] for a in np.linspace(-PI,PI,56,endpoint=False)]
+fitted(nose,.010,.00185,True)
+brow = [head_wrap(.135+.025*math.cos(a),a)[0] for a in np.linspace(-1.53,1.53,34)]
+brow_pts,_ = fitted(brow,.0095,.0021)
+crown = catmull_rom([brow_pts[0],p3(-.054,.901,.35),p3(-.037,.922,.336),
+                     p3(0,.939,.332),p3(.037,.922,.336),p3(.054,.901,.35),brow_pts[-1]],48)
+fitted(crown,.010,.0023)
 
-# Подбородный ремень
-tl_r0, _ = head_wrap(0.16, -1.38, 0.0042)
-tl_l0, _ = head_wrap(0.16,  1.38, 0.0042)
-tl_r1, _ = head_wrap(0.24, -1.96, 0.0056)
-tl_l1, _ = head_wrap(0.24,  1.96, 0.0056)
-tl_r2, _ = head_wrap(0.32, -2.35, 0.0068)
-tl_l2, _ = head_wrap(0.32,  2.35, 0.0068)
-tl_bot, _ = project_to_body((0.0, 0.720, 0.365), (0.0, 0.85, -0.52), offset=0.0065)
-tl_ctrl_b = [tl_r0, tl_r1, tl_r2, tl_bot, tl_l2, tl_l1, tl_l0]
-tl_pts = catmull_rom(tl_ctrl_b, 28)
-tl_nrms = [p3(-math.cos(PI*i/28), -math.sin(PI*i/28), -.26) for i in range(29)]
-add_flat_strap_bmesh(bm_tack, tl_pts, tl_nrms, width=0.0072, thick=0.0022)
+throat = catmull_rom([brow_pts[0],p3(-.058,.837,.357),p3(-.056,.798,.351),
+                      p3(-.032,.779,.354),p3(0,.755,.375),
+                      p3(.032,.779,.354),p3(.056,.798,.351),
+                      p3(.058,.837,.357),brow_pts[-1]],60)
+fitted(throat,.0078,.00205)
 
-# Нащёчные ремни
+
 bit_rings = []
-for s in (-1, 1):
-    ch_ctrl, ch_nc = [], []
-    for k in range(6):
-        f = k / 5.0
-        q = lerp(0.16, 0.90, f)
-        a = s * lerp(1.38, 1.66, f)
-        loc, n = head_wrap(q, a, offset=0.0040)
-        ch_ctrl.append(loc)
-        ch_nc.append(n)
-    ch_pts = catmull_rom(ch_ctrl, 16)
-    ch_n = [v.normalized() for v in catmull_rom(ch_nc, 16)]
-    add_flat_strap_bmesh(bm_tack, ch_pts, ch_n, width=0.0085, thick=0.0026)
+for s in (-1,1):
+    z_path = [(870,374),(850,379),(823,387),(803,395),
+              (775,409),(748,421),(720,432),(699,440),(684,445)]
+    cheek = [project_to_body((s*.14,y*.001,z*.001),(-s,0,0))[0]
+             for y,z in catmull_rom(z_path,52)]
+    cheek[0] = brow_pts[0 if s<0 else -1]
+    def cheek_height(t):
+        return .00235 + .0027*math.exp(-((t-.73)/.065)**2) + .0042*smooth(.84,1,t)
 
-    # Латунная височная розетка и маленькая пряжка нащёчного ремня (как на референсе!)
-    add_brass_ring(bm_brass, ch_pts[0] + ch_n[0] * 0.002, ch_n[0], major_r=0.0068, minor_r=0.0024)
-    add_brass_ring(bm_brass, ch_pts[5] + ch_n[5] * 0.002, ch_n[5], major_r=0.0055, minor_r=0.0018, segs=12, rad=5)
-    # Трензельное латунное кольцо точно в уголке приоткрытых губ!
-    bit_p = ch_pts[-1] + Vector((s * 0.005, 0.0, -0.003))
+    pts,ns = fitted(cheek,.009,cheek_height)
+    for i in (20,24,28):
+        add_brass_ring(bm_brass,pts[i]+ns[i]*.00126,ns[i],.00094,.00030,12,5)
+    # Кожаные шлёвки у пряжки и трензельного кольца.
+    for i in (10,18,47):
+        n = ns[i]
+        t = (pts[i+1]-pts[i-1]).normalized()
+        b = t.cross(n).normalized()
+        keeper = [pts[i]+b*w+n*h for w,h in
+                  [(-.005,.0002),(-.0048,.002),(-.003,.0024),(.003,.0024),(.0048,.002),(.005,.0002)]]
+        add_flat_strap_bmesh(bm_tack,keeper,[n]*len(keeper),.0031,.0015)
+    for i in (0,14):
+        n = ns[i]
+        pin = pts[i]+n*.0016
+        add_brass_ring(bm_brass,pin,n,.006 if i==0 else .0056,.00165,22,7)
+        if i==0:
+            add_ellipsoid(bm_brass,to_t3(pin),(.0032,)*3,segs=12,rings=8)
+    # Точки крепления принятых поводьев в системе Three.js.
+    bit_p = (p3(-.0382511653,.679891944,.447869897) if s<0 else
+             p3(.0382385143,.679873228,.4478384254))
     bit_rings.append(bit_p)
-    add_brass_ring(bm_brass, bit_p, Vector((s, 0.0, 0.0)), major_r=0.0135, minor_r=0.0026)
+    add_brass_ring(bm_brass,bit_p,p3(s,0,0),.0132,.00235,32,9)
 
 # Латунное грызло трензеля внутри приоткрытых губ!
-add_round_tube_bmesh(bm_brass, [bit_rings[0], p3(0.0, 0.664, 0.448), bit_rings[1]], radius=0.0032, rad=6)
+add_round_tube_bmesh(bm_brass, [bit_rings[0], p3(0.0, 0.673, 0.448), bit_rings[1]], radius=0.0032, rad=6)
 
 # Поводья огибают гриву и ложатся на холку.
 rein_ctrl = [

@@ -1351,7 +1351,7 @@ function buildSculptedHorseMesh(gltfScene) {
       case 'Horse_Eye_Iris':
       case 'Horse_Eye_Pupil':
         m = phys({
-          color: col, roughness: .04,
+          color: col, map, roughness: .04,
           clearcoat: 1.0, clearcoatRoughness: .04, envMapIntensity: 1.35,
         }, { room: true, gloss: true });
         break;
@@ -1361,7 +1361,7 @@ function buildSculptedHorseMesh(gltfScene) {
         }, { room: true });
         break;
       case 'Horse_Eyelid':
-        m = std({ color: col, roughness: .52 }, { room: true });
+        m = std({ color: col, map, roughness: .52 }, { room: true });
         break;
       case 'Saddle_Velvet':
         m = std({ color: col, roughness: .91, side: THREE.DoubleSide }, {
