@@ -5,9 +5,9 @@
 // старинные русские резиновые калоши с бордовой подкладкой и светлая плетёная циновка у крыльца.
 import * as THREE from 'three';
 import { occupy, room, opening } from './plan.js';
-import { C, bar, plane, onSheet, leg, V, put, lathe, tube, sheet, sawn, lerp, TAU } from './kit.js';
+import { C, bar, plane, onSheet, leg, V, put, tube, sheet, sawn, lerp, TAU } from './kit.js';
 import { AT, CLOTH_AT } from './textures.js';
-import { WALNUT, OAK, BRASS, TARNISH, SILVER, ball, picture, naturalCurtain, rod, chain, chimney, flameGeo, blossomBranch } from './furnish.js';
+import { lathe, trimPoles, WALNUT, OAK, BRASS, TARNISH, SILVER, ball, picture, naturalCurtain, rod, chain, chimney, flameGeo, blossomBranch } from './furnish.js';
 import { smooth, clamp } from '../core/util.js';
 
 const PI = Math.PI;
@@ -15,7 +15,7 @@ const PI = Math.PI;
 export const LANTERN_AT = [6.21, 2.22, 3.85];
 
 const hatGeo = (crown, dent, brim) => {
-  const g = lathe(crown, 56, { smoothPts: 50, uvScale: [5, 1.4] }), p = g.attributes.position;
+  const g = lathe(crown, 56, { smoothPts: 18, uvScale: [5, 1.4] }), p = g.attributes.position;
   for (let i = 0; i < p.count; i++) {
     const x = p.getX(i), y = p.getY(i), z = p.getZ(i), q = Math.hypot(x, z), a = Math.atan2(x, z);
     if (q > .10) p.setY(i, y + (q - .10) * brim * Math.cos(a * 2));
@@ -60,10 +60,10 @@ function walnutConsole(kit, x, z) {
       // Лицевая рама подстолья
       boardUV(bar(w - .05, .105, .020, [0, h - .084, d - .028], [0, 0, 0], .003), .82, .88, .58, .12),
     );
-    // 4 стройные точёные конические ножки (22 сегмента, волокна строго ВЕРТИКАЛЬНО вдоль ножки и бесшовно 1/1.15 по окружности!)
+    // 4 стройные точёные конические ножки (волокна строго ВЕРТИКАЛЬНО вдоль ножки и бесшовно 1/1.15 по окружности!)
     let legIdx = 0;
     for (const sx of [-1, 1]) for (const sz of [.044, d - .044]) {
-      const lGeo = alongUV(leg(h - .032, .022, 22), (h - .032) * .88, V_WOOD, legIdx * .23, legIdx * .19);
+      const lGeo = alongUV(leg(h - .032, .022, 12), (h - .032) * .88, V_WOOD, legIdx * .23, legIdx * .19);
       wood.push(put(lGeo, [sx * (w / 2 - .048), 0, sz]));
       legIdx++;
     }
@@ -72,28 +72,28 @@ function walnutConsole(kit, x, z) {
     kit.add('wood', boardUV(bar(w - .14, .078, .016, [0, h - .084, d - .018], [0, 0, 0], .004), .80, .86, .74, .45), drawerTone);
     kit.add('wood', boardUV(bar(w - .13, .084, .006, [0, h - .084, d - .022], [0, 0, 0], .002), .86, .88, .15, .82), trimTone);
     kit.add('metal', [
-      put(new THREE.CylinderGeometry(.014, .014, .004, 16), [0, h - .084, d - .009], [PI / 2, 0, 0]),
-      put(lathe([[.004, 0], [.005, .008], [.012, .014], [.011, .022], [0, .025]], 16), [0, h - .084, d - .007], [PI / 2, 0, 0]),
+      put(new THREE.CylinderGeometry(.014, .014, .004, 10), [0, h - .084, d - .009], [PI / 2, 0, 0]),
+      put(lathe([[.004, 0], [.005, .008], [.012, .014], [.011, .022], [0, .025]], 10), [0, h - .084, d - .007], [PI / 2, 0, 0]),
     ], BRASS);
 
     // На консоли: 1) Двухцветная глазурованная кринка с живым букетом цветущей вишни (как в Мелихове!)
     kit.at([-.14, h, d * .52], .4, () => {
-      // Тёплая глина снизу и светлая молочно-бежевая глазурь сверху (48 сегментов для идеально плавного ободка вблизи)
+      // Тёплая глина снизу и светлая молочно-бежевая глазурь сверху с общей окружностью на стыке глазури и глины
       kit.add('china', lathe([
         [0, 0], [.046, 0], [.054, .018], [.074, .072], [.076, .112], [.060, .148],
-      ], 48, { smoothPts: 26 }), C('#8f6f4c'));
+      ], 36, { smoothPts: 10 }), C('#8f6f4c'));
       kit.add('china', lathe([
         [.060, .146], [.044, .182], [.046, .206], [.053, .218], [.048, .218], [.041, .204], [.040, .180], [.052, .146],
-      ], 48, { smoothPts: 24 }), C('#dcd2be'));
+      ], 36, { smoothPts: 14 }), C('#dcd2be'));
       kit.add('iron', put(new THREE.CircleGeometry(.041, 24), [0, .165, 0], [-PI / 2, 0, 0]));
-      kit.add('china', tube([[-.045, .196, 0], [-.084, .188, 0], [-.096, .138, 0], [-.072, .092, 0]], .0075, 10, { steps: 18 }), C('#cabfa8'));
+      kit.add('china', tube([[-.045, .196, 0], [-.084, .188, 0], [-.096, .138, 0], [-.072, .092, 0]], .0075, 7, { steps: 16, caps: false }), C('#cabfa8'));
       // Пышная веточка белой цветущей вишни в кувшине
       blossomBranch(kit, [0, .17, 0], 41, { h: .42, n: 6 });
     });
 
-    // 2) Овальный патинированный латунный подносик для визиток (64 сегмента — безупречный край вблизи!) + две визитные карточки
+    // 2) Овальный патинированный латунный подносик для визиток + две визитные карточки
     kit.at([.18, h, d * .54], -.14, () => {
-      const tray = lathe([[0, .002], [.082, .003], [.098, .012], [.104, .016], [.100, .017], [.093, .013], [.078, .005], [0, .004]], 64, { shape: a => 1 + .24 * Math.cos(a * 2) });
+      const tray = lathe([[0, .002], [.082, .003], [.098, .012], [.104, .016], [.100, .017], [.093, .013], [.078, .005], [0, .004]], 56, { shape: a => 1 + .24 * Math.cos(a * 2) });
       kit.add('metal', tray, TARNISH);
       kit.add('cloth', [
         bar(.078, .0020, .048, [-.012, .0055, -.004], [0, .18, 0], .0006),
@@ -106,7 +106,7 @@ function walnutConsole(kit, x, z) {
       const skin = C('#e4d9c4'), stitch = C('#c7b99e'), inside = C('#6a5b4a'), pearl = C('#f4efe4');
       const parts = [], ribs = [];
       // Цельный мягко приплюснутый корпус от раструба манжеты (v=0, z=-.074) через узкое запястье (v=.36) к мягкой ладони (v=.78) и костяшкам (v=1, z=+.058)
-      const palmGeo = sheet(28, 22, (u, v) => {
+      const palmGeo = sheet(16, 14, (u, v) => {
         const a = (1 - u) * TAU, ca = Math.cos(a), sa = Math.sin(a);
         const pz = lerp(-.074, .058, v);
         // Женственный силуэт лайковой перчатки: слегка расклёшенная манжета → приталенное запястье → мягкая ладонь → сужение к костяшкам
@@ -130,7 +130,7 @@ function walnutConsole(kit, x, z) {
       // 2 крошечные жемчужные пуговки у разреза на внешней стороне запястья
       for (const bz of [-.054, -.040]) {
         const bx = side * .027;
-        kit.add('china', ball(.0024, [bx, liftFn(bx, bz) + .0115, bz], 8), pearl);
+        kit.add('china', ball(.0024, [bx, liftFn(bx, bz) + .0115, bz], 5), pearl);
       }
       // 3 деликатные тонкие строчки-«стрелки» на тыльной стороне перчатки (чуть заметный рельеф в тон лайки!)
       for (const s of [-1, 0, 1]) {
@@ -138,12 +138,15 @@ function walnutConsole(kit, x, z) {
           const t = k / 6, px = s * lerp(.0068, .0122, t), pz = lerp(-.012, .038, t);
           return [px, liftFn(px, pz) + .0130 + .0014 * Math.sin(t * PI), pz];
         });
-        ribs.push(tube(rPts, .00048, 4, { steps: 6 }));
+        ribs.push(tube(rPts, .00048, 3, { steps: 4, caps: false }));
       }
       // 5 плавно сужающихся, ЗАКРЫТЫХ на кончиках мягко изогнутых пальчиков (сужение до 0 на кончике — 0 открытых трубочек!)
-      const addFinger = (pts, rBase, rTip) => {
+      const addFinger = (pts, rBase, rTip, steps = 8) => {
         const crv = new THREE.CatmullRomCurve3(pts.map(p => V(...p)));
-        const fg = sheet(14, 16, (u, v) => {
+        // Последние ряды собираем у закруглённого кончика пальца.
+        const along = t => t <= .5 ? t * 1.56 : .78 + .22 * Math.sin((t - .5) * PI);
+        const fg = sheet(8, steps, (u, t) => {
+          const v = along(t);
           const a = (1 - u) * TAU, ca = Math.cos(a), sa = Math.sin(a);
           const c = crv.getPoint(v), tang = crv.getTangent(v).normalize();
           const right = V(0, 1, 0).cross(tang).normalize(), up = tang.clone().cross(right).normalize();
@@ -152,8 +155,8 @@ function walnutConsole(kit, x, z) {
           const rx = r * 1.02, ry = r * .68;
           const p = c.clone().addScaledVector(right, sa * rx).addScaledVector(up, ca * ry);
           return V(p.x, Math.max(liftFn(p.x, p.z) + .0012, p.y), p.z);
-        });
-        parts.push(fg);
+        }, { uv: (u, t) => [u, along(t)] });
+        parts.push(trimPoles(fg, 8, false, true));
       };
       // Четыре пальца (мизинец, безымянный, средний, указательный) с естественным мягким изгибом и расслабленным веером
       const fSpecs = [
@@ -179,7 +182,7 @@ function walnutConsole(kit, x, z) {
         [tx1, liftFn(tx1, .026) + .0076, .026],
         [tx2, liftFn(tx2, .042) + .0058, .042],
         [tx3, liftFn(tx3, .054) + .0038, .054],
-      ], .0072, .0051);
+      ], .0072, .0051, 14);
 
       kit.add('hide', parts, skin);
       kit.add('cloth', ribs, C('#d8ceba'));
@@ -208,12 +211,13 @@ function ovalMirror(kit, x, y, z) {
     kit.add('wood', frameGeo, C('#5c3922'));
     // Тонкий внутренний латунно-позолоченный ободок у самого стекла
     const giltPts = [...Array(N + 1)].map((_, i) => { const a = i / N * TAU; return [Math.cos(a) * (rx + .002), Math.sin(a) * (ry + .002), .022]; });
-    kit.add('metal', tube(giltPts, .0045, 7, { closed: true }), BRASS);
+    kit.add('metal', tube(giltPts, .0045, 5, { closed: true }), BRASS);
     // Само овальное фацетное антикварное зеркальное стекло (нормаль строго в +z внутрь сеней!)
-    const glass = sheet(N, 8, (u, v) => {
-      const a = u * TAU, q = v;
-      return V(Math.cos(a) * rx * q, Math.sin(a) * ry * q, .018);
-    }, { uv: (u, v) => [.5 + Math.cos(u * TAU) * v * .48, .5 + Math.sin(u * TAU) * v * .48] });
+    // Плоскому стеклу достаточно одного веера по контуру рамы.
+    const glass = new THREE.CircleGeometry(1, N);
+    const uv = glass.attributes.uv;
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, .02 + .96 * uv.getX(i), .02 + .96 * uv.getY(i));
+    glass.scale(rx, ry, 1).translate(0, 0, .018);
     kit.add('seniMirror', glass);
   });
 }
@@ -242,7 +246,7 @@ function yasnayaTrunk(kit, x, z) {
     wood.push(bar(w, bodyH, d, [0, bodyH / 2, d / 2], [0, 0, 0], .005));
 
     // Выпуклая дугообразная крышка (свод + два торца в форме арки)
-    const vault = sheet(24, 22, (u, v) => {
+    const vault = sheet(1, 22, (u, v) => {
       const px = (u - .5) * (w + .012), zz = lerp(-.004, d + .004, v);
       return V(px, lidY(clamp(zz, 0, d)), zz);
     }, { up: true });
@@ -262,7 +266,7 @@ function yasnayaTrunk(kit, x, z) {
     // 3 кованые железные обруча-полосы с клёпками, обхватывающие корпус и свод крышки (узнаваемая классика XIX века!)
     for (const sx of [-w / 2 + .045, 0, w / 2 - .045]) {
       // Вертикальные полосы по фасаду
-      iron.push(bar(.034, bodyH + .006, .008, [sx, bodyH / 2, d + .008], [0, 0, 0], .001));
+      iron.push(bar(.034, bodyH + .006, .008, [sx, bodyH / 2, d + .008], [0, 0, 0], 0));
       // Изогнутая полоса по выпуклой крышке
       const strapPts = [...Array(19)].map((_, i) => {
         const zz = i / 18 * (d + .012) - .006;
@@ -270,23 +274,23 @@ function yasnayaTrunk(kit, x, z) {
       });
       iron.push(tube(strapPts, .014, 5, { steps: 18, flat: .22 }));
       // Заклёпки на передней полосе и на своде крышки
-      for (const ry of [.07, .21, .35]) iron.push(ball(.0052, [sx, ry, d + .013], 6));
-      for (const t of [.20, .50, .80]) iron.push(ball(.0052, [sx, lidY(t * d) + .009, t * d], 6));
+      for (const ry of [.07, .21, .35]) iron.push(ball(.0052, [sx, ry, d + .013], 5));
+      for (const t of [.20, .50, .80]) iron.push(ball(.0052, [sx, lidY(t * d) + .009, t * d], 5));
     }
     // Кованые уголки по бокам и накладной центральный замок с язычком-накладкой
     for (const s of [-1, 1]) {
       for (const y of [.06, bodyH - .03]) {
         iron.push(
-          bar(.055, .030, .006, [s * (w / 2 - .022), y, d + .009], [0, 0, 0], .001),
-          bar(.006, .030, .055, [s * (w / 2 + .009), y, d - .022], [0, 0, 0], .001),
+          bar(.055, .030, .006, [s * (w / 2 - .022), y, d + .009], [0, 0, 0], 0),
+          bar(.006, .030, .055, [s * (w / 2 + .009), y, d - .022], [0, 0, 0], 0),
         );
       }
       // Боковые кованые ручки на клёпаных накладках
       const px = s * (w / 2 + .007), hy = .245;
       iron.push(
         bar(.009, .056, .132, [px, hy, d / 2], [0, 0, 0], .002),
-        ...[-.038, .038].map(dz => put(new THREE.TorusGeometry(.009, .0028, 6, 12), [px + s * .007, hy, d / 2 + dz], [0, PI / 2, 0])),
-        tube([[px + s * .012, hy, d / 2 - .038], [px + s * .026, hy - .036, d / 2 - .032], [px + s * .028, hy - .044, d / 2], [px + s * .026, hy - .036, d / 2 + .032], [px + s * .012, hy, d / 2 + .038]], .0048, 7, { steps: 14 }),
+        ...[-.038, .038].map(dz => put(new THREE.TorusGeometry(.009, .0028, 4, 9), [px + s * .007, hy, d / 2 + dz], [0, PI / 2, 0])),
+        tube([[px + s * .012, hy, d / 2 - .038], [px + s * .026, hy - .036, d / 2 - .032], [px + s * .028, hy - .044, d / 2], [px + s * .026, hy - .036, d / 2 + .032], [px + s * .012, hy, d / 2 + .038]], .0048, 5, { steps: 10, caps: false }),
       );
     }
     // Центральная стальная личинка замка и накидная проушина
@@ -313,12 +317,12 @@ function yasnayaTrunk(kit, x, z) {
       const wave = .008 * Math.sin(u * 15 + s * 3.5) * smooth(0, .35, s) + .006 * Math.sin(u * PI);
       return V(px + .005 * s * (u - .5), py, d + .022 + .014 * Math.sin(s * PI * .7) + wave);
     };
-    kit.add('seniPlaid', sheet(26, 26, plaidPt, { uv: (u, v) => [u * 1.15, v * 1.65], up: true }));
+    kit.add('seniPlaid', sheet(18, 22, plaidPt, { uv: (u, v) => [u * 1.15, v * 1.65], up: true }));
     // Тонкая мягкая шерстяная бахрома по нижнему свисающему краю пледа
     const fringe = [];
     for (let i = 1; i < 34; i++) {
       const u = i / 34, p0 = plaidPt(u, 1), len = .042 + .006 * Math.sin(i * 4.7);
-      fringe.push(tube([[p0.x, p0.y + .002, p0.z], [p0.x + .002 * Math.sin(i * 3), p0.y - len * .5, p0.z + .002], [p0.x + .003 * Math.cos(i * 5), p0.y - len, p0.z + .003]], .0014, 4, { steps: 4, caps: false }));
+      fringe.push(tube([[p0.x, p0.y + .002, p0.z], [p0.x + .002 * Math.sin(i * 3), p0.y - len * .5, p0.z + .002], [p0.x + .003 * Math.cos(i * 5), p0.y - len, p0.z + .003]], .0014, 3, { caps: false }));
     }
     kit.add('cloth', fringe, C('#d9cfba'));
 
@@ -329,8 +333,8 @@ function yasnayaTrunk(kit, x, z) {
       kit.add('cloth', [
         lathe([[.0846, .011], [.0836, .028], [.0824, .042]], 48),
         // Бант и мягкие концы пыльно-розовой ленты, сползающие по полям шляпы вперёд
-        sheet(4, 14, (u, v) => V(.068 + v * .115 + (u - .5) * .008, .026 + .010 * Math.sin(v * 5) - v * v * .055, .045 + (u - .5) * .026 + .048 * v)),
-        sheet(4, 14, (u, v) => V(.056 + v * .095 + (u - .5) * .006, .024 + .008 * Math.sin(v * 6) - v * v * .068, .062 + (u - .5) * .024 + .068 * v)),
+        sheet(1, 10, (u, v) => V(.068 + v * .115 + (u - .5) * .008, .026 + .010 * Math.sin(v * 5) - v * v * .055, .045 + (u - .5) * .026 + .048 * v)),
+        sheet(1, 10, (u, v) => V(.056 + v * .095 + (u - .5) * .006, .024 + .008 * Math.sin(v * 6) - v * v * .068, .062 + (u - .5) * .024 + .068 * v)),
       ], rose);
     });
   });
@@ -395,7 +399,9 @@ function galoshes(kit, pairs) {
       };
 
       // 1) Цельный гладкий полуглянцевый корпус калоши (нормали строго наружу)
-      const upper = sheet(64, 26, (u, v) => upperPt((1 - u) * TAU, v));
+      // Общий шаг вдоль шва корпуса, ранта и выреза не даёт щелей.
+      const outline = 48;
+      const upper = sheet(outline, 12, (u, v) => upperPt((1 - u) * TAU, v));
 
       // 2) Подошва + выраженный 16.5-мм каблучок + аккуратный выступающий по периметру рант (0 мм провала в пол!)
       const soleProf = [
@@ -407,29 +413,29 @@ function galoshes(kit, pairs) {
         { k: 1.058, y: (b, w) => w + .0008 }, // верхний обрез ранта (ловит тонкий резиновый блик)
         { k: 0.992, y: (b, w) => w + .0016 }, // герметичный стык с корпусом
       ];
-      const sole = sheet(64, soleProf.length - 1, (u, v) => {
+      const sole = sheet(outline, soleProf.length - 1, (u, v) => {
         const a = (1 - u) * TAU, p = footPlan(a), sb = soleBotY(p.z), wy = weltY(p.z);
         const cx = centerX(p.t), s = soleProf[Math.min(soleProf.length - 1, Math.round(v * (soleProf.length - 1)))];
         return V(cx + (p.x - cx) * s.k, s.y(sb, wy), p.z * (.02 + .98 * Math.min(1, s.k > 0 ? s.k : 0)));
       });
 
       // 3) Мягко загнутая тонкая кромка-валик по всему вырезу горловины
-      const rimPts = [...Array(65)].map((_, i) => {
-        const m = mouthPt(i / 64 * TAU);
+      const rimPts = [...Array(outline + 1)].map((_, i) => {
+        const m = mouthPt(i / outline * TAU);
         return [m.x, m.y, m.z];
       });
-      const collarRim = tube(rimPts, .0027, 9, { closed: true });
+      const collarRim = tube(rimPts, .0027, 5, { closed: true });
 
       // 4) Тонкая рельефная дугообразная полоска-присоюзка на мыске, плавно сходящая на нет у самого ранта
-      const capPts = [...Array(29)].map((_, i) => {
-        const t = i / 28, a = lerp(-1.26, 1.26, t), v = .42 * Math.pow(Math.max(0, Math.cos(a * (PI / 2.52))), 1.15);
+      const capPts = [...Array(21)].map((_, i) => {
+        const t = i / 20, a = lerp(-1.26, 1.26, t), v = .42 * Math.pow(Math.max(0, Math.cos(a * (PI / 2.52))), 1.15);
         const p = upperPt(a, v);
         return [p.x * 1.003, p.y + .0004, p.z + .0004];
       });
-      const toeBead = tube(capPts, t => .0011 * Math.sin(t * PI), 5, { steps: 28, caps: false });
+      const toeBead = tube(capPts, t => .0011 * Math.sin(t * PI), 4, { caps: false });
 
       // 5) Деликатная пяточная «шпорка» сзади на пятке (для снимания калоши носком другой ноги)
-      const spur = sheet(18, 10, (u, v) => {
+      const spur = sheet(10, 5, (u, v) => {
         const ang = (u - .5) * PI, ca = Math.cos(ang), sa = Math.sin(ang);
         const phi = (v - .5) * PI, cp = Math.cos(phi), sp = Math.sin(phi);
         const sx = sa * .0115 * (.65 + .35 * cp);
@@ -454,9 +460,9 @@ function galoshes(kit, pairs) {
         return V(ix, iy, iz);
       };
       // Внутренние стенки (a = u * TAU → нормали строго ВНУТРЬ полости калоши!)
-      const liningWall = sheet(56, 18, (u, v) => innerPt(u * TAU, v));
+      const liningWall = sheet(32, 5, (u, v) => innerPt(u * TAU, v));
       // Мягкая бордовая стелька на дне (нормали строго вверх в +y)
-      const insole = sheet(56, 6, (u, v) => {
+      const insole = sheet(32, 2, (u, v) => {
         const a = u * TAU, edge = innerPt(a, 0), tFoot = clamp((edge.z - zBack) / (zFront - zBack));
         const cx = centerX(tFoot), cz = lerp(-.055, .025, (1 + Math.cos(a)) * .5);
         const px = lerp(cx, edge.x, v), pz = lerp(cz, edge.z, v);
@@ -483,10 +489,10 @@ function wallCoatRack(kit, x, z) {
     for (const hx of hooks) {
       kit.add('metal', [
         bar(.024, .054, .006, [hx, yRail, .024], [0, 0, 0], .002),
-        tube([[hx, yRail + .014, .024], [hx, yRail + .034, .062], [hx, yRail + .068, .082]], .0044, 7, { steps: 10 }),
-        tube([[hx, yRail - .014, .024], [hx, yRail - .042, .054], [hx, yRail - .034, .076], [hx, yRail - .014, .080]], .0044, 7, { steps: 10 }),
-        ball(.0076, [hx, yRail + .068, .082], 8),
-        ball(.0072, [hx, yRail - .014, .080], 8),
+        tube([[hx, yRail + .014, .024], [hx, yRail + .034, .062], [hx, yRail + .068, .082]], .0044, 5, { steps: 6, caps: false }),
+        tube([[hx, yRail - .014, .024], [hx, yRail - .042, .054], [hx, yRail - .034, .076], [hx, yRail - .014, .080]], .0044, 5, { steps: 6, caps: false }),
+        ball(.0076, [hx, yRail + .068, .082], 6),
+        ball(.0072, [hx, yRail - .014, .080], 6),
       ], BRASS);
     }
 
@@ -495,15 +501,17 @@ function wallCoatRack(kit, x, z) {
     {
       const hx = hooks[0], coatCol = C('#cdc4b0'), innerCol = C('#bfb59f');
       // Задний слой ткани ближе к стене (придаёт пыльнику естественную глубину и объём)
-      const backDrape = sheet(24, 24, (u, v) => {
-        const a = u * 2 - 1, flare = smooth(0, .28, v);
+      // Верхняя четверть задаёт силуэт плеч, ниже ткань идёт почти прямо.
+      const coatV = t => t <= .5 ? .54 * t : .27 + (t - .5) * 1.46;
+      const backDrape = sheet(14, 12, (u, t) => {
+        const v = coatV(t), a = u * 2 - 1, flare = smooth(0, .28, v);
         const halfW = lerp(.018, .132, flare) + .022 * v;
         const fold = .012 * Math.sin(u * 12 + v * 1.4) * flare;
         return V(hx + a * halfW, lerp(yRail - .006, .89, v), .054 + .014 * Math.cos(a * PI * .5) * flare + fold);
-      }, { uv: (u, v) => [u * 2, v * 3] });
+      }, { uv: (u, t) => [u * 2, coatV(t) * 3] });
       // Левая и правая мягко распахнутые полочки пыльника с естественной глубокой сборкой от самого крючка
-      const makeFrontPanel = side => sheet(20, 26, (u, v) => {
-        const flare = smooth(0, .26, v);
+      const makeFrontPanel = side => sheet(16, 14, (u, t) => {
+        const v = coatV(t), flare = smooth(0, .26, v);
         const innerX = side * (.004 + .012 * v + .005 * Math.sin(v * 5));
         const outerX = side * (lerp(.022, .148, flare) + .026 * v);
         const px = hx + lerp(innerX, outerX, u);
@@ -511,22 +519,22 @@ function wallCoatRack(kit, x, z) {
         const gather = (.014 * Math.sin(u * 8.5 + side * .6) + .007 * Math.cos(u * 15 - v * 2.0)) * (.25 + .75 * flare);
         const belly = .034 * Math.sin(u * PI * .85 + .15) * (.35 + .65 * flare) + .010 * v;
         return V(px, py, .076 + belly + gather);
-      }, { uv: (u, v) => [u * 1.4, v * 3] });
+      }, { uv: (u, t) => [u * 1.4, coatV(t) * 3] });
       // Мягко отвёрнутый воротник-шалька сверху у крючка
-      const collar = sheet(16, 12, (u, v) => {
+      const collar = sheet(8, 6, (u, v) => {
         const a = u * 2 - 1;
         return V(hx + a * lerp(.016, .068, v), lerp(yRail - .010, yRail - .21, v), .098 + .024 * Math.sin(v * PI * .85) + .006 * Math.cos(a * 3));
       });
       // Мягкий тканевый пояс-лента (чисто поверх складок ткани, с мягким узлом и свободно спадающими концами!)
-      const sashBelt = sheet(24, 5, (u, v) => {
+      const sashBelt = sheet(14, 1, (u, v) => {
         const a = u * 2 - 1;
         const px = hx + a * .136;
         const sag = -.022 * (1 - a * a);
         const pz = .126 + .018 * Math.cos(a * PI * .5) + .004 * Math.sin(u * 11);
         return V(px, 1.29 + sag + (v - .5) * .030, pz);
       });
-      const sashKnot = put(new THREE.SphereGeometry(.016, 10, 8), [hx + .005, 1.268, .145], [0, 0, 0], [1.25, .95, .75]);
-      const sashEnd = (ox, len, curve) => sheet(5, 16, (u, v) => {
+      const sashKnot = put(new THREE.SphereGeometry(.016, 10, 6), [hx + .005, 1.268, .145], [0, 0, 0], [1.25, .95, .75]);
+      const sashEnd = (ox, len, curve) => sheet(1, 8, (u, v) => {
         const a = u * 2 - 1;
         return V(hx + ox + curve * v * v + a * .016, 1.265 - v * len, .148 + .006 * Math.sin(v * 5) - .006 * v);
       });
@@ -540,10 +548,10 @@ function wallCoatRack(kit, x, z) {
       const hx = hooks[1];
       kit.at([hx, yRail - .024, .078], 0, () => {
         // Изогнутая ручка-крюк, висящая прямо на латунном рожке
-        kit.add('wood', tube([[0, .016, 0], [.024, .006, .004], [.028, -.026, .006], [.004, -.048, .006], [0, -.16, .008]], .0072, 8, { steps: 18 }), C('#845830'));
+        kit.add('wood', tube([[0, .016, 0], [.024, .006, .004], [.028, -.026, .006], [.004, -.048, .006], [0, -.16, .008]], .0072, 6, { steps: 16 }), C('#845830'));
         // Сложенный кремово-экрю зонтик с аккуратными складками-клиньями и тонким ремешком
-        kit.add('cloth', lathe([[.006, -.15], [.024, -.24], [.030, -.42], [.025, -.58], [.010, -.68], [.004, -.72]], 40, { smoothPts: 22, shape: a => 1 + .18 * Math.cos(a * 8) }), C('#e2dac6'));
-        kit.add('cloth', put(new THREE.TorusGeometry(.029, .0034, 5, 22), [0, -.40, 0], [PI / 2, 0, 0]), C('#b8aa90'));
+        kit.add('cloth', lathe([[.006, -.15], [.024, -.24], [.030, -.42], [.025, -.58], [.010, -.68], [.004, -.72]], 32, { smoothPts: 9, shape: a => 1 + .18 * Math.cos(a * 8) }), C('#e2dac6'));
+        kit.add('cloth', put(new THREE.TorusGeometry(.029, .0034, 4, 18), [0, -.40, 0], [PI / 2, 0, 0]), C('#b8aa90'));
         kit.add('metal', tube([[0, -.71, 0], [0, -.78, 0]], .0032, 6), BRASS);
       });
     }
@@ -554,13 +562,13 @@ function wallCoatRack(kit, x, z) {
       kit.tilt([hx, yRail - .024, .084], [.14, .08, -.04], () => {
         const W = [], aX = 1.08, aZ = .76;
         // Витая ручка, накинутая точно на нижний крючок (верх ручки y = 0)
-        const handle = tube([[-.098 * aX, -.16, .006], [-.104 * aX, -.07, .004], [-.052 * aX, -.006, 0], [0, .008, 0], [.052 * aX, -.006, 0], [.104 * aX, -.07, .004], [.098 * aX, -.16, .006]], .0062, 7, { steps: 24 });
+        const handle = tube([[-.098 * aX, -.16, .006], [-.104 * aX, -.07, .004], [-.052 * aX, -.006, 0], [0, .008, 0], [.052 * aX, -.006, 0], [.104 * aX, -.07, .004], [.098 * aX, -.16, .006]], .0062, 5, { steps: 24 });
         W.push(handle);
         const rad = t => .078 + .026 * Math.sin(t * 1.45);
         // Основа чаши корзинки (y = -.30 .. -.16)
         kit.add('raw', [
-          sheet(32, 8, (u, v) => { const a = u * TAU, r = rad(v) - .008; return V(Math.sin(a) * r * aX, -.30 + v * .138, .022 + Math.cos(a) * r * aZ); }),
-          sheet(24, 3, (u, v) => { const a = u * TAU, r = v * .076; return V(Math.sin(a) * r * aX, -.30, .022 + Math.cos(a) * r * aZ); }, { up: true }),
+          sheet(28, 4, (u, v) => { const a = u * TAU, r = rad(v) - .008; return V(Math.sin(a) * r * aX, -.30 + v * .138, .022 + Math.cos(a) * r * aZ); }),
+          trimPoles(sheet(24, 1, (u, v) => { const a = u * TAU, r = v * .076; return V(Math.sin(a) * r * aX, -.30, .022 + Math.cos(a) * r * aZ); }, { up: true }), 24, true, false),
         ], C('#7a5730'));
         for (let j = 0; j < 10; j++) {
           const t = j / 9, yy = -.30 + t * .138, R = rad(t), pts = [];
@@ -572,7 +580,7 @@ function wallCoatRack(kit, x, z) {
         }
         // Плетёная косичка по ободу корзинки
         const rimPts = [...Array(41)].map((_, i) => { const a = i / 40 * TAU; return [Math.sin(a) * (rad(1) + .004) * aX, -.158, .022 + Math.cos(a) * (rad(1) + .004) * aZ]; });
-        W.push(tube(rimPts, .0072, 6, { closed: true }));
+        W.push(tube(rimPts, .0072, 5, { closed: true }));
         kit.add('raw', W, C('#a47a44'));
       });
     }
@@ -593,9 +601,9 @@ function wallBarometer(kit, x, y, z) {
     kit.add('wood', put(lathe([[0, 0], [R + .022, 0], [R + .024, .014], [R + .014, .028], [R + .002, .034], [R - .004, .024]], 40), [0, 0, 0], [PI / 2, 0, 0]), WALNUT);
     // Латунный безель и верхнее подвесное колечко
     kit.add('metal', [
-      put(new THREE.TorusGeometry(R, .0065, 8, 40), [0, 0, .034]),
-      put(new THREE.TorusGeometry(.016, .0032, 6, 18), [0, R + .034, .012]),
-      ball(.008, [0, R + .018, .014], 8),
+      put(new THREE.TorusGeometry(R, .0065, 5, 40), [0, 0, .034]),
+      put(new THREE.TorusGeometry(.016, .0032, 4, 10), [0, R + .034, .012]),
+      ball(.008, [0, R + .018, .014], 6),
     ], BRASS);
     // Антикварный русский эмалевый циферблат + выпуклое стекло
     kit.add('barometerDial', put(new THREE.CircleGeometry(R - .003, 40), [0, 0, .032]));
@@ -612,9 +620,9 @@ function umbrellaStand(kit, x, z) {
       lathe([
         [0, 0], [.098, 0], [.104, .016], [.092, .032], [.086, .060], [.088, .44], [.094, .475],
         [.100, .486], [.096, .492], [.088, .491], [.084, .482], [.083, .44], [.082, .04], [0, .03],
-      ], 44, { smoothPts: 44 }),
-      put(new THREE.TorusGeometry(.090, .0042, 7, 32), [0, .14, 0], [PI / 2, 0, 0]),
-      put(new THREE.TorusGeometry(.090, .0042, 7, 32), [0, .38, 0], [PI / 2, 0, 0]),
+      ], 32, { smoothPts: 19 }),
+      put(new THREE.TorusGeometry(.090, .0042, 4, 32), [0, .14, 0], [PI / 2, 0, 0]),
+      put(new THREE.TorusGeometry(.090, .0042, 4, 32), [0, .38, 0], [PI / 2, 0, 0]),
     ], TARNISH);
   });
   // Точный расчёт наклона (Euler YXZ) от точки на дне до точки на высоте горловины y = 0.486 (r_center + r_shaft <= 0.077 м < 0.084 м)
@@ -628,23 +636,23 @@ function umbrellaStand(kit, x, z) {
   // 1) Резная ореховая трость с серебряным колечком (центр на горловине r = 0.065 м, край 0.075 м — мягко у внутренней кромки латуни, 0 протыкания!)
   const caneBase = [.014, .036, .022];
   kit.tilt([x + caneBase[0], caneBase[1], z + caneBase[2]], tiltTo(caneBase, [.042, .050], 2.85), () => {
-    kit.add('wood', tube([[0, 0, 0], [0, .84, 0], [.006, .886, 0], [.034, .916, 0], [.072, .904, 0], [.085, .868, 0]], t => .0092 + .0014 * t, 10, { steps: 32 }), C('#6e4425'));
+    kit.add('wood', tube([[0, 0, 0], [0, .84, 0], [.006, .886, 0], [.034, .916, 0], [.072, .904, 0], [.085, .868, 0]], t => .0092 + .0014 * t, 7, { steps: 18 }), C('#6e4425'));
     kit.add('metal', lathe([[.0102, .775], [.0112, .778], [.0112, .798], [.0102, .800]], 16), SILVER);
     kit.add('iron', lathe([[0, 0], [.008, 0], [.008, .030]], 10));
   });
   // 2) Сложенный тёмный мужской зонт (центр на горловине r = 0.041 м, край складок 0.077 м < 0.084 м)
   const darkBase = [.008, .036, -.022];
   kit.tilt([x + darkBase[0], darkBase[1], z + darkBase[2]], tiltTo(darkBase, [.022, -.035], .55), () => {
-    kit.add('cloth', lathe([[.004, .06], [.012, .10], [.026, .30], [.030, .48], [.022, .62], [.010, .68]], 40, { smoothPts: 22, shape: a => 1 + .20 * Math.cos(a * 8) }), C('#282930'));
-    kit.add('cloth', put(new THREE.TorusGeometry(.029, .0032, 5, 20), [0, .44, 0], [PI / 2, 0, 0]), C('#1a1b20'));
+    kit.add('cloth', lathe([[.004, .06], [.012, .10], [.026, .30], [.030, .48], [.022, .62], [.010, .68]], 32, { smoothPts: 8, shape: a => 1 + .20 * Math.cos(a * 8) }), C('#282930'));
+    kit.add('cloth', put(new THREE.TorusGeometry(.029, .0032, 4, 16), [0, .44, 0], [PI / 2, 0, 0]), C('#1a1b20'));
     kit.add('iron', tube([[0, 0, 0], [0, .74, 0]], .0038, 7));
-    kit.add('wood', tube([[0, .68, 0], [0, .82, 0], [.010, .862, 0], [.040, .878, 0], [.062, .848, 0]], .0080, 9, { steps: 22 }), C('#724a24'));
+    kit.add('wood', tube([[0, .68, 0], [0, .82, 0], [.010, .862, 0], [.040, .878, 0], [.062, .848, 0]], .0080, 6, { steps: 14 }), C('#724a24'));
   });
   // 3) Светлый дачный зонтик с деревянной ручкой (центр на горловине r = 0.043 м, край складок 0.075 м < 0.084 м)
   const lightBase = [-.026, .036, -.004];
   kit.tilt([x + lightBase[0], lightBase[1], z + lightBase[2]], tiltTo(lightBase, [-.041, .012], -2.35), () => {
-    kit.add('cloth', lathe([[.004, .08], [.013, .12], [.025, .28], [.028, .44], [.020, .58], [.010, .64]], 36, { smoothPts: 20, shape: a => 1 + .18 * Math.cos(a * 8) }), C('#dfd6c2'));
-    kit.add('wood', tube([[0, .60, 0], [0, .78, 0], [.010, .815, 0], [.032, .826, 0], [.048, .804, 0]], .0070, 8, { steps: 18 }), C('#8a5e36'));
+    kit.add('cloth', lathe([[.004, .08], [.013, .12], [.025, .28], [.028, .44], [.020, .58], [.010, .64]], 32, { smoothPts: 8, shape: a => 1 + .18 * Math.cos(a * 8) }), C('#dfd6c2'));
+    kit.add('wood', tube([[0, .60, 0], [0, .78, 0], [.010, .815, 0], [.032, .826, 0], [.048, .804, 0]], .0070, 6, { steps: 12 }), C('#8a5e36'));
   });
 }
 
@@ -665,9 +673,9 @@ function gladstoneBag(kit, x, z, ry) {
       const py = .012 + t * H + .004 * Math.sin(a * 2) * Math.sin(t * PI);
       return V(px, py, pz);
     };
-    const body = sheet(40, 20, (u, v) => bagPt((1 - u) * TAU, v));
+    const body = sheet(40, 16, (u, v) => bagPt((1 - u) * TAU, v));
     // Верхнее глухое перекрытие под латунной рамкой (чтобы ни с какого ракурса не было пустоты внутри!)
-    const topCap = sheet(32, 3, (u, v) => { const p = bagPt(u * TAU, 1); return V(p.x * v, p.y, p.z * v); }, { up: true });
+    const topCap = trimPoles(sheet(40, 1, (u, v) => { const p = bagPt(u * TAU, 1); return V(p.x * v, p.y, p.z * v); }, { up: true }), 40, true, false);
     const bottom = bar(L * .94, .018, D * .92, [0, .010, 0], [0, 0, 0], .006);
     kit.add('hide', [body, topCap, bottom], leather);
     // Кожаные ремни-стяжки, уголки и две дугообразные кожаные ручки сверху
@@ -676,7 +684,7 @@ function gladstoneBag(kit, x, z, ry) {
       straps.push(tube([[sx, .014, -D * .48], [sx, H * .50, -D * .54], [sx, H + .012, -D * .16], [sx, H + .016, 0], [sx, H + .012, D * .16], [sx, H * .50, D * .54], [sx, .014, D * .48]], .0075, 6, { steps: 20, flat: .35 }));
     }
     for (const sz of [-.022, .022]) {
-      straps.push(tube([[-.078, H + .014, sz], [-.068, H + .078, sz * 1.1], [0, H + .098, sz * 1.1], [.068, H + .078, sz * 1.1], [.078, H + .014, sz]], .0085, 8, { steps: 18 }));
+      straps.push(tube([[-.078, H + .014, sz], [-.068, H + .078, sz * 1.1], [0, H + .098, sz * 1.1], [.068, H + .078, sz * 1.1], [.078, H + .014, sz]], .0085, 6, { steps: 20 }));
     }
     kit.add('hide', straps, strapCol);
     // Латунный рамочный замок-фермуар, пряжки и латунные ножки на дне
@@ -704,7 +712,7 @@ export function buildSeni(kit) {
       // Карниз вынесен на z = .156 (подоконник заканчивается на z = .088), штора на z = .126 — ни одного соприкосновения с деревом!
       rod(kit, o.c - w - .05, o.c + w + .05, 2.48, .156, C('#5e4028'), .0085, 'wood');
       for (const s of [-1, 1]) {
-        kit.add('sheer', naturalCurtain(o.c + s * w, .24, .32, .72, 2.47, s, { folds: 5, depth: .012, seed: s * 3 + 2, billow: .020 }).translate(0, 0, .126));
+        kit.add('sheer', naturalCurtain(o.c + s * w, .24, .32, .72, 2.47, s, { folds: 5, depth: .012, seed: s * 3 + 2, nu: 40, nv: 10, billow: .020 }).translate(0, 0, .126));
       }
     });
   }
@@ -722,22 +730,22 @@ export function buildSeni(kit) {
   occupy(6.92, 4.86, .58, .92, { y0: 0, y1: .03, walk: false, ao: true });
   kit.at([6.92, 0, 4.86], .02, () => {
     const mw = .58, md = .92;
-    kit.add('weave', onSheet(sheet(22, 28, (u, v) => {
+    kit.add('weave', onSheet(sheet(14, 18, (u, v) => {
       const e = Math.min(u, 1 - u, v, 1 - v);
       const crown = smooth(0, .09, e);
       return V((u - .5) * mw, .003 + .011 * crown + .0014 * Math.sin(u * 13 + v * 15), (v - .5) * md);
     }, { up: true }), CLOTH_AT.mat, { turn: true }));
-    const rim = [];
-    for (let i = 0; i <= 56; i++) {
-      const t = i / 56 * 4, r0 = .018, ox = mw / 2 + .001, oz = md / 2 + .001;
-      let px, pz;
-      if (t < 1) { px = lerp(-ox + r0, ox - r0, t); pz = -oz; }
-      else if (t < 2) { px = ox; pz = lerp(-oz + r0, oz - r0, t - 1); }
-      else if (t < 3) { px = lerp(ox - r0, -ox + r0, t - 2); pz = oz; }
-      else { px = -ox; pz = lerp(oz - r0, -oz + r0, t - 3); }
-      rim.push([px, .006, pz]);
+    // Четыре прямых участка и дуги по углам. Последняя точка замыкает шов.
+    const rim = [], r0 = .018, ox = mw / 2 + .001 - r0, oz = md / 2 + .001 - r0;
+    for (let i = 0; i < 4; i++) {
+      const x = i === 0 || i === 3 ? -ox : ox, z = i < 2 ? -oz : oz;
+      for (let j = 0; j <= 4; j++) {
+        const a = (i + j / 4) * PI / 2 + PI;
+        rim.push([x + r0 * Math.cos(a), .006, z + r0 * Math.sin(a)]);
+      }
     }
-    kit.add('raw', tube(rim, .0048, 7, { closed: true, steps: 64 }), C('#6b5334'));
+    rim.push(rim[0]);
+    kit.add('raw', tube(rim, .0048, 5, { closed: true }), C('#6b5334'));
   });
 
   // ── 5. Старинная ботаническая гравюра в тонкой ореховой раме на дальней части левой стены (за дверью в столовую) ──
@@ -752,11 +760,11 @@ export function buildLantern(kit, glow) {
     const brass = [], dark = [];
     dark.push(put(lathe([[.034, 0], [.030, -.010], [.014, -.020], [.007, -.028]], 16), [0, top, 0]));
     dark.push(...chain(V(0, top - .026, 0), V(0, b + .375, 0), .015));
-    brass.push(put(new THREE.TorusGeometry(.014, .0028, 6, 18), [0, b + .362, 0]));
+    brass.push(put(new THREE.TorusGeometry(.014, .0028, 4, 12), [0, b + .362, 0]));
     brass.push(
       lathe([[Rtop + .008, yTop], [Rtop + .003, yTop + .016], [.062, yTop + .046], [.034, yTop + .072], [.022, yTop + .088], [.030, yTop + .098], [.018, yTop + .110], [.007, yTop + .118], [0, yTop + .120]], 6),
       lathe([[0, b - .020], [.007, b - .012], [.012, b - .004], [.009, b + .008], [.034, b + .016], [Rbot + .007, yBot], [Rbot + .002, yBot + .010], [Rbot - .007, yBot + .009]], 6),
-      lathe([[0, yBot + .008], [.036, yBot + .010], [.041, yBot + .026], [.036, yBot + .044], [.020, yBot + .052], [.020, yBot + .068], [.026, yBot + .074]], 20),
+      lathe([[0, yBot + .008], [.036, yBot + .010], [.041, yBot + .026], [.036, yBot + .044], [.020, yBot + .052], [.020, yBot + .068], [.026, yBot + .074]], 14),
       tube([[.018, yBot + .060, 0], [.038, yBot + .060, 0]], .0020, 5),
       put(lathe([[0, 0], [.0065, .001], [.0065, .003], [0, .004]], 10), [.038, yBot + .060, 0], [0, 0, -PI / 2]),
     );
@@ -764,12 +772,12 @@ export function buildLantern(kit, glow) {
       const a0 = i * TAU / 6, a1 = (i + 1) * TAU / 6;
       const c0 = Math.cos(a0), s0 = Math.sin(a0), c1 = Math.cos(a1), s1 = Math.sin(a1);
       brass.push(
-        tube([[s0 * Rbot, yBot, c0 * Rbot], [s0 * Rtop, yTop, c0 * Rtop]], .0040, 6),
-        tube([[s0 * (Rtop + .007), yTop, c0 * (Rtop + .007)], [s1 * (Rtop + .007), yTop, c1 * (Rtop + .007)]], .0046, 6),
-        tube([[s0 * (Rbot + .005), yBot, c0 * (Rbot + .005)], [s1 * (Rbot + .005), yBot, c1 * (Rbot + .005)]], .0042, 6),
-        tube([[s0 * (Rtop + .005), yTop + .005, c0 * (Rtop + .005)], [s0 * (Rtop + .018), yTop + .025, c0 * (Rtop + .018)], [s0 * (Rtop - .008), yTop + .060, c0 * (Rtop - .008)], [s0 * .026, yTop + .086, c0 * .026]], .0026, 5, { steps: 12 }),
-        ball(.0048, [s0 * (Rbot + .005), yBot - .006, c0 * (Rbot + .005)], 6),
-        ball(.0045, [s0 * (Rtop + .008), yTop + .005, c0 * (Rtop + .008)], 6),
+        tube([[s0 * Rbot, yBot, c0 * Rbot], [s0 * Rtop, yTop, c0 * Rtop]], .0040, 5, { caps: false }),
+        tube([[s0 * (Rtop + .007), yTop, c0 * (Rtop + .007)], [s1 * (Rtop + .007), yTop, c1 * (Rtop + .007)]], .0046, 5, { caps: false }),
+        tube([[s0 * (Rbot + .005), yBot, c0 * (Rbot + .005)], [s1 * (Rbot + .005), yBot, c1 * (Rbot + .005)]], .0042, 5, { caps: false }),
+        tube([[s0 * (Rtop + .005), yTop + .005, c0 * (Rtop + .005)], [s0 * (Rtop + .018), yTop + .025, c0 * (Rtop + .018)], [s0 * (Rtop - .008), yTop + .060, c0 * (Rtop - .008)], [s0 * .026, yTop + .086, c0 * .026]], .0026, 4, { steps: 12, caps: false }),
+        ball(.0048, [s0 * (Rbot + .005), yBot - .006, c0 * (Rbot + .005)], 5),
+        ball(.0045, [s0 * (Rtop + .008), yTop + .005, c0 * (Rtop + .008)], 5),
       );
       const pane = sheet(1, 1, (u, v) => V(
         lerp(lerp(s0, s1, u) * (Rbot - .002), lerp(s0, s1, u) * (Rtop - .002), v),
