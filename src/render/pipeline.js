@@ -292,7 +292,9 @@ export class Pipeline {
     this.prevFov = 0;
     const history = { tPrev: { value: null }, uPrev: { value: new THREE.Matrix4() },
       uHistory: { value: 0 }, uTravel: { value: 0 }, uFlight: { value: 0 } };
+    const { uFocus, uAp, uMax } = this.mDof.uniforms;
     this.mFinal = pass(/* glsl */`
+      uniform float uFocus, uAp, uMax;
       varying vec2 vUv; uniform sampler2D tCol, tBloom, tDof, tAir; uniform float uBloom, uDof, uSat, uContrast, uVig, uFade, uAspect, uHasAir, uRoll, uGrain; uniform vec3 uShT, uLiT; uniform vec2 uAirPx, uPx;
       uniform sampler2D tPrev; uniform mat4 uPrev; uniform float uHistory, uTravel, uFlight;
       #include <common>
@@ -338,7 +340,15 @@ export class Pipeline {
           airAcc.x = gardenRay(airAcc.x, uCamM[3].xyz, (uCamM * vec4(viewAt(vUv,z), 1.)).xyz);
           c = withAir(c, vec3(ao, airAcc/max(airW, .075)), vUv);
         }
-        if (uDof > .5) { vec4 d = T(tDof, vUv); if (!invalid(d)) c = mix(c, d.rgb, smoothstep(.55, 1.7, d.a)); }
+        if (uDof > .5) {
+          vec4 d = T(tDof, vUv);
+          // На открытой диафрагме у самовара кадр половинного разрешения
+          // смешивает радиус боке сада с контуром. Ограничиваем его по глубине
+          // самого пикселя. На меньших диафрагмах сохраняем мягкое сведение.
+          float own = abs(uAp * (1. - uFocus / max(z, .05)));
+          float radius = mix(d.a, min(d.a, own), smoothstep(.75*uMax, uMax, uAp));
+          if (!invalid(d)) c = mix(c, d.rgb, smoothstep(.55, 1.7, radius));
+        }
         if (uBloom > 0.) c += hdr(T(tBloom, vUv, uAirPx * 2.).rgb) * uBloom;
         vec2 q = (vUv - .5) * vec2(mix(1., uAspect, .45), 1.); float v = smoothstep(.28, .95, length(q)); c *= 1. - uVig*v*v;
         c = ACESFilmicToneMapping(hdr(c));
@@ -381,7 +391,7 @@ export class Pipeline {
           }
         }
         gl_FragColor = vec4(displayRGB(c + (ign(gl_FragCoord.xy) - .5)*uGrain), depthCode(z));
-      }`, { ...D, ...A, ...mask, ...history, tAir: air, uHasAir: this.mHalf.uniforms.uHasAir, uAirPx: { value: new THREE.Vector2() }, uPx: { value: new THREE.Vector2() }, toneMappingExposure: { value: 1 }, tCol: this.mHalf.uniforms.tCol, tBloom: { value: null }, tDof: { value: null }, uBloom: { value: .1 }, uDof: { value: 0 }, uSat: { value: 1 }, uContrast: { value: 1 }, uVig: { value: .3 }, uFade: { value: 0 }, uRoll: { value: 1 }, uGrain: { value: 0 }, uAspect: { value: 1 }, uShT: { value: this.look.shadowTint }, uLiT: { value: this.look.lightTint } });
+      }`, { ...D, ...A, ...mask, ...history, uFocus, uAp, uMax, tAir: air, uHasAir: this.mHalf.uniforms.uHasAir, uAirPx: { value: new THREE.Vector2() }, uPx: { value: new THREE.Vector2() }, toneMappingExposure: { value: 1 }, tCol: this.mHalf.uniforms.tCol, tBloom: { value: null }, tDof: { value: null }, uBloom: { value: .1 }, uDof: { value: 0 }, uSat: { value: 1 }, uContrast: { value: 1 }, uVig: { value: .3 }, uFade: { value: 0 }, uRoll: { value: 1 }, uGrain: { value: 0 }, uAspect: { value: 1 }, uShT: { value: this.look.shadowTint }, uLiT: { value: this.look.lightTint } });
 
     // Показ один к одному, при неполной доле — увеличение Catmull–Rom.
     this.mShow = pass(/* glsl */`

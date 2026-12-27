@@ -11,7 +11,7 @@ const memo = {}; const once = (k, f) => memo[k] ??= f();
  * Вставляется строго ПОСЛЕ `#include <lights_physical_fragment>` (когда Three.js уже инициализировал `material.clearcoatRoughness`):
  * сохраняет глянец на гладких участках и смягчает блики на тонких кромках металла и фарфора.
  */
-export function specAA(mat, { scale = 1.9, ccScale = 2.3, maxVar = .55, minR = 0, grazing = 0, centroid = false } = {}) {
+export function specAA(mat, { scale = 1.9, ccScale = 2.3, maxVar = .55, minR = 0, grazing = 0, centroid = false, radius = 0 } = {}) {
   const prev = mat.onBeforeCompile;
   const prevKey = mat.customProgramCacheKey;
   const params = new THREE.Vector4(scale, ccScale, maxVar, minR);
@@ -25,7 +25,23 @@ export function specAA(mat, { scale = 1.9, ccScale = 2.3, maxVar = .55, minR = 0
     shader.uniforms.uSpecAA = { value: params };
     shader.uniforms.uGrazing = { value: grazing };
     shader.fragmentShader = 'uniform vec4 uSpecAA; uniform float uGrazing;\n' + shader.fragmentShader;
-    const aa = /* glsl */`
+    // На точёной стенке ширину блика задаёт радиус кривизны (в метрах).
+    // Производная направления луча даёт размер пикселя и не скачет
+    // от треугольника к треугольнику на сплющенных у силуэта ложках.
+    if (radius) {
+      shader.uniforms.uSpecRadius = { value: radius };
+      shader.fragmentShader = 'uniform float uSpecRadius;\n' + shader.fragmentShader;
+    }
+    const aa = radius ? /* glsl */`
+      {
+        float px = length(dFdx(vViewPosition.xy / vViewPosition.z)) * vViewPosition.z;
+        float nv = abs(dot(nonPerturbedNormal, normalize(vViewPosition)));
+        float spread = px / (uSpecRadius * max(nv, .26));
+        // roughnessFactor уже содержит патину. material.roughness в Three
+        // дополнительно включает нестабильные здесь производные нормали.
+        float r = max(roughnessFactor, mix(uGrazing, uSpecAA.w, smoothstep(.035, .45, nv)));
+        material.roughness = min(1., pow(r*r*r*r + uSpecAA.x*spread*spread, .25));
+      }` : /* glsl */`
       /*specAA*/
       {
         vec3 _nx = dFdx( normal ), _ny = dFdy( normal );
@@ -56,7 +72,7 @@ export function specAA(mat, { scale = 1.9, ccScale = 2.3, maxVar = .55, minR = 0
       shader.fragmentShader = shader.fragmentShader.replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>\n${aa}`);
     }
   };
-  mat.customProgramCacheKey = () => prevKey.call(mat) + (centroid ? '|specAA-centroid' : '|specAA');
+  mat.customProgramCacheKey = () => prevKey.call(mat) + (centroid ? '|specAA-centroid' : '|specAA') + (radius ? '-radius' : '');
   mat.userData.plain = false;
   return mat;
 }

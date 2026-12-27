@@ -7,8 +7,9 @@ import { M, specAA } from './materials.js';
 import { stamp, medal } from './textures.js';
 import { Steam } from './steam.js';
 
-// Сглаженные C¹ тульские ложки-грани (без острого C⁰-излома |sin|^0.7, дающего рябь блика при вращении)
-const flutes = (n, from, to, k) => (a, t, p) => 1 + k * smooth(from, from + .02, p.y) * smooth(to, to - .05, p.y) * (Math.pow(Math.sin(a * n / 2) ** 2 + .024, .38) - .40);
+// Восемь одинаковых шагов на ложку. Косинус даёт плавные гребни и впадины.
+const FLUTES = 16;
+const flutes = (a, t, p) => 1 + .026 * smooth(.132, .152, p.y) * smooth(.244, .194, p.y) * (.14 - .5 * Math.cos(a * FLUTES));
 export const TAP = { y: .166, z: .197, out: .121 };
 const POT_HOME = { x: 0, y: .451, z: 0, ry: -.62, rz: 0 };
 // Контрольные точки кубического Безье: сначала подъём строго вверх над зубцами короны, затем широкий дуговой обход тулова и ручки,
@@ -31,12 +32,32 @@ export class Samovar {
     base.push(latheHard([[.050, .108], [.0605, .109, 1], [.0605, .114, 1], [.056, .116], [.054, .121], [.057, .126]], S));
     const bars = 18; for (let i = 0; i < bars; i++) { const a = i / bars * TAU; base.push(put(tube([[0, .076, .0545], [.0035, .085, .0565], [0, .093, .0575], [-.0035, .101, .0565], [0, .110, .0545]], .0024, 7, { steps: 8, caps: false }), [0, 0, 0], [0, a, 0]), put(tube([[0, .076, .0545], [-.0035, .085, .0565], [0, .093, .0575], [.0035, .101, .0565], [0, .110, .0545]], .0024, 7, { steps: 8, caps: false }), [0, 0, 0], [0, a, 0])); }
     // стенка, круг, крышка, кувшин: цельный гладкий пояс без пересекающих стенку тор-колец (исправляет тёмную поперечную полосу)
-    const wall = lathe([[.056, .125], [.062, .130], [.078, .143], [.101, .169], [.120, .202], [.1335, .238], [.1395, .268], [.1375, .295], [.129, .317], [.119, .330], [.115, .336]], S * 2, { smoothPts: 42, shape: flutes(30, .132, .244, .038), uvScale: [2, 1] });
-    base.push(wall, latheHard([[.115, .336], [.1235, .338, 1], [.1265, .341], [.1265, .347], [.1235, .350, 1], [.117, .352]], S), lathe([[.1175, .3512], [.114, .356], [.107, .363], [.092, .372], [.074, .379], [.060, .385], [.053, .392], [.0505, .398]], S, { smoothPts: 18 }), latheHard([[.0505, .398], [.0535, .400, 1], [.0535, .405, 1], [.047, .407], [.0455, .424], [.050, .431], [.0615, .435, 1], [.0635, .437], [.0635, .441, 1], [.044, .441], [.040, .400]], S));
+    const wall = lathe([[.056, .125], [.062, .130], [.078, .143], [.101, .169], [.120, .202], [.1335, .238], [.1395, .268], [.1375, .295], [.129, .317], [.119, .330], [.115, .336]], FLUTES * 8, { smoothPts: 42, shape: flutes, uvScale: [2, 1] });
+    // Отдельная полировка только для большой криволинейной стенки.
+    const polish = specAA(enliven(B.clone(), {
+      shade: false,
+      // В углублениях остаётся немного патины. UV обходит стенку дважды.
+      // Когда шаг ложек становится меньше двух пикселей, узор исчезает.
+      fRough: /* glsl */`{
+        float phase = vMapUv.x * ${(FLUTES / 2).toFixed(1)};
+        float band = smoothstep(.02, .17, vMapUv.y) * (1. - smoothstep(.40, .60, vMapUv.y));
+        float groove = .5 + .5 * cos(2. * PI * phase);
+        float patina = band * groove * groove * (1. - smoothstep(.14, .48, fwidth(phase)));
+        roughnessFactor += .056 * patina;
+        diffuseColor.rgb *= 1. - vec3(.12, .15, .18) * patina;
+      }`,
+    }), { centroid: true, radius: .11, scale: .45, minR: .35, grazing: .40 });
+    g.add(mesh(wall, polish, { name: 'самовар: тулово' }));
+    base.push(latheHard([[.115, .336], [.1235, .338, 1], [.1265, .341], [.1265, .347], [.1235, .350, 1], [.117, .352]], S), lathe([[.1175, .3512], [.114, .356], [.107, .363], [.092, .372], [.074, .379], [.060, .385], [.053, .392], [.0505, .398]], S, { smoothPts: 18 }), latheHard([[.0505, .398], [.0535, .400, 1], [.0535, .405, 1], [.047, .407], [.0455, .424], [.050, .431], [.0615, .435, 1], [.0635, .437], [.0635, .441, 1], [.044, .441], [.040, .400]], S));
     // конфорка-корона
     const crown = []; for (let i = 0; i < 16; i++) { const a = i / 16 * TAU; crown.push(put(tube([[-.0105, .441, 0], [-.0075, .452, .0015], [0, .457, .002], [.0075, .452, .0015], [.0105, .441, 0]], .0021, 7, { steps: 10, caps: false }), [Math.sin(a) * .0615, 0, Math.cos(a) * .0615], [0, a, 0])); } crown.push(put(new THREE.TorusGeometry(.0500, .0023, 8, 64), [0, .449, 0], [Math.PI / 2, 0, 0])); for (let i = 0; i < 6; i++) { const a = i / 6 * TAU; crown.push(put(beam(.0024, .009, .013, .0004), [Math.sin(a) * .0555, .445, Math.cos(a) * .0555], [0, a, 0])); }
     // ручки
-    const wood = []; for (const s of [-1, 1]) { base.push(put(lathe([[0, .004], [.015, .003], [.017, 0], [.017, -.004]], 20), [s * .1365, .284, 0], [0, 0, -s * Math.PI / 2])); for (const z of [-.031, .031]) base.push(tube([[s * .128, .272, z * .35], [s * .150, .272, z * .9], [s * .171, .281, z * 1.12], [s * .178, .298, z * 1.12], [s * .173, .309, z * 1.1]], t => .0046 - .001 * t, 9, { steps: 14 }), put(new THREE.SphereGeometry(.0068, 12, 9), [s * .1735, .306, z * 1.12])); wood.push(put(lathe([[.0055, -.036], [.0085, -.033], [.0098, -.024], [.0082, -.014], [.0112, 0], [.0082, .014], [.0098, .024], [.0085, .033], [.0055, .036]], 18, { smoothPts: 30 }), [s * .1735, .306, 0], [Math.PI / 2, 0, 0])); }
+    const wood = [], brackets = []; for (const s of [-1, 1]) { brackets.push(put(lathe([[0, .004], [.015, .003], [.017, 0], [.017, -.004]], 20), [s * .1365, .284, 0], [0, 0, -s * Math.PI / 2])); for (const z of [-.031, .031]) brackets.push(tube([[s * .128, .272, z * .35], [s * .150, .272, z * .9], [s * .171, .281, z * 1.12], [s * .178, .298, z * 1.12], [s * .173, .309, z * 1.1]], t => .0046 - .001 * t, 9, { steps: 14 }), put(new THREE.SphereGeometry(.0068, 12, 9), [s * .1735, .306, z * 1.12])); wood.push(put(lathe([[.0055, -.036], [.0085, -.033], [.0098, -.024], [.0082, -.014], [.0112, 0], [.0082, .014], [.0098, .024], [.0085, .033], [.0055, .036]], 18, { smoothPts: 30 }), [s * .1735, .306, 0], [Math.PI / 2, 0, 0])); }
+    // На тонких дужках берём нормаль внутри видимой части пикселя.
+    const trim = specAA(enliven(B.clone(), { shade: false }), {
+      scale: 2.8, maxVar: .66, minR: .15, grazing: .39, centroid: true,
+    });
+    g.add(mesh(merge(brackets), trim, { name: 'самовар: дужки' }));
     for (const s of [-1, 1]) { base.push(put(lathe([[.0065, 0], [.004, .004], [.003, .010]], 12), [s * .083, .374, 0])); wood.push(put(lathe([[.003, 0], [.0062, .002], [.0085, .009], [.0092, .015], [.006, .022], [.0065, .026], [.003, .031], [0, .032]], 16), [s * .083, .382, 0])); }
     base.push(put(lathe([[.007, 0], [.007, .003], [.004, .005], [.004, .010], [.0068, .012], [.0068, .016], [0, .018]], 14), [0, .3715, .086])); // душничок
     // кран
@@ -50,7 +71,11 @@ export class Samovar {
     // клеймо и медали (чистая гравировка без краёв-полосок)
     const patch = lathe([[.1386, .254], [.1405, .268], [.1402, .282], [.1380, .296], [.1342, .307]], 40, { arc: 1.10, start: -.55 }), st = stamp();
     g.add(mesh(patch, std({ map: st, transparent: true, alphaTest: .02, roughness: .58, metalness: .65, polygonOffset: true, polygonOffsetFactor: -2, depthWrite: false }, { shade: false }), { cast: false, name: 'клеймо' }));
-    const med = []; for (const a of [-.98, -.76, .76, .98]) { const p = put(latheHard([[.0116, 0], [.0116, .0012, 1], [.0105, .0018, 1], [0, .0018]], 28), [0, 0, 0], [Math.PI / 2, 0, 0]); const u = p.attributes.uv, q = p.attributes.position; for (let i = 0; i < u.count; i++) u.setXY(i, q.getX(i) / .0232 + .5, q.getY(i) / .0232 + .5); med.push(put(p, [Math.sin(a) * .1385, .286, Math.cos(a) * .1385], [-.10, a, 0])); } const mm = specAA(std({ color: B.color, metalness: 1, roughness: .34, normalMap: medal(), normalScale: new THREE.Vector2(.46, .46) }, { shade: false }), { scale: 2.25, maxVar: .58 }); this.medals = mm; g.add(mesh(merge(med), mm, { cast: false, name: 'медали' }));
+    const med = []; for (const a of [-.98, -.76, .76, .98]) { const p = put(latheHard([[.0116, 0], [.0116, .0012, 1], [.0105, .0018, 1], [0, .0018]], 28), [0, 0, 0], [Math.PI / 2, 0, 0]); const u = p.attributes.uv, q = p.attributes.position; for (let i = 0; i < u.count; i++) u.setXY(i, q.getX(i) / .0232 + .5, q.getY(i) / .0232 + .5); med.push(put(p, [Math.sin(a) * .1385, .286, Math.cos(a) * .1385], [-.10, a, 0])); }
+    const mm = specAA(std({
+      color: B.color, metalness: 1, roughness: .39, normalMap: medal(), normalScale: new THREE.Vector2(.32, .32),
+    }, { shade: false }), { scale: 2.25, maxVar: .58, grazing: .5, centroid: true });
+    this.medals = mm; g.add(mesh(merge(med), mm, { cast: false, name: 'медали' }));
     // угли за решёткой и заслонка
     this.uHeat = { value: 0 }; const coal = enliven(new THREE.MeshStandardMaterial({ color: 0x0c0908, roughness: 1 }), { shade: false, uniforms: { uHeat: this.uHeat }, fPars: 'uniform float uHeat; varying vec3 vLP; float ch(vec3 p){ p = fract(p*.3183099 + .1); p *= 17.; return fract(p.x*p.y*p.z*(p.x+p.y+p.z)); } float cn(vec3 x){ vec3 i=floor(x), f=fract(x); f=f*f*(3.-2.*f); return mix(mix(mix(ch(i),ch(i+vec3(1,0,0)),f.x),mix(ch(i+vec3(0,1,0)),ch(i+vec3(1,1,0)),f.x),f.y),mix(mix(ch(i+vec3(0,0,1)),ch(i+vec3(1,0,1)),f.x),mix(ch(i+vec3(0,1,1)),ch(i+vec3(1,1,1)),f.x),f.y),f.z); }', vPars: 'varying vec3 vLP;', vMain: 'vLP = position;', fEmissive: '{ float n = cn(vLP*170. + vec3(0.,-uTime*.12,0.)), b = cn(vLP*60. + uTime*.35); float h = uHeat*(.55 + .65*b); vec3 c = mix(vec3(.9,.06,.008), vec3(1.7,.52,.09), smoothstep(.35,.95,n*h*1.4)); totalEmissiveRadiance += c*smoothstep(.30,.75,n*.75 + h*.42)*h*7.; }' });
     const r = rng(4), lumps = [put(new THREE.CylinderGeometry(.046, .046, .03, 24), [0, .092, 0])]; for (let i = 0; i < 46; i++) { const a = r() * TAU, d = .044 + r() * .005; lumps.push(put(new THREE.IcosahedronGeometry(r.range(.005, .009), 0), [Math.sin(a) * d, r.range(.080, .106), Math.cos(a) * d], [r() * 6, r() * 6, 0])); } g.add(mesh(merge(lumps), coal, { cast: false, name: 'угли' }));
