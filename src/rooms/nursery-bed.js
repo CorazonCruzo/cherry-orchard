@@ -669,7 +669,7 @@ function woolThrow(k) {
   }
 
   // Узел, перехват и пышный веер свободных концов из меланжевой пряжи.
-  const tassels = [C('#e6cda7'), C('#b47469'), C('#d9b587'), C('#91a0aa')];
+  const tassels = [C('#e4d5ba'), C('#d5b5a9'), C('#d9c2a2'), C('#b9c3bf')];
   for (let i = 0; i < 34; i++) {
     const v = .125 + .815 * (i + .5) / 34;
     const row = Math.floor(v * nz);
