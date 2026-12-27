@@ -1,10 +1,15 @@
 <!doctype html>
-<html lang="ru">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Вишнёвый сад</title>
-<meta name="description" content="Старая подмосковная усадьба, летний стол на веранде и цветущий вишнёвый сад.">
+<title>Cherry Orchard</title>
+<meta name="description" content="An interactive 3D turn-of-the-century Russian estate: carved veranda, singing Tula samovar, blossoming cherry orchard, and five sunlit rooms.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Cherry Orchard">
+<meta property="og:description" content="An interactive 3D turn-of-the-century Russian estate: carved veranda, singing Tula samovar, blossoming cherry orchard, and five sunlit rooms.">
+<meta property="og:url" content="https://corazoncruzo.github.io/cherry-orchard/">
+<meta property="og:image" content="https://corazoncruzo.github.io/cherry-orchard/docs/previews/showcase-veranda.webp">
 <meta name="theme-color" content="#3d395d">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M17 4c-1 7-5 10-7 15M17 4c2 6 5 9 5 14' fill='none' stroke='%23586a34' stroke-width='1.6'/%3E%3Ccircle cx='10' cy='23' r='5.5' fill='%23701420'/%3E%3Ccircle cx='22' cy='22' r='5.5' fill='%23861a28'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -14,7 +19,7 @@
 <script type="importmap">{ "imports": { "three": "./vendor/three/three.module.js", "three/addons/": "./vendor/three/addons/" } }</script>
 </head>
 <body>
-<canvas id="scene" tabindex="0" aria-label="Трёхмерная сцена: веранда усадьбы и вишнёвый сад"></canvas>
+<canvas id="scene" tabindex="0" aria-label="Interactive 3D scene: manor veranda and blossoming cherry orchard"></canvas>
 <div id="veil" role="status" aria-live="polite">
   <div class="veil-center">
     <svg class="veil-emblem" viewBox="0 0 240 240" width="232" height="232" aria-hidden="true">
@@ -147,9 +152,9 @@
         </g>
       </g>
     </svg>
-    <p class="veil-title">Вишнёвый сад</p>
+    <p class="veil-title">Cherry Orchard</p>
     <div class="veil-meta">
-      <span class="veil-note" id="veil-note">собираем травы и цвет</span>
+      <span class="veil-note" id="veil-note">gathering grass and blossom</span>
       <span class="veil-sep" aria-hidden="true">·</span>
       <span class="veil-pct" id="veil-pct">03%</span>
     </div>
@@ -157,7 +162,7 @@
   </div>
 </div>
 <div id="ui"></div>
-<noscript>Для этой сцены нужен JavaScript и WebGL 2.</noscript>
+<noscript>This interactive 3D scene requires JavaScript and WebGL 2.</noscript>
 <script type="module" src="./src/ui/veil.js"></script>
 <script type="module" src="./src/main.js"></script>
 </body>

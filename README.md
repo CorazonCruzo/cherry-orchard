@@ -1,140 +1,89 @@
-# Вишнёвый сад
+# Cherry Orchard
 
-Подмосковная усадьба начала века с резной верандой, накрытым столом, тульским самоваром, цветущим садом и четырьмя комнатами старого дома. Сцена на Three.js r170 работает без сборки и внешних запросов. Геометрию и звук создаёт код. Ботанические и другие текстуры лежат в `assets/`.
+**[Explore online](https://corazoncruzo.github.io/cherry-orchard/)** · [Русская версия](README.ru.md)
 
-[Утренний взгляд с веранды](http://127.0.0.1:5260/?zone=overview&mood=morning&view=left) · [Сад в движении](docs/previews/garden-wind.mp4) · [Как устроены вишни](docs/cherry-garden.md)
+An interactive 3D turn-of-the-century Russian country estate inspired by Anton Chekhov’s *The Cherry Orchard*: a carved wooden veranda set for tea with a singing Tula samovar, a windswept meadow and blossoming orchard, and five sunlit rooms you can walk through freely. Built on Three.js r170 with native ES modules, no build step, and a fully synthesized Web Audio soundscape.
 
-Цвет и спелая вишня встречаются на одном столе намеренно: это сад памяти, а не календарь.
+White cherry blossom and ripe summer cherries share the same table deliberately — this is a garden of memory, not a calendar.
 
-![Столовая](docs/previews/13-dining-golden.jpg)
+![Veranda and blossoming cherry orchard in golden-hour light](docs/previews/showcase-veranda.webp)
 
-## Запуск
+| Dining Room | Entryway (Seni) | The Nursery |
+| :---: | :---: | :---: |
+| ![Dining room](docs/previews/showcase-dining.webp) | ![Entryway](docs/previews/showcase-seni.webp) | ![Nursery](docs/previews/showcase-nursery.webp) |
+
+## Features
+
+- **Eleven viewpoints & free walking:** veranda, tea table, samovar close-up, orchard path, lying in the meadow grass gazing up through cherry boughs, garden bench, dining threshold, dining room (with open kitchen vista), entryway (*seni*) with side porch, nursery, and father’s study.
+- **Five atmospheres:** Early Dawn, Golden Hour, June Noon, Before the Storm, and Blue Twilight — each with its own sky, sun angle, fog, wind, indoor bounce light, lamps, and synthesized birdsong, crickets, or distant thunder.
+- **Tactile interactions:**
+  - **Samovar tea ceremony:** fan the glowing embers, listen to the brass body sing as the water rises to a boil, pour tea concentrate from the porcelain teapot, open the brass tap to fill the cup (with cavity-resonance water physics), and drink.
+  - **Orchard:** shake a blossoming cherry bough to send a flurry of petals drifting in the breeze.
+  - **Dining room:** open the Dutch tiled stove door and toss birch logs onto the embers (4-log cycling fire).
+  - **Nursery:** rock the dapple-grey rocking horse — or mount it and rock in first person with the arrow keys; wind and aim-launch the wooden spinning top; pump the singing tin *yula*.
+  - **Study:** chime the grandfather clock, toggle oil lamps across all rooms, and open windows to let the breeze in.
+- **Procedural Web Audio:** stereo wind fields coupled to grass sway, birdsong, cuckoo, nightingale, samovar singing/boiling/pouring, footsteps with creaking floorboards, grandfather clock ticks behind closed walls, stove crackle, and Chekhov’s distant snapping string.
+- **Nine languages:** English · Русский · Español · Deutsch · Français · Português · 日本語 · 中文 · Ελληνικά (auto-detected or selectable via the bottom bar / `?lang=en`).
+
+## Controls
+
+| Action | Input |
+| --- | --- |
+| Look around | Drag with mouse or touch, or `Shift` + Arrows |
+| Walk freely across veranda, porch & rooms | `WASD` or Arrow keys |
+| Zoom | Mouse wheel or pinch |
+| Jump to a place | Keys `1`–`9` or the bottom bar |
+| Toggle sound | `M` or speaker button |
+| Hide / restore interface | `H` |
+
+URL parameters set the initial frame, e.g. `?zone=nursery&mood=morning&lang=en` (also `temp`, `cup`, `wind`, `lamp`, `ui=0`, `q=high|low`).
+
+## Local Run
 
 ```sh
 python3 tools/serve.py          # http://localhost:5260/
 ```
 
-Нужен браузер с WebGL 2. Сад и дом собираются несколько секунд.
+Requires a modern browser with WebGL 2.
 
-## Управление
+## Project Structure
 
-| Действие | Как |
-| --- | --- |
-| Осмотреться | потянуть мышью или пальцем |
-| Приблизить | колесо, щипок |
-| Пройтись по дому, веранде и дорожке | WASD или стрелки |
-| Сменить место | 1–9 или нижняя полоса |
-| Звук | M |
-| Спрятать интерфейс | H |
-
-С веранды в столовую ведёт открытая дверь, дальше можно пройти в кухню, сени, детскую и кабинет. Камера между комнатами тоже летит через двери.
-
-Отзываются на касание: топка самовара, краник, чашка под ним, корпус, книга, все лампы, часы в кабинете и многоуважаемый шкаф.
-
-**Чай.** Раздуйте угли: вода поёт с 60–70 °C и закипает примерно за минуту. Откройте краник: чашка наполнится, краник закроется сам. Полную чашку можно выпить.
-
-**Звук в доме.** За порогом сад глохнет, в комнатах слышны часы: в кабинете рядом, из других комнат издалека.
-
-## Места и настроения
-
-| Клавиша | `zone` | |
-| --- | --- | --- |
-| 1 | `overview` | веранда и сад |
-| 2 | `table` | за столом |
-| 3 | `samovar` | у самовара |
-| 4 | `orchard` | из сада на дом |
-| 5 | `grass` | с пледа в траве сквозь цветущую крону |
-| 6 | `bench` | со скамьи на дом |
-| 7 | `threshold` | порог столовой |
-| 8 | `dining` | столовая с буфетом, изразцовой печью и видом в кухню |
-| 9 | `seni` | сени с вешалкой, сундуком и боковым крыльцом |
-| полоса | `nursery` | детская с лошадкой и столетним шкафом |
-| полоса | `study` | кабинет отца со столом, часами и следом от проданной картины |
-
-| `mood` | |
-| --- | --- |
-| `morning` | раннее утро, роса и туман в низинах |
-| `golden` | предвечернее золото |
-| `noon` | июньский полдень |
-| `storm` | перед грозой |
-| `dusk` | синие сумерки, лампы зажжены |
-
-Адрес задаёт начальный кадр: `?zone=study&mood=dusk&ui=0`. Для съёмки есть ещё `temp` (°C), `cup`, `wind`, `lamp` (лампа на веранде; все три от 0 до 1) и `q=high|low`: закрепляет качество и отключает подстройку.
-
-## Режиссёр: `window.estateDirector`
-
-Слой эссе общается со сценой только через него. Готовность: событие `estate:ready`.
-
-```js
-const d = window.estateDirector;
-
-await d.goTo('study');                         // перелёт в зону, в дом — через двери
-await d.frame({ eye: [0, 1.5, 1.6], look: [0, 1, -6], fov: 44, focus: 6, aperture: .1, seconds: 5 });
-await d.setMood('morning', { seconds: 12 });
-d.setWind(.8);                                 // 0 — штиль, 1 — порыв
-
-d.samovar.stoke();  d.samovar.tap(true);       // .temperature .boiling .cup .settle(t, жар)
-d.lamp(true);                                  // лампа на веранде
-d.lamp(true, 'study');                         // table, dining, seni, nursery, study, all; без первого аргумента — переключить
-d.cue('string');                               // лопнувшая струна; ещё axe, thunder, cuckoo, nightingale
-
-await d.transform('bloom', 0, { seconds: 40 });  // сад облетает
-await d.transform('mist', .8, { seconds: 20 });  // туман поднимается из низин
-// каналы: bloom, petals, fade (выцветание), mist, dew, warmth, silence; свой — d.channel(имя, { value, apply })
-
-d.bind({ on: 'samovar', when: e => e.act === 'stoke', text: 'Фрагмент эссе', once: true });
-d.chapter({ id: 'farewell', zone: 'study', mood: 'dusk', wind: .1, channels: { bloom: .2 }, text: '…', enter: d => d.cue('axe') });
-await d.play('farewell');
-
-d.on('zone', e => {});                         // zone, mood, wind, samovar, lamp, item, touch, cue, channel, chapter; '*' — всё
-d.state;                                       // zone, mood, area (где стоит зритель), lamps, channels и прочее
+```text
+index.html          entry point, La Belle Époque blossom loader
+src/main.js         scene assembly and adaptive render loop
+src/core/           9-locale i18n, adaptive quality, GPU resource release
+src/world/          manor exterior, veranda, tea table, samovar, orchard, meadow, sky
+src/rooms/          floor plan, room shell, dining/kitchen, seni, nursery, rocking horse, study
+src/atmosphere/     five moods, wind field, lighting, shadows, reflections
+src/render/         custom PBR materials, post-processing (DOF, sun shafts, bloom, color)
+src/zones/          camera rig, free walking, doorway routing, interactive items
+src/audio/          procedural Web Audio synthesizer
+src/narrative/      window.estateDirector choreography API
+src/ui/             editorial navigation bar, glyphs, samovar & rocking horse cards
+assets/             WebP PBR textures, botanical sprites, rocking horse GLB
+vendor/three/       bundled Three.js r170 (MIT)
 ```
 
-`mist` и `dew` приходят вместе с настроением: утром .7 и 1, в сумерках .22 и .25, в остальное время 0. Смена настроения возвращает их к этим значениям. Каналы принимают значения от 0 до 1, `petals` — до 3.
-
-## Устройство
-
-```
-src/main.js         сборка и главный цикл
-src/core/           подстройка качества, освобождение памяти, общие функции
-src/world/          дом, стол, самовар, мебель, деревья, трава, даль, небо, пар, лепестки
-src/rooms/          план дома, стены и двери, обстановка четырёх комнат и кухни, портрет, комнатный свет
-src/atmosphere/     настроения, единое поле ветра, свет, тени и отражения
-src/render/         материалы и конвейер кадра: лучи, туман, затенение, глубина резкости, цвет
-src/zones/          позы камеры, предметы под рукой, перелёты и шаг
-src/audio/          синтез звука
-src/narrative/      SceneDirector
-src/ui/             полоса, список настроений, листок самовара
-```
-
-Новая зона — строка в `src/zones/zones.js`, новое настроение — запись в `src/atmosphere/moods.js`. Комнаты, двери и окна описаны в `src/rooms/plan.js`, размеры веранды и стола — в `src/world/layout.js`. Всё в метрах.
-
-**Свет в комнатах.** Рассеянный свет считается один раз для каждого настроения, с отражением от стен и пола. Рисуются только комнаты, видимые через двери. Две вольности сделаны ради картины:
-
-- в столовую солнце светит ниже, чем в саду, иначе навес веранды не пустил бы его дальше порога;
-- в кабинете луч зеркально развёрнут к боковому окну, потому что настоящее солнце туда не заглядывает.
-
-При `prefers-reduced-motion` перелёты заменяются мгновенной сменой кадра.
-
-## Скорость и память
-
-Качество подстраивает `src/core/quality.js`, и главное для него — ровный шаг. Кадр показывается через равное число обновлений экрана: на 120 Гц это 60, 40 или 30 раз в секунду, на 60 Гц — 60 или 30. Если кадры опаздывают, сначала рисуется 86 % стороны тех же буферов, потом шаг становится реже. Если от меньшего числа точек кадр короче не стал, чёткость возвращается. Свет, туман, трава, боке и сглаживание 4× остаются всегда. Холст меняет размер только вместе с окном, поэтому картинка не вспыхивает.
-
-Правила, на которых держится скорость:
-
-- Карты теней перерисовываются, только когда сдвинулось солнце или предмет, и не больше одной тяжёлой карты за кадр. Если предмет двигается кодом, вызовите `atmosphere.stir()`.
-- Неподвижные предметы с одним материалом сливаются в одну сетку (`src/core/fuse.js`). Предмету, который двигается или отзывается на касание, место в списке `live` или `keep` в `src/main.js`.
-- Дальние деревья сажает `Stand` из `src/world/trees.js`: рисуются только попавшие в кадр, ближние первыми.
-- Общие для всех материалов числа (свет, ветер, камера, лампы) уходят в видеокарту одним буфером за проход (`src/render/frame.js`). Новую общую величину добавляйте в `G` в `src/render/shading.js`.
-- После загрузки в видеокарту копии геометрии и холсты текстур освобождаются (`src/core/release.js`). Предмету, чья геометрия меняется на ходу, и такой же текстуре поставьте `userData.live = true`.
-- Перед сглаживанием яркость сжимается (`SQUEEZE_GLSL`), иначе блики и просветы в листве рябят. Прозрачному материалу с собственным шейдером нужны `squeeze`, `veil` или `spark`.
-- Глубина резкости считается при диафрагме примерно от .23, лучи — только когда они видны.
-- Полутень мягче там, где материалу задано больше выборок: `taps: [поиск, размытие]` в `src/render/shading.js`.
-
-## Контрольные снимки
+## Verification
 
 ```sh
-node tools/shoot.mjs --gpu --format jpeg 16-study-golden='zone=study&mood=golden&ui=0&q=high'
+node tools/check-garden.mjs
 ```
 
-Инструмент сам поднимает сервер на порту 5261 и Chromium, снимает в `docs/previews/`, печатает ошибки консоли и всё останавливает. С `--gpu` кадр занимает около 15 секунд, с `--sw` (без видеокарты) — минуты. На каждый снимок запускается свежий браузер.
+Runs headless Chromium across all 11 zones, 5 moods, mirror reflections, samovar pouring, window wind controls, and verifies a clean WebGL console.
+
+## License & Attribution
+
+Copyright © 2026 Anastasiia Chestnykh. This is a **source-available, noncommercial** project:
+
+- **Original source code** is licensed under the [PolyForm Noncommercial License 1.0.0](LICENSE).
+- **Original 3D models, textures, and visual media** in `assets/` and `docs/` are licensed under [Creative Commons Attribution-NonCommercial-ShareAlike 4.0 International (CC BY-NC-SA 4.0)](LICENSE-ASSETS).
+
+Commercial use requires separate permission from the rights holder.
+
+### Third-Party & Archival Attributions
+
+- **Three.js r170** (`vendor/three/`): MIT License ([vendor/three/LICENSE](vendor/three/LICENSE)).
+- **1846–1847 Moscow Kremlin lithograph** (`assets/seni-engraving.webp`): based on *View of the Moscow Kremlin from the Moskva River* by Louis Bichebois (Public Domain, Wikimedia Commons, `File:Kreml_19vek.jpg`).
+- **19th-century botanical plates** (`assets/seni-wall-cherry.webp`, `assets/seni-wall-raspberry.webp`): based on *Köhler’s Medizinal-Pflanzen* (1887), Plates 36 & 43 (Public Domain, Biodiversity Heritage Library / Wikimedia Commons).
+- Interior color harmonies draw on Mikhail Matyushin’s *Handbook of Color* (1932) via [Zorved Lab](https://github.com/CorazonCruzo/zorved-lab).
