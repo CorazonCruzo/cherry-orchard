@@ -1,6 +1,6 @@
 # Cherry Orchard
 
-**[Explore online](https://corazoncruzo.github.io/cherry-orchard/)** · [Русская версия](README.ru.md)
+**[Explore online](https://cherry-orchard.chestnykh.net/)** · [Русская версия](README.ru.md)
 
 An interactive 3D turn-of-the-century Russian country estate inspired by Anton Chekhov’s *The Cherry Orchard*: a carved wooden veranda set for tea with a singing Tula samovar, a windswept meadow and blossoming orchard, and five sunlit rooms you can walk through freely. Built on Three.js r170 with native ES modules, no build step, and a fully synthesized Web Audio soundscape.
 

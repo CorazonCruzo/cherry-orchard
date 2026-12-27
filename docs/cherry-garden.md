@@ -1,6 +1,6 @@
 # С веранды в сад
 
-[Открыть утренний ракурс](https://corazoncruzo.github.io/cherry-orchard/?zone=overview&mood=morning&view=left) · [Посмотреть 8 секунд движения](previews/garden-wind.mp4) · [Прилечь в траве](https://corazoncruzo.github.io/cherry-orchard/?zone=grass&mood=golden)
+[Открыть утренний ракурс](https://cherry-orchard.chestnykh.net/?zone=overview&mood=morning&view=left) · [Посмотреть 8 секунд движения](previews/garden-wind.mp4) · [Прилечь в траве](https://cherry-orchard.chestnykh.net/?zone=grass&mood=golden)
 
 ![Раннее утро, взгляд влево](previews/garden-morning.jpg)
 
