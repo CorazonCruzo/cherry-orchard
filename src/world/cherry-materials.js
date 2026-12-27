@@ -85,9 +85,11 @@ const vertex = /* glsl */`
       float instR = float(gl_InstanceID) / max(uFar.z, 1.);
       float keepK = 1. - smoothstep(uFar.x, uFar.x + .08, instR);
       size *= uFar.y * keepK;
-      // Мягкое, плавное дыхание лепестков без быстрого дрожания — на неподвижной камере цветущий сад спокоен и не рябит
+      // Мягкое, плавное дыхание лепестков вблизи под ветвями; на дистанции веранды успокаиваем мелкое индивидуальное
+      // дрожание 4-пиксельных карточек, оставляя цельное живое качание ветвей (убирает мерцание первых двух вишен!)
+      float nearF = 1. - .78 * smoothstep(3.0, 6.2, length(p - cameraPosition));
       float flutter = sin(uTime*(1.65+seed*1.05) + 19.*seed + p.x*.6);
-      axis = normalize(axis + (.012 + .062 * uWind.z)*flutter*x);
+      axis = normalize(axis + (.012 + .062 * uWind.z) * nearF * flutter * x);
     #endif
     vec3 n = normalize(cross(x,axis));
     #ifdef LEAF

@@ -18,6 +18,7 @@ export function specAA(mat, { scale = 1.9, ccScale = 2.3, maxVar = .55, minR = 0
   mat.onBeforeCompile = (shader, renderer) => {
     prev?.call(mat, shader, renderer);
     const aa = /* glsl */`
+      /*specAA*/
       {
         vec3 _nx = dFdx( normal ), _ny = dFdy( normal );
         float _v = dot( _nx, _nx ) + dot( _ny, _ny );
@@ -34,9 +35,15 @@ export function specAA(mat, { scale = 1.9, ccScale = 2.3, maxVar = .55, minR = 0
           material.clearcoatRoughness = clamp( pow( _ca2 * _ca2 + _cv, 0.25 ), 0.0525, 1.0 );
         #endif
       }`;
-    shader.fragmentShader = shader.fragmentShader.replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>\n${aa}`);
+    // frame.adopt() внутри enliven() уже раскрывает #include <lights_physical_fragment> и <lights_fragment_begin>,
+    // поэтому вставляемся по живому якорю сразу после инициализации PhysicalMaterial и до расчёта всех бликов и IBL!
+    if (shader.fragmentShader.includes('vec3 geometryPosition = - vViewPosition;')) {
+      shader.fragmentShader = shader.fragmentShader.replace('vec3 geometryPosition = - vViewPosition;', `${aa}\nvec3 geometryPosition = - vViewPosition;`);
+    } else {
+      shader.fragmentShader = shader.fragmentShader.replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>\n${aa}`);
+    }
   };
-  mat.customProgramCacheKey = () => (prevKey ? prevKey.call(mat) : '') + `|saa:${scale}:${ccScale}:${maxVar}:${minR}`;
+  mat.customProgramCacheKey = () => (prevKey ? prevKey.call(mat) : '') + `|saa2:${scale}:${ccScale}:${maxVar}:${minR}`;
   mat.userData.plain = false;
   return mat;
 }
@@ -125,9 +132,9 @@ export const M = {
     });
   },
   get handle() { return once('handle', () => phys({ color: 0x24110a, roughness: .38, clearcoat: .7, clearcoatRoughness: .2 }, { shade: false })); },
-  get brass() { return once('brass', () => { const b = brass(); return specAA(std({ map: b.map, roughnessMap: b.roughnessMap, normalMap: b.normalMap, normalScale: new THREE.Vector2(.10, .10), color: new THREE.Color(.84, .59, .24), metalness: 1, roughness: 1.05 }, { shade: false }), { scale: 1.9, maxVar: .52 }); }); },
-  get brassDull() { return once('brassDull', () => { const b = brass(); return specAA(std({ map: b.map, roughnessMap: b.roughnessMap, normalMap: b.normalMap, normalScale: new THREE.Vector2(.08, .08), color: new THREE.Color(.62, .42, .18), metalness: 1, roughness: 1.42 }, { shade: false }), { scale: 1.7, maxVar: .52 }); }); },
-  get silver() { return once('silver', () => specAA(std({ color: new THREE.Color(.93, .92, .89), metalness: .88, roughness: .27, envMapIntensity: 1.04 }, { shade: false }), { scale: 2.25, maxVar: .58 })); },
+  get brass() { return once('brass', () => { const b = brass(); return specAA(std({ map: b.map, roughnessMap: b.roughnessMap, normalMap: b.normalMap, normalScale: new THREE.Vector2(.07, .07), color: new THREE.Color(.84, .59, .24), metalness: 1, roughness: 1.08 }, { shade: false }), { scale: 2.8, maxVar: .66, minR: .12 }); }); },
+  get brassDull() { return once('brassDull', () => { const b = brass(); return specAA(std({ map: b.map, roughnessMap: b.roughnessMap, normalMap: b.normalMap, normalScale: new THREE.Vector2(.06, .06), color: new THREE.Color(.62, .42, .18), metalness: 1, roughness: 1.42 }, { shade: false }), { scale: 2.2, maxVar: .58, minR: .18 }); }); },
+  get silver() { return once('silver', () => specAA(std({ color: new THREE.Color(.93, .92, .89), metalness: .88, roughness: .28, envMapIntensity: 1.04 }, { shade: false }), { scale: 2.6, maxVar: .64, minR: .14 })); },
   get iron() { return once('iron', () => std({ color: 0x1c1a19, metalness: .6, roughness: .62 }, { shade: false })); },
   // Твёрдый глазурованный кузнецовский костяной фарфор: звонкий глянец на гладких стенках + честный Kaplanyan-фильтр clearcoat против ряби кромок тарелок
   china(kind) { return once('china' + kind, () => specAA(phys({ map: porcelain(kind), roughness: .105, clearcoat: .88, clearcoatRoughness: .062, envMapIntensity: 1.18, side: THREE.DoubleSide }, { shade: false, glow: { back: .16, fwd: .12, pow: 3.2 }, glowTint: [.96, .78, .60] }), { scale: 2.1, ccScale: 2.6, maxVar: .58 })); },

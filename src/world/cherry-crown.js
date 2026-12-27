@@ -155,9 +155,10 @@ function useCrownDetail(m, isLeaf = false) {
     const distance = g.boundingBox.distanceToPoint(eye)/zoom;
     const detail = isLeaf ? 1 - smooth(1.6, 2.7, distance) : 1 - smooth(2.3, 3.6, distance);
     const folds = 1 - smooth(1.65, 2.3, distance);
-    const far = smooth(4.4, 10.5, distance);
-    const keep = 1 - .40 * far;
-    const boost = 1 + .19 * far;
+    // Ближние две вишни с веранды (5–7.5 м) держим на 100% плотности — без лишних 1-пиксельных щелей и мерцания!
+    const far = smooth(8.2, 16.0, distance);
+    const keep = 1 - .28 * far;
+    const boost = 1 + .14 * far;
     g.instanceCount = far > 0 ? Math.min(total, Math.ceil(total * Math.min(1, keep + .085))) : total;
     m.material.uniforms.uDetail.value.set(detail,folds);
     m.material.uniforms.uFar.value.set(keep, boost, total);
@@ -181,22 +182,22 @@ function calmCherryMaterial(mat, isLeaf) {
   fs = fs.replace(
     'vec4 flower = texture2D(tFlower,vUv);',
     `float _cDist = length(cameraPosition - vWPos);
-    float _cCalm = smoothstep(3.6, 9.5, _cDist);
-    vec4 flower = texture2D(tFlower, vUv, .68 * _cCalm);`
+    float _cCalm = smoothstep(2.6, 5.8, _cDist);
+    vec4 flower = texture2D(tFlower, vUv, 1.10 * _cCalm);`
   );
   fs = fs.replace(
     'float mask = stem ? 1. : smoothstep(.12, .8, flower.a);',
-    `float _fwA = clamp(fwidth(flower.a), .05, .32);
-    float mask = stem ? (1. - _cCalm * .85) : smoothstep(max(.10, .14 - _fwA * .30), min(.88, .78 + _fwA * .30), flower.a);`
+    `float _fwA = clamp(fwidth(flower.a), .05, .34);
+    float mask = stem ? (1. - _cCalm * .92) : smoothstep(max(.08, .16 - _fwA * .45 - .05 * _cCalm), min(.92, .74 + _fwA * .45 + .10 * _cCalm), flower.a);`
   );
   fs = fs.replace(
     'sun = mix(through, .38 + .62 * aperture, sun);',
-    'sun = mix(through, .38 + .62 * aperture, mix(sun, .52 + .48 * aperture, _cCalm * .22));'
+    'sun = mix(through, .38 + .62 * aperture, mix(sun, .52 + .48 * aperture, _cCalm * .34));'
   );
   if (isLeaf) {
     fs = fs.replace(
       'float direct = max(dot(normal,L),0.);',
-      'vec3 _ln = normalize(mix(normal, macro, _cCalm * .68)); float direct = max(dot(_ln, L), 0.);'
+      'vec3 _ln = normalize(mix(normal, macro, _cCalm * .78)); float direct = max(dot(_ln, L), 0.);'
     ).replace(
       'float back = max(dot(-normal,L),0.);',
       'float back = max(dot(-_ln, L), 0.);'
@@ -204,16 +205,16 @@ function calmCherryMaterial(mat, isLeaf) {
   } else {
     fs = fs.replace(
       'vec3 albedo = flower.rgb * mix(vec3(.99,.98,.89),vec3(1.07,1.084,1.01),vSeed);',
-      'vec3 _seedTint = mix(vec3(.99,.98,.89), vec3(1.07,1.084,1.01), vSeed); vec3 albedo = flower.rgb * mix(_seedTint, vec3(1.03, 1.03, .96), _cCalm * .62);'
+      'vec3 _seedTint = mix(vec3(.99,.98,.89), vec3(1.07,1.084,1.01), vSeed); vec3 albedo = flower.rgb * mix(_seedTint, vec3(1.03, 1.03, .96), _cCalm * .80);'
     ).replace(
       'albedo = mix(albedo,vec3(.29,.32,.075),sepals);',
-      'albedo = mix(albedo, vec3(.29,.32,.075), sepals * (1. - .68 * _cCalm));'
+      'albedo = mix(albedo, vec3(.29,.32,.075), sepals * (1. - .90 * _cCalm));'
     ).replace(
       'vec3 N = normalize(mix(macro,normal,.34));',
-      'vec3 N = normalize(mix(macro, normal, mix(.34, .09, _cCalm)));'
+      'vec3 N = normalize(mix(macro, normal, mix(.34, .06, _cCalm)));'
     ).replace(
       'cherryDirect(albedo,N,normal,L,V,uSunCol,sun,uCherryLight.z)',
-      'cherryDirect(albedo, N, normalize(mix(normal, N, _cCalm * .74)), L, V, uSunCol, sun, uCherryLight.z)'
+      'cherryDirect(albedo, N, normalize(mix(normal, N, _cCalm * .88)), L, V, uSunCol, sun, uCherryLight.z)'
     );
   }
   mat.fragmentShader = fs;

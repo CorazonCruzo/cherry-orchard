@@ -70,13 +70,15 @@ function relief(map, width, height, rootU, rootV, { isCherry = true, swayAmp = .
   const trimEmpty = g => {
     if (!srcData || !srcW || !srcH || !g.index) return g;
     const uv = g.attributes.uv, idx = g.index.array, keep = [];
-    const pad = .022; // щедрый запас ~27 пикс., чтобы ни один кончик ветви или лепестка не обрезался
+    const pad = .045; // щедрый запас ~56 пикс., а верхние 25% кроны вообще не режем, чтобы верхушки ив и берёз дышали свободно
     for (let i = 0; i < idx.length; i += 3) {
       const a = idx[i], b = idx[i + 1], c = idx[i + 2];
+      const maxV = Math.max(uv.getY(a), uv.getY(b), uv.getY(c));
+      if (maxV > .72) { keep.push(a, b, c); continue; }
       const u0 = Math.max(0, Math.min(uv.getX(a), uv.getX(b), uv.getX(c)) - pad);
       const u1 = Math.min(1, Math.max(uv.getX(a), uv.getX(b), uv.getX(c)) + pad);
       const v0 = Math.max(0, Math.min(uv.getY(a), uv.getY(b), uv.getY(c)) - pad);
-      const v1 = Math.min(1, Math.max(uv.getY(a), uv.getY(b), uv.getY(c)) + pad);
+      const v1 = Math.min(1, maxV + pad);
       const x0 = Math.floor(u0 * (srcW - 1)), x1 = Math.ceil(u1 * (srcW - 1));
       const y0 = Math.floor(v0 * (srcH - 1)), y1 = Math.ceil(v1 * (srcH - 1));
       let has = false;
@@ -169,8 +171,8 @@ function relief(map, width, height, rootU, rootV, { isCherry = true, swayAmp = .
           float sat = (rawMax - rawMin) / max(rawMax, .001);
           float excessLime = smoothstep(.42, .78, sat) * foliage;
           vec3 leaf = mix(raw, mix(vec3(lum), raw, .64) * vec3(.84, .87, .78), excessLime) * uTreeTint;
-          // Мягкое приглушение самых крайних полупрозрачных пикселей листвы — полностью убирает светлую «бумажную» обводку силуэта
-          float edgeTrim = mix(.74, 1., smoothstep(.34, .88, a.a));
+          // Мягкое приглушение самых крайних полупрозрачных пикселей без тёмной грязной каймы на верхушках
+          float edgeTrim = mix(.88, 1., smoothstep(.26, .82, a.a));
           vec3 bark = raw * vec3(.86, .85, .83);
           vec3 c = mix(bark, leaf * edgeTrim, foliage) * (.86 + vTone * .12);
           float crevice = smoothstep(.03, .30, lum);
@@ -215,8 +217,8 @@ export function plantRows(stand, spots) {
 export function plantGrove(stand, birches, willows) {
   if (birches.length && ASSETS.weepingBirch1 && ASSETS.weepingBirch2) {
     const bForms = [
-      relief(ASSETS.weepingBirch1, 11.4, 11.4, .4912, .0312, { isCherry: false, swayAmp: .42, swayFreq: .86, tint: [.88, .94, .86], alphaCut: [.34, .74] }),
-      relief(ASSETS.weepingBirch2, 11.2, 11.2, .5000, .0288, { isCherry: false, swayAmp: .40, swayFreq: .90, tint: [.84, .93, .84], alphaCut: [.34, .74] }),
+      relief(ASSETS.weepingBirch1, 11.4, 11.4, .4912, .0312, { isCherry: false, swayAmp: .42, swayFreq: .86, tint: [.88, .94, .86], alphaCut: [.24, .68] }),
+      relief(ASSETS.weepingBirch2, 11.2, 11.2, .5000, .0288, { isCherry: false, swayAmp: .40, swayFreq: .90, tint: [.84, .93, .84], alphaCut: [.24, .68] }),
     ];
     const groups = [[], []];
     birches.forEach((t, idx) => groups[idx % 2].push(t));
@@ -224,8 +226,8 @@ export function plantGrove(stand, birches, willows) {
   }
   if (willows.length && ASSETS.weepingWillow) {
     const wForms = [
-      relief(ASSETS.weepingWillow, 11.2, 11.2, .3842, .0136, { isCherry: false, swayAmp: .46, swayFreq: .86, tint: [.92, .97, .94], alphaCut: [.24, .72] }),
-      ...(ASSETS.weepingWillow2 ? [relief(ASSETS.weepingWillow2, 11.0, 11.0, .5696, .0152, { isCherry: false, swayAmp: .48, swayFreq: .84, tint: [.84, .92, .88], alphaCut: [.24, .72] })] : []),
+      relief(ASSETS.weepingWillow, 11.2, 11.2, .3842, .0136, { isCherry: false, swayAmp: .46, swayFreq: .86, tint: [.92, .97, .94], alphaCut: [.22, .68] }),
+      ...(ASSETS.weepingWillow2 ? [relief(ASSETS.weepingWillow2, 11.0, 11.0, .5696, .0152, { isCherry: false, swayAmp: .48, swayFreq: .84, tint: [.84, .92, .88], alphaCut: [.22, .68] })] : []),
     ];
     const wGroups = wForms.map(() => []);
     willows.forEach((t, idx) => wGroups[idx % wForms.length].push(t));
