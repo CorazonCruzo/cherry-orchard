@@ -1,7 +1,8 @@
 // У карт каждой поверхности одна развёртка. Цвет хранится в sRGB, рельеф и шероховатость линейные.
 import * as THREE from 'three';
 import { std } from '../render/shading.js';
-import { ANISO } from '../world/textures.js';
+import { ANISO, laceEdge, linen } from '../world/textures.js';
+import { centroidMaterial } from './kit.js';
 
 function texture(name, suffix = '', tile = true) {
   const t = new THREE.TextureLoader().load(new URL(`../../assets/seni-${name}${suffix}.webp`, import.meta.url).href);
@@ -87,6 +88,49 @@ function agedBrass() {
   return material;
 }
 
+// На гребне видимой грани сглаженная нормаль иногда уходит за касательную.
+// Мягко возвращаем её к свету со стороны глаза, сохраняя объём складки.
+const fabricRim = /* glsl */`{
+  vec3 eye = normalize(vViewPosition);
+  float facing = dot(normal, eye);
+  normal = normalize(normal + eye * max(0., .31 - facing) * (1. - smoothstep(.01, .31, facing)));
+}`;
+
+// Один раппорт ткани на оборот купола. Когда ширина складки на экране
+// приближается к двум пикселям, её полутон плавно сливается с соседним.
+function parasolSilk() {
+  return centroidMaterial('seniSilk', std({
+    map: linen().map, roughness: .84, vertexColors: true,
+  }, {
+    room: true, glow: { back: .16, fwd: .14, pow: 3 },
+    vUv: 'uv * vec2(1., 5.)',
+    fNormal: fabricRim,
+    fColor: /* glsl */`{
+      float fold = vMapUv.x * 8.;
+      float detail = 1. - smoothstep(.14, .56, fwidth(fold));
+      diffuseColor.rgb *= 1.18 * (1. + .22 * detail * cos(6.2831853 * fold));
+    }`,
+  }));
+}
+
+// Имя задаёт порядок отрисовки прозрачной каймы и отключает тень в Kit.
+// Ключ — сам материал, поэтому кружево пелерины сохраняет свою программу.
+let laceMaterial;
+export function parasolLace() {
+  return laceMaterial ??= centroidMaterial('pillowLace', std({
+    transparent: true, depthWrite: false, side: THREE.DoubleSide, roughness: .93,
+    vertexColors: true, color: 0xfffcf6,
+  }, {
+    room: true, glow: { back: .48, fwd: .38, pow: 2.2 }, fNormal: fabricRim,
+    uniforms: { uLace: { value: laceEdge() } },
+    vPars: 'centroid varying vec2 vLace; varying vec2 vGrid;',
+    vMain: 'vLace = uv; vGrid = uv;',
+    fPars: 'centroid varying vec2 vLace; varying vec2 vGrid; uniform sampler2D uLace;',
+    // Цвет берём внутри покрытия, производные — по непрерывной сетке.
+    fColor: 'diffuseColor *= textureGrad(uLace, vLace, 1.55 * dFdx(vGrid), 1.55 * dFdy(vGrid));',
+  }));
+}
+
 // Фильтруем отражённый HDR в сжатом диапазоне. Два повёрнутых кольца
 // растягиваются вдоль экранных производных, особенно при взгляде от двери.
 function ovalMirror(tMirror, uMirrorM) {
@@ -143,6 +187,7 @@ export function createSeniMaterials(tex, matrix) {
     seniWood: timber('wood', .92),
     seniOak: timber('oak', 1.08),
     seniBrass: agedBrass(),
+    seniSilk: parasolSilk(),
     seniEngraving: print('engraving', 0xfffbf8),
     seniCherry: print('wall-cherry', 0xe5efff),
     seniRaspberry: print('wall-raspberry', 0xe5efff),

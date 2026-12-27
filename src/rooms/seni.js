@@ -8,6 +8,7 @@ import { occupy, room, opening } from './plan.js';
 import { C, bar, V, put, tube, sheet, sawn, lerp, TAU } from './kit.js';
 import { lathe, trimPoles, turnedWood, BRASS, TARNISH, SILVER, ball, picture, chain, chimney, flameGeo, blossomBranch } from './furnish.js';
 import { smooth, clamp } from '../core/util.js';
+import { parasolLace } from './seni-materials.js';
 
 const PI = Math.PI;
 // Центрированный по оси сеней антикварный латунный подвесной фонарь
@@ -1028,47 +1029,77 @@ function foldedParasol(kit, h, silk, binding, dark = false) {
     [.692, .026], [.738, .021], [.771, .021], [.832, .028], [.93, .035],
     [.978, .036], [1, .035],
   ];
-  const n = 48;
-  const fold = (u, v, radius, lift = 0) => {
+  const n = 64;
+  const fold = (u, v, radius) => {
     const theta = TAU * u, a = theta + .56 * v - .14 * sin(v * PI);
-    const ripple = cos(8 * theta) - .48 * sin(16 * theta) + .23 * cos(3 * theta + 2 * v);
+    const ripple = cos(8 * theta) - .12 * sin(16 * theta) + .26 * cos(3 * theta + 2 * v);
     const tight = 1 - .76 * (1 - smooth(.014, .095, Math.abs(v - strap)));
-    const r = radius * (1 + .22 * ripple * tight * smooth(0, .2, v));
-    const arc = (.009 * cos(8 * theta) + .004 * sin(3 * theta)) * smooth(.88, 1, v);
-    return polar(a, r, lerp(crown, top, v) + arc + lift);
+    const r = radius * (1 + .16 * ripple * tight * smooth(0, .2, v));
+    const arc = (.006 * cos(8 * theta) + .003 * sin(3 * theta)) * smooth(.88, 1, v);
+    return polar(a, r, lerp(crown, top, v) + arc);
   };
-  const cover = sheet(n, rows.length - 1, (u, _, i, j) => fold(u, ...rows[j]), {
-    uv: (u, t) => [u * .26, rows[Math.round(t * (rows.length - 1))][0] * (top - crown)],
+  // Сшиваем нормали на замкнутом срезе. Свет на гребне захватывает
+  // оба ската, даже когда одна грань видна почти с ребра.
+  const soften = (g, blend) => {
+    const { position: p, normal } = g.attributes, v = V(), radial = V();
+    for (let j = 0; j < p.count; j += n + 1) {
+      v.fromBufferAttribute(normal, j).add(radial.fromBufferAttribute(normal, j + n)).normalize();
+      normal.setXYZ(j, v.x, v.y, v.z);
+      for (let i = j; i < j + n; i++) {
+        radial.set(p.getX(i), 0, p.getZ(i)).normalize();
+        v.fromBufferAttribute(normal, i).lerp(radial, blend).normalize();
+        normal.setXYZ(i, v.x, v.y, v.z);
+      }
+      normal.copyAt(j + n, normal, j);
+    }
+    return g;
+  };
+  // У sheet лицевая сторона задана порядком dv × du. У купола
+  // и подгиба обходим кольца в обратную сторону, у оборки — сверху вниз.
+  const cover = sheet(n, rows.length - 1, (u, _, i, j) => fold(1 - u, ...rows[j]), {
+    uv: (u, t) => [u, rows[Math.round(t * (rows.length - 1))][0] * (top - crown)],
   });
   const colors = [], base = C(silk);
-  for (const [v] of rows) for (let i = 0; i <= n; i++) {
-    const a = TAU * 8 * i / n;
-    const k = (.77 + .22 * cos(a) - .1 * sin(2 * a)) * (.74 + .26 * smooth(.01, .08, Math.abs(v - strap)));
-    colors.push(base[0] * k, base[1] * k, base[2] * k);
+  for (const [v] of rows) {
+    const k = .78 * (.74 + .26 * smooth(.01, .08, Math.abs(v - strap)));
+    for (let i = 0; i <= n; i++) colors.push(base[0] * k, base[1] * k, base[2] * k);
   }
   cover.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-  kit.add('cloth', cover);
+  kit.add('seniSilk', soften(cover, .48));
   // Подгиб и торчащие из-под края латунные головки спиц.
-  kit.add('cloth', sheet(n, 2, (u, t) => fold(u, 1, .035 - .026 * t, -.014 * t)), C(silk, .54));
+  const rim = u => fold(u, 1, .035);
+  const hem = sheet(n, 1, (u, t) => rim(1 - u).lerp(polar(-u * TAU + .56, .008, top - .008), t),
+    { uv: (u, t) => [u, t * .029] });
+  kit.add('seniSilk', soften(hem, 0), C(silk, .54));
   for (let i = 0; i < 8; i++) {
-    const a = i * TAU / 8, y = top + .011 + .004 * sin(3 * a);
-    metal.push(tube([polar(a + .56, .039, y - .013), polar(a + .56, .044, y + .005)], .0015, 4, { caps: false }),
-      ball(.0025, polar(a + .56, .044, y + .005).toArray(), 5));
+    const a = i * TAU / 8 + .56, edge = rim(i / 8);
+    const tip = edge.clone().add(polar(a, .003, .009));
+    metal.push(tube([edge.add(polar(a, -.003, -.006)), tip], .0019, 6, { caps: false }),
+      ball(.0031, tip.toArray(), 6));
   }
-  kit.add('pillowLace', sheet(n, 3, (u, t) => {
-    const flutter = .006 * cos(16 * TAU * u + .65) * t;
-    return fold(u, 1, .035 + .008 * t + flutter, -.004 - (dark ? .016 : .029) * t);
-  }, { uv: (u, t) => [u * 4, 1 - t] }), C(dark ? '#6c605a' : '#fff6df'));
+  // По одной розетке кружева на клин. Сборка расходится от шва,
+  // а мелкие фестоны остаются в фильтруемой альфе кружева.
+  const lace = sheet(n, 1, (u, t) => {
+    const a = u * TAU, flutter = .0015 * sin(5 * a + .65) - .003 * cos(8 * a);
+    return rim(u).add(polar(a + .56, (.009 + flutter) * t, -(dark ? .018 : .029) * t));
+  }, { uv: (u, t) => [u * 2, 1 - t] });
+  kit.add(parasolLace(), soften(lace, .62), C(dark ? '#6c605a' : '#fff6df'));
   const y = lerp(crown, top, strap);
-  kit.add('hide', lathe([
-    [.0215, y - .011], [.024, y - .01], [.0242, y + .01], [.0215, y + .011],
-  ], 24), C(binding));
-  for (const t of [-1, 1]) kit.add('cloth', lathe([
-    [.02435, y + t * .008 - .0007], [.02435, y + t * .008 + .0007],
-  ], 24), C(dark ? '#8a7560' : '#e5c899'));
+  // Светлый след нити вплетён в цвет ремешка, без второго слоя геометрии.
+  const strapRows = [
+    [.021, -.011, 0], [.024, -.010, 0], [.0241, -.008, .45], [.0242, -.006, 0],
+    [.0242, .006, 0], [.0241, .008, .45], [.024, .010, 0], [.021, .011, 0],
+  ];
+  const belt = lathe(strapRows.map(([r, h]) => [r, y + h]), 20, { uvScale: [.48, .08] });
+  const leather = C(binding), thread = C(dark ? '#8a7560' : '#e5c899'), dye = [];
+  for (const [, , amount] of strapRows) {
+    const color = leather.map((c, i) => lerp(c, thread[i], amount));
+    for (let i = 0; i <= 20; i++) dye.push(...color);
+  }
+  kit.add('seniHide', belt.setAttribute('color', new THREE.Float32BufferAttribute(dye, 3)));
   const az = dark ? -.93 : h > .84 ? 2.88 : .42;
   metal.push(put(new THREE.SphereGeometry(.0056, 8, 5), polar(az, .0246, y).toArray(), [0, az, 0], [1, 1, .57]));
-  kit.add('metal', metal, BRASS);
+  kit.add('seniBrass', metal, dark ? C('#987b50') : BRASS);
 }
 
 /** ── 8. Мелиховский дорожный кожаный саквояж (Gladstone bag) у порога ── */
