@@ -97,6 +97,7 @@ export const de = {
       study: ['Schreibtischlampe anzünden', 'Lampe löschen'],
     },
     clockTime: (h, m) => `Die Uhr zeigt ${h}:${m}`,
+    stoveAddLog: 'Ein Birkenscheit in den Ofen legen',
     stoveClose: 'Ofentür schließen',
     stoveOpen: 'Feuerraum öffnen und Ofen heizen',
     topSpinning: 'Halten & zurückziehen — Kreisel neu antreiben',

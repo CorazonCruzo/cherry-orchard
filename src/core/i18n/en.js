@@ -97,6 +97,7 @@ export const en = {
       study: ['Light the desk lamp', 'Extinguish the desk lamp'],
     },
     clockTime: (h, m) => `The clock reads ${h}:${m}`,
+    stoveAddLog: 'Toss a birch log into the stove',
     stoveClose: 'Close the stove door',
     stoveOpen: 'Open firebox and light the stove',
     topSpinning: 'Hold and pull back — spin the top again',

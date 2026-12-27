@@ -171,6 +171,22 @@ export class Soundscape {
       for (let i = 0; i < 6; i++) this.burst(this.white, { f: this.r.range(1600, 4400), q: 3.2, a: .001, d: this.r.range(.008, .035), gain: this.r.range(.04, .12), p, at: .12 + this.r() * .85 });
     }
   }
+  /** В момент удара о колосник. Два коротких удара дерева, вздох тяги и россыпь тресков. */
+  stoveThrowLog() {
+    if (!this.on || !this.ctx) return;
+    const p = this.home, r = this.r, pitch = r.range(.90, 1.10);
+    for (const [at, k] of [[0, 1], [r.range(.060, .090), .46]]) {
+      this.burst(this.brown, { f: 295 * pitch, f1: 118, q: 2, a: .002, d: .115, gain: .44 * k, p, at });
+      this.burst(this.pink, { f: 890 * pitch, f1: 490, q: 3.5, a: .001, d: .052, gain: .48 * k, p, at });
+      this.burst(this.white, { f: 2340, q: 9, a: .001, d: .078, gain: .105 * k, p, at });
+    }
+    this.burst(this.pink, { f: 240, f1: 820, q: .72, a: .19, d: 1.08, gain: .21, p, at: .03 });
+    for (let i = 0; i < 15; i++) {
+      const t = r();
+      this.burst(this.white, { f: r.range(1350, 5100), q: r.range(1.6, 4), a: .0007,
+        d: r.range(.008, .042), gain: r.range(.065, .17) * (1 - .36 * t), p, at: .12 + 2.6 * t * t });
+    }
+  }
   /** Мягкий деревянный стук отскока волчка от ножки мебели или плинтуса. */
   woodKnock(power = .6) {
     if (!this.on || !this.ctx) return;
@@ -213,7 +229,7 @@ export class Soundscape {
     this.pourWater(samovar.uPour.value, samovar.uBrew.value, cup.level, now);
     const n = this.next, r = this.r, due = k => this.t > n[k], M = this.mix;
     if (B > .25 && on < .5 && due('bubble')) { const q = r.range(240, 520); this.burst(this.brown, { f: q, f1: q * 1.5, q: 7, a: .008, d: .05, gain: .35 * B, p: this.samPan }); n.bubble = this.t + r.range(.05, .22); } if (samovar.fire > .1 && due('pop')) { this.burst(this.white, { f: r.range(1600, 5200), q: 3, a: .001, d: r.range(.006, .03), gain: .11 * samovar.fire * r(), p: this.samPan }); n.pop = this.t + r.range(.12, 1.5) / (samovar.fire + .3); }
-    if (stove?.isOpen && area === 'dining' && due('stovePop')) { this.burst(this.white, { f: r.range(1500, 4600), q: 3.2, a: .001, d: r.range(.006, .032), gain: .09 * stove.level * (.4 + .6 * r()), p: this.home }); n.stovePop = this.t + r.range(.14, .85); }
+    if (stove?.isOpen && area === 'dining' && due('stovePop')) { this.burst(this.white, { f: r.range(1500, 4600), q: 3.2, a: .001, d: r.range(.006, .032), gain: .09 * stove.level * (.4 + .6 * r()), p: this.home }); n.stovePop = this.t + r.range(.14, .85) / Math.max(1, stove.level); }
     const dawn = clamp((M.birds - 1) * 3); if (due('bird')) { if (r() < M.birds) this.bird(); if (r() < dawn * .5) this.bird(); n.bird = this.t + r.range(1.4, 5.5) * (1 - .62 * dawn); } // на заре поют все сразу
     if (due('cuckoo')) { if (r() < M.birds * .75) this.cuckoo(); n.cuckoo = this.t + r.range(26, 70); } if (due('cricket')) { if (r() < M.crickets) this.cricket(); n.cricket = this.t + r.range(.25, 1.1); } if (due('night')) { if ((M.crickets > .7 && M.birds < .3) || r() < dawn * .55) this.nightingale(); n.night = this.t + r.range(5, 13); } if (due('thunder')) { if (M.thunder > .5) this.thunder(); n.thunder = this.t + r.range(15, 38); } if (due('string')) { if (M.crickets > .7 && r() < .5) this.string(); n.string = this.t + r.range(140, 300); }
   }

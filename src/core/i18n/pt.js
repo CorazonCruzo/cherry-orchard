@@ -97,6 +97,7 @@ export const pt = {
       study: ['Acender o candeeiro de mesa', 'Apagar o candeeiro'],
     },
     clockTime: (h, m) => `O relógio marca ${h}:${m}`,
+    stoveAddLog: 'Pôr uma acha de bétula na salamandra',
     stoveClose: 'Fechar a porta da salamandra',
     stoveOpen: 'Abrir a fornalha e acender o lume',
     topSpinning: 'Segurar e puxar para trás — reimpulsionar o pião',

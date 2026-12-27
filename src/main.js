@@ -29,10 +29,11 @@ import { Interface } from './ui/interface.js';
 import { veil } from './ui/veil.js';
 import { U as ROOM } from './rooms/light.js';
 import { Rooms } from './rooms/index.js';
-import { STOVE_AT } from './rooms/dining.js';
+import { STOVE_AT, FIREWOOD_AT, KITCHEN_LAMP_AT, kitchenGlow } from './rooms/dining.js';
+import { R } from './rooms/materials.js';
 import { CLOCK_AT } from './rooms/study.js';
 import { HORSE_AT, HORSE_RY, TOP_AT, YULA_AT } from './rooms/nursery.js';
-import { room, opening } from './rooms/plan.js';
+import { room, opening, index as roomIndex } from './rooms/plan.js';
 import { releaseGeometry, releaseTextures } from './core/release.js';
 import { fuse, sides } from './core/fuse.js';
 import { frame } from './render/frame.js';
@@ -124,6 +125,13 @@ async function open() {
   pacedCompile([house, curtain, farewell]);
   await step(.42, 'отпираем комнаты'); const rooms = await new Rooms().build(breathe); scene.add(rooms.root, rooms.annex); atmosphere.rooms = rooms;
   await step(.48, 'зажигаем свет в доме');
+  // Кухонный фитиль горит и днём. У кухни уже есть свободный слот прямого света.
+  const kitchen = roomIndex('kitchen'), kitchenLamp = kitchenGlow(R);
+  rooms.groups.kitchen.add(kitchenLamp);
+  ROOM.uLampP.value[kitchen].set(...KITCHEN_LAMP_AT, kitchenLamp.userData.lit.value);
+  ROOM.uLampC.value[kitchen].set(3.6, 2.02, .81, 1);
+  ROOM.uLampO.value[kitchen].set(3.04, 10.62, .65, .36);
+  ROOM.uLampY.value[kitchen] = .80;
   pacedCompile([rooms.annex, ...Object.values(rooms.groups)]);
   await step(.55, 'сажаем сад'); const layout = plan(), orchard = await buildOrchard(layout, breathe, renderer, p => veil.progress(.55 + (p - .54) * .72)); scene.add(orchard); setTreeObstacles(orchard.userData.obstacles ?? []);
   pacedCompile([orchard]);
@@ -235,14 +243,29 @@ async function open() {
 
   for (const it of registry.items.values()) it.enabled = () => !rooms.area || looksOut();
   const inRoom = id => () => rooms.area === id;
+  rooms.stove.onLogLand = () => audio.stoveThrowLog();
+  stage.toggleStove = () => {
+    if (rooms.stove.throwing) return rooms.stove.isOpen;
+    const open = rooms.stove.toggle();
+    audio.stoveFire(open);
+    director.emit('item', { id: 'stove', open });
+    return open;
+  };
+  stage.addStoveLog = () => {
+    const wasOpen = rooms.stove.isOpen;
+    if (!rooms.stove.addLog()) return false;
+    if (!wasOpen) audio.stoveFire(true);
+    director.emit('item', { id: 'firewood', open: true });
+    return true;
+  };
   for (const q of Rooms.lampSpots) registry.item({ id: `lamp-${q.id}`, at: q.at, size: q.id === 'nursery' ? [.12] : [.24, .42, .24], reach: 7, enabled: inRoom(q.room), label: () => i18n.t.items.lamps[q.id][rooms.isLit(q.id) ? 1 : 0], act: () => director.lamp(undefined, q.id) });
   registry.item({ id: 'clock', at: [CLOCK_AT[0], 1.1, CLOCK_AT[2]], size: [.5, 2.2, .34], reach: 7, enabled: inRoom('study'), label: () => { const h = rooms.hour % 24, m = Math.floor(h % 1 * 60); return i18n.t.items.clockTime(Math.floor(h), String(m).padStart(2, '0')); }, act: () => audio.strike(((Math.round(rooms.hour) + 11) % 12) + 1) })
-    .item({ id: 'stove', at: [STOVE_AT[0] - .36, .62, STOVE_AT[1]], size: [.48, .92, .68], reach: 6.5, enabled: inRoom('dining'), label: () => rooms.stove?.isOpen ? i18n.t.items.stoveClose : i18n.t.items.stoveOpen, act: () => { const on = rooms.stove?.toggle(); audio.stoveFire(on); director.emit('item', { id: 'stove', open: on }); } })
+    .item({ id: 'stove', at: [STOVE_AT[0] - .36, .62, STOVE_AT[1]], size: [.48, .92, .68], reach: 6.5, enabled: inRoom('dining'), label: () => rooms.stove.isOpen ? i18n.t.items.stoveClose : i18n.t.items.stoveOpen, act: stage.toggleStove })
+    .item({ id: 'firewood', at: FIREWOOD_AT, size: [.42, .56, .50], reach: 6.5, enabled: inRoom('dining'), label: () => i18n.t.items.stoveAddLog, act: stage.addStoveLog })
     .item({ id: 'horse', at: [HORSE_AT[0], .52, HORSE_AT[2]], size: [.52, .96, 1.08], ry: HORSE_RY, reach: 6.8, enabled: () => rooms.area === 'nursery' && !rig.ride, label: () => i18n.t.horseCard.hintOutside, act: rockHorse })
     .item({ id: 'top', at: [TOP_AT[0], .06, TOP_AT[2]], size: [.24, .20, .24], reach: 6.5, enabled: () => rooms.area === 'nursery' && !rig.ride, label: () => rooms.top?.spinning ? i18n.t.items.topSpinning : i18n.t.items.topIdle, act: () => { rooms.top?.spin(); audio.spinTop(false, .55); director.emit('item', { id: 'top' }); } })
     .item({ id: 'yula', at: [YULA_AT[0], .09, YULA_AT[2]], size: [.24, .22, .24], reach: 6.5, enabled: () => rooms.area === 'nursery' && !rig.ride, label: () => rooms.yula?.spinning ? i18n.t.items.yulaAgain : i18n.t.items.yulaSpin, act: () => { rooms.yula?.spin(); audio.spinTop(true, .8); director.emit('item', { id: 'yula' }); } });
   rooms.onTopBounce = v => audio.woodKnock(v);
-  stage.toggleStove = () => { const on = rooms.stove?.toggle(); audio.stoveFire(on); return on; };
   stage.spinTop = () => { rooms.top?.spin(); audio.spinTop(false, .55); };
   stage.launchTop = (power, dx, dz) => { rooms.top?.launch(power, dx, dz); audio.spinTop(false, power); };
   stage.spinYula = () => { rooms.yula?.spin(); audio.spinTop(true, .8); };
@@ -310,7 +333,7 @@ async function open() {
     if (rig.moved > 7) return;
     mouse.x = e.clientX; mouse.y = e.clientY;
     const it = hit();
-    if (it) { it.act(); if (!/book|clock|stove|cupboard|blanket|bench|bough|horse|top|yula|win-/.test(it.id)) atmosphere.stir(); director.emit('touch', { id: it.id }); ui.hint(it.label()); stage.hintUntil = performance.now() + 1800; }
+    if (it) { it.act(); if (!/book|clock|stove|firewood|cupboard|blanket|bench|bough|horse|top|yula|win-/.test(it.id)) atmosphere.stir(); director.emit('touch', { id: it.id }); ui.hint(it.label()); stage.hintUntil = performance.now() + 1800; }
   });
 
   // ── Начальное состояние ──

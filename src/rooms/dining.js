@@ -3,12 +3,13 @@ import * as THREE from 'three';
 import { occupy, room, opening } from './plan.js';
 import { C, bar, run, frame, fielded, plane, onSheet, leg, V, put, tube, sheet, sawn, TAU, Kit, merge, mesh } from './kit.js';
 import { AT, CLOTH_AT } from './textures.js';
-import { lathe, MAHOGANY, GILT, BRASS, TARNISH, SILVER, COPPER, ball, diningChair, plainChair, table, tableRunner, picture, plate, plateStack, ovalPlatter, cup, teapot, decanter, glassware, jar, jug, blossomBranch, naturalCurtain, manorPortiere, manorRod, chain, flameGeo, chimney, rug } from './furnish.js';
-import { rng, damp } from '../core/util.js';
+import { lathe, MAHOGANY, GILT, BRASS, TARNISH, COPPER, ball, diningChair, plainChair, table, tableRunner, picture, plate, plateStack, ovalPlatter, cup, teapot, decanter, glassware, jar, jug, blossomBranch, naturalCurtain, manorPortiere, manorRod, chain, flameGeo, rug } from './furnish.js';
+import { rng, damp, smooth, tint } from '../core/util.js';
 
 const PI = Math.PI, r = rng(811);
 export const TABLE_AT = [2.62, 5.02], LAMP_AT = [2.35, 1.86, 5.05];
 export const STOVE_AT = [4.46, 7.66];
+export const FIREWOOD_AT = [4.37, .28, 6.935];
 
 function buffet(kit, x, z) { // старый четвертной дуб, строгий архитектурный карниз, заглублённая тёмная витрина, тонкие переплёты
   occupy(x, z - .26, 1.52, .54, { y1: 2.4 }); kit.at([x, 0, z], PI, () => {
@@ -125,16 +126,14 @@ function stove(kit, x, z, w, d, ceilH) {
   kit.at([x, 0, z], 0, () => {
     const tile = C('#ebe6d8'), plaster = C('#ded8c8'), bodyH = 2.58;
     // Цельное тело печи с нишей топки со стороны столовой (-x): ноль мелких накладных квадратиков → ноль ряби!
-    // Левый блок (выше топки), нижний цоколь, правая/задняя стенки вокруг углублённой топки (y = .45..0.73, z = -.12..+.14)
     kit.add('stoveTile', [
       // Цоколь и нижняя тумба до пода топки (0..0.45)
       bar(w + .04, .28, d + .04, [0, .14, 0], [0, 0, 0], .012),
       bar(w + .062, .050, d + .062, [0, .305, 0], [0, 0, 0], .014),
       bar(w, .14, d, [0, .39, 0], [0, 0, 0], .006),
-      // Стенки вокруг заглублённой камеры топки (y = .45..0.74): задняя часть + боковые столбики
-      bar(w - .24, .30, d, [.12, .595, 0], [0, 0, 0], .005),
-      bar(.26, .30, (d - .24) / 2, [-w / 2 + .13, .595, -(d + .24) / 4], [0, 0, 0], .005),
-      bar(.26, .30, (d - .24) / 2, [-w / 2 + .13, .595, (d + .24) / 4], [0, 0, 0], .005),
+      // Глубина камеры 33 см. За кирпичами остаётся место для швов.
+      bar(w - .33, .30, d, [.165, .595, 0], [0, 0, 0], .005),
+      ...[-1, 1].map(s => bar(.335, .30, (d - .316) / 2, [-w / 2 + .1675, .595, s * (d + .316) / 4], [0, 0, 0], .005)),
       // Основной верхний изразцовый массив от топки до карниза (0.73..2.58)
       bar(w, bodyH - .73, d, [0, (.73 + bodyH) / 2, 0], [0, 0, 0], .008),
       // Средний ордерный поясок и богатый ступенчатый изразцовый карниз (корона голландки)
@@ -150,17 +149,7 @@ function stove(kit, x, z, w, d, ceilH) {
       // Потолочная противопожарная распушка (утолщение у входа трубы в перекрытие)
       bar(w * .88, .075, d * .88, [.03, ceilH - .038, .03], [0, 0, 0], .012),
     ], plaster);
-    // Закопчённые стенки полой камеры топки (5 тонких плит вокруг открытой полости — дрова, угли и пламя свободно видны внутри!)
     kit.add('iron', [
-      bar(.016, .27, .25, [-w / 2 + .24, .595, 0], [0, 0, 0], 0),      // задняя стенка топки
-      bar(.24, .016, .25, [-w / 2 + .12, .462, 0], [0, 0, 0], 0),      // под топки
-      bar(.24, .016, .25, [-w / 2 + .12, .728, 0], [0, 0, 0], 0),      // свод топки
-      bar(.24, .27, .016, [-w / 2 + .12, .595, -.120], [0, 0, 0], 0),  // левая щёчка
-      bar(.24, .27, .016, [-w / 2 + .12, .595, .120], [0, 0, 0], 0),   // правая щёчка
-    ]);
-    // Чугунная рама топки, поддувало внизу (y=.20) и верхняя дверца вьюшки (y=2.04) с латунными обводами и ручками
-    kit.add('iron', [
-      put(frame([[-.030, .004], [-.030, .016], [0, .018], [.010, 0]], .24, .26), [-w / 2 - .006, .59, 0], [0, -PI / 2, 0]),
       // Дверца поддувала в цоколе с рельефной филёнкой
       put(bar(.16, .10, .012, [0, 0, 0], [0, 0, 0], .003), [-w / 2 - .022, .20, 0], [0, -PI / 2, 0]),
       put(bar(.11, .062, .006, [0, 0, .008], [0, 0, 0], .002), [-w / 2 - .022, .20, 0], [0, -PI / 2, 0]),
@@ -178,146 +167,395 @@ function stove(kit, x, z, w, d, ceilH) {
       ball(.0095, [-w / 2 - .036, .20, .052], 8),
       ball(.0095, [-w / 2 - .022, 2.04, .044], 8),
     ], TARNISH);
+  });
+  woodBasket(kit);
+  fireTools(kit);
+}
 
-    // ── Кованая усадебная дровница с колотыми берёзовыми поленьями и кочергой рядом с печью (у стены справа, -z от печи) ──
-    kit.at([.08, 0, -d / 2 - .34], 0, () => {
-      // Кованая ажурная люлька-дровница на изогнутых ножках
-      const ironG = [];
-      for (const sz of [-.17, .17]) {
-        ironG.push(
-          tube([[-.20, .30, sz], [-.18, .12, sz], [-.08, .055, sz], [.08, .055, sz], [.18, .12, sz], [.20, .30, sz]], .0075, 5, { steps: 12 }),
-          tube([[-.18, .006, sz], [-.11, .062, sz]], .008, 6),
-          tube([[.18, .006, sz], [.11, .062, sz]], .008, 6),
+// Ось полена — Z. Соседние грани и торцы делят один неровный контур,
+// но имеют собственные нормали. V всегда идёт вдоль волокон.
+function splitLog(radius, length, arc, seed) {
+  const rand = rng(seed), n = Math.ceil(arc * 3.6), du = rand(), dv = rand();
+  const offset = radius * (arc > 2.5 ? .44 : .59);
+  const profile = Array.from({ length: n + 1 }, (_, i) => {
+    const a = (PI - arc) / 2 + i * arc / n, r = radius * rand.range(.965, 1.025);
+    return [Math.cos(a) * r, Math.sin(a) * r, rand.range(-.002, .002)];
+  });
+  const rows = [0, .34, .69, 1].map(v => {
+    const line = ([x, y, chip]) => V(
+      x * (1 - .04 * v) + .002 * Math.sin(v * 5 + seed),
+      y * (1 + .036 * v) - offset + rand.range(-.0009, .0009),
+      length * (.5 - v) + chip + x * .052
+    );
+    return { heart: line([.001, .001, 0]), edge: profile.map(line) };
+  });
+  const strip = (count, width, pos) => sheet(count, 3, (u, v, i, j) => pos(rows[j], i), {
+    uv: (u, v) => [du + u * width / .40, dv + (1 - v) * length / .40],
+  });
+  const bark = strip(n, arc * radius, (row, i) => row.edge[i]);
+  const split = [
+    strip(1, radius, (row, i) => i ? row.edge[0] : row.heart),
+    strip(1, radius, (row, i) => i ? row.heart : row.edge[n]),
+  ];
+  for (const j of [0, 3]) {
+    const row = rows[j], pts = [row.heart, ...row.edge], face = new THREE.BufferGeometry().setFromPoints(pts);
+    const idx = [];
+    for (let i = 1; i <= n; i++) idx.push(...(j ? [0, i + 1, i] : [0, i, i + 1]));
+    face.setIndex(idx);
+    face.setAttribute('uv', new THREE.Float32BufferAttribute(pts.flatMap(p =>
+      [-3 + (p.x - row.heart.x) / radius, (p.y - row.heart.y) / radius]), 2));
+    face.computeVertexNormals();
+    split.push(face);
+  }
+  return { bark, split: merge(split) };
+}
+
+const IRON = C('#6e6a69'), EDGE = C('#91877d'), SOOT = C('#393432');
+function woodBasket(kit) {
+  const [x, , z] = FIREWOOD_AT;
+  occupy(x, z, .38, .46, { y1: .48 });
+  kit.at([x, 0, z], -PI / 2, () => {
+    const iron = [], pins = [];
+    // Две кованые полосы образуют люльку с отогнутыми наружу ножками.
+    for (const d of [-.119, .119]) {
+      iron.push(bar(.34, .021, .026, [0, .065, d]));
+      for (const s of [-1, 1]) {
+        const bow = pts => pts.map(([u, v]) => [s * u, v, d]);
+        iron.push(
+          tube(bow([[.10, .063], [.136, .05], [.161, .013], [.181, .009]]), .010, 6, { steps: 6 }),
+          tube(bow([[.125, .064], [.177, .094], [.208, .204], [.223, .301], [.245, .325], [.267, .314], [.265, .293], [.25, .296]]),
+            t => .011 - .006 * t, 6, { steps: 17 }),
+          tube(bow([[.177, .091], [.217, .116], [.249, .152], [.238, .184], [.213, .181], [.217, .163]]),
+            t => .007 - .003 * t, 5, { steps: 11 }),
+          bar(.039, .007, .034, [s * .178, .004, d], [0, 0, 0], .002)
         );
+        pins.push(ball(.009, [s * .146, .065, d + .011], 6));
       }
-      for (const sx of [-.17, -.08, 0, .08, .17]) {
-        const yy = sx === 0 ? .054 : Math.abs(sx) < .1 ? .070 : .135;
-        ironG.push(tube([[sx, yy, -.18], [sx, yy, .18]], .0055, 6));
-      }
-      // Высокая дуговая ручка для переноски дров и кочерга, прислонённая сбоку
-      ironG.push(
-        tube([[-.20, .29, 0], [-.14, .44, 0], [0, .48, 0], [.14, .44, 0], [.20, .29, 0]], .007, 5, { steps: 12 }),
-        tube([[-.22, .01, -.18], [-.20, .62, -.16]], .005, 6),
-        tube([[-.22, .01, -.18], [-.14, .015, -.18]], .005, 5),
-      );
-      kit.add('iron', ironG);
-      // Стопка колотых берёзовых поленьев: белая береста с тёмными чечевичками и тёплые светлые торцы древесины!
-      const logs = [
-        [0, .105, 0, .042, .04], [-.082, .118, .01, .038, -.08], [.084, .116, -.01, .040, .06],
-        [-.042, .176, .015, .038, .05], [.045, .174, -.012, .039, -.04],
-        [-.112, .184, .008, .034, .10], [.110, .188, -.005, .035, -.07],
-        [0, .236, .005, .037, -.03], [-.068, .242, -.01, .034, .08], [.066, .240, .012, .033, -.06],
-      ];
-      const barkG = [], splitG = [];
-      for (const [lx, ly, lz, rad, yaw] of logs) {
-        const len = .36;
-        // Полуцилиндр бересты (верхняя и боковая округлая сторона колотого полена)
-        const b = new THREE.CylinderGeometry(rad, rad * .96, len, 12, 1, true);
-        b.rotateX(PI / 2); b.rotateY(yaw); b.translate(lx, ly, lz);
-        barkG.push(b);
-        // Светлые свежеколотые торцы берёзы с обеих сторон
-        for (const s of [-1, 1]) {
-          const cap = new THREE.CircleGeometry(rad * .97, 12);
-          if (s < 0) cap.rotateY(PI);
-          cap.translate(0, 0, s * len / 2);
-          cap.rotateY(yaw); cap.translate(lx, ly, lz);
-          splitG.push(cap);
-        }
-      }
-      kit.add('paint', barkG, C('#dfd9cc'));
-      kit.add('raw', splitG, C('#d8be92'));
-    });
+    }
+    for (const s of [-1, 1]) {
+      iron.push(bar(.017, .014, .272, [s * .221, .290, 0]), bar(.018, .024, .269, [s * .155, .064, 0]));
+      pins.push(ball(.010, [s * .221, .290, .134], 6));
+    }
+    iron.push(tube([[-.215, .29, -.109], [-.191, .418, -.109], [-.104, .511, -.109], [0, .535, -.109],
+      [.104, .511, -.109], [.191, .418, -.109], [.215, .29, -.109]], .008, 7, { steps: 22 }));
+    kit.add('castIron', iron, IRON);
+    kit.add('castIron', bar(.321, .011, .267, [0, .079, 0]), SOOT);
+    kit.add('metal', pins, BRASS);
+    // Половинки чурбака лежат на плоскости раскола, выше идут четверти вразбежку.
+    const random = rng(471);
+    // X и Y подобраны по огибающим сколов. Наклон и длина зависят от seed выше.
+    const stack = [
+      [-.110, .109, .050, 3.10, .05], [-.001, .110, .055, 3.09, -.02], [.113, .112, .053, 3.12, -.05],
+      [-.147, .167, .062, 1.66, -1.7], [-.057, .165, .059, 2.66, -.21],
+      [.043, .160, .069, 1.76, 2.82], [.142, .191, .068, 1.67, 1.55],
+      [-.153, .230, .054, 2.98, .38], [-.024, .217, .061, 1.78, 2.29],
+      [.053, .233, .063, 2.28, -.55], [.156, .256, .055, 1.73, 2.24],
+      [-.088, .275, .066, 1.83, -.28], [-.009, .289, .063, 1.59, 2.96], [.092, .290, .062, 2.03, .40],
+      [-.048, .338, .056, 2.84, .19], [.046, .317, .048, 1.66, 1.22],
+    ];
+    for (const [lx, ly, rad, span, roll] of stack) {
+      const log = splitLog(rad, random.range(.308, .376), span, random.int(0, 999));
+      kit.tilt([lx, ly, random.range(-.03, .03)], [random.range(-.019, .019), random.range(-.025, .025), roll], () => {
+        const k = random.range(.86, 1.07) * (.80 + ly * 1.20);
+        kit.add('birchBark', log.bark, [k, k, k]);
+        kit.add('birchSplit', log.split, [k, k, k]);
+      });
+    }
   });
 }
 
-/** Живая топка голландской печи в столовой: открывающаяся чугунная дверца, берёзовые поленья внутри, тлеющие угли и живое пламя. */
-export function diningStoveLive(R) {
-  const [sx, sz] = STOVE_AT, w = .76;
-  const root = new THREE.Group(); root.name = 'топка печи';
-  root.position.set(sx - w / 2, .59, sz);
+// Стойка у левого края предтопочного листа. Щипцы, совок и кочерга висят на крюках.
+function fireTools(kit) {
+  kit.at([4.002, 0, 7.143], -PI / 2, () => {
+    const metal = [lathe([[0, 0], [.088, 0], [.093, .009], [.084, .016], [.041, .022], [.027, .038],
+      [.011, .053], [.009, .563], [.016, .574], [.009, .589], [0, .60]], 16), bar(.167, .012, .014, [0, .515, .026])];
+    const brass = [ball(.015, [0, .59, 0], 8)];
+    for (const x of [-.064, 0, .064]) {
+      metal.push(tube([[x, .516, .024], [x, .51, .055], [x, .519, .076], [x, .534, .078]], .004, 5),
+        put(new THREE.TorusGeometry(.017, .004, 5, 12), [x, .497, .060]));
+      brass.push(lathe([[.005, .395], [.009, .402], [.007, .417], [.007, .46], [.010, .472], [.005, .485]], 8).translate(x, 0, .060));
+    }
+    metal.push(
+      tube([[.064, .414, .060], [.064, .056, .060], [.050, .045, .059], [.034, .048, .058]], .005, 6),
+      tube([[.064, .11, .060], [.048, .093, .060], [.039, .094, .061]], .004, 5),
+      tube([[0, .412, .06], [0, .126, .06], [0, .087, .05]], .005, 6),
+      bar(.065, .083, .004, [0, .082, .054], [.22, 0, 0], .001),
+      bar(.065, .004, .027, [0, .04, .057]),
+      ...[-1, 1].flatMap(s => [
+        bar(.004, .083, .019, [s * .031, .082, .063], [.22, 0, 0], .001),
+        tube([[-.064, .409, .06], [-.064 + s * .011, .32, .06], [-.064, .245, .06], [-.064 - s * .018, .078, .06], [-.064 - s * .009, .051, .06]], .004, 5),
+      ])
+    );
+    brass.push(ball(.006, [-.064, .245, .062], 6));
+    kit.add('castIron', metal, EDGE);
+    kit.add('metal', brass, BRASS);
+  });
+  kit.at([4.08, .004, 7.66], -PI / 2, () => {
+    for (const [x, z, a] of [[-.212, .19, .7], [-.188, .21, -.18], [.111, .34, 1.2]]) {
+      const chip = splitLog(.008, .067, .94, Math.round(z * 100));
+      kit.tilt([x, .004, z], [0, a, PI], () => {
+        kit.add('birchBark', chip.bark);
+        kit.add('birchSplit', chip.split);
+      });
+    }
+    // Завиток бересты.
+    kit.add('birchBark', put(sheet(7, 1, (u, v) => V(.013 * Math.sin(u * 4.6), .013 * (1 - Math.cos(u * 4.6)), (v - .5) * .046),
+      { uv: (u, v) => [.32 + u * .16, .28 + v * .115] }), [-.236, .001, .253], [0, .54, 0]));
+  });
+}
 
-  // Петля дверцы на правом краю (z = +.118): при открытии дверца распахивается наружу в сторону консоли, полностью открывая пылающий огонь на всю столовую!
-  const hinge = new THREE.Group();
-  hinge.position.set(-.014, 0, .118);
-  const dk = new Kit();
-  dk.add('iron', [
-    bar(.012, .225, .215, [0, 0, -.108], [0, 0, 0], .003),
-    bar(.008, .165, .155, [-.007, 0, -.108], [0, 0, 0], .003),
-  ]);
-  dk.add('metal', [
-    put(new THREE.SphereGeometry(.012, 10, 8), [-.022, 0, -.195]),
-    bar(.014, .034, .010, [-.012, 0, -.195], [0, 0, 0], .002),
-  ], TARNISH);
-  hinge.add(dk.build('дверца топки', R));
-  root.add(hinge);
-
-  // Внутри камеры топки: колосниковые прутья, два обгорелых берёзовых полена, угли и языки пламени
-  const uFire = { value: .35 };
-  const insideK = new Kit();
-  insideK.add('raw', [
-    put(new THREE.CylinderGeometry(.026, .024, .18, 10), [.10, -.072, -.018], [.22, .35, PI / 2]),
-    put(new THREE.CylinderGeometry(.023, .021, .17, 10), [.12, -.058, .026], [-.25, -.42, PI / 2]),
-  ], C('#523a28'));
-  root.add(insideK.build('дрова в топке', R));
-
-  const emberM = R.stoveEmber(uFire);
-  const emberBed = mesh(put(new THREE.BoxGeometry(.20, .036, .19), [.11, -.104, 0]), emberM, { name: 'угли печи', cast: false });
-  root.add(emberBed);
-
-  const flameM = R.stoveFlame(uFire);
-  const flames = new THREE.Group();
-  for (const [fx, fz, fw, fh, ry] of [
-    [.085, 0, .11, .16, PI / 2],
-    [.115, -.042, .085, .135, PI / 2 + .32],
-    [.115, .042, .085, .13, PI / 2 - .30],
-    [.098, .012, .095, .15, PI / 2 + .65],
-  ]) {
-    const fg = new THREE.PlaneGeometry(fw, fh, 3, 6).translate(0, fh / 2, 0);
-    const fm = mesh(fg, flameM, { name: 'огонь печи', cast: false, receive: false });
-    fm.position.set(fx, -.088, fz); fm.rotation.y = ry; fm.renderOrder = 7;
-    flames.add(fm);
+// Все детали топки смотрят вдоль местной оси +Z в комнату.
+// Ноль по высоте — середина устья на 59 см от пола.
+function ironDoor(root, R) {
+  const jamb = new Kit(), panel = new Kit(), handle = new Kit();
+  const pinX = .161, pinZ = .036;
+  jamb.add('castIron', frame([[0, -.008], [0, .016], [.009, .023], [.014, .021],
+    [.020, .015], [.036, .016], [.040, .023], [.047, .024], [.053, .016], [.053, -.003]],
+    .262, .244), IRON);
+  jamb.add('castIron', frame([[0, .024], [.003, .026], [.006, .023]], .343, .326), EDGE);
+  jamb.add('metal', frame([[0, .024], [.002, .025], [.003, .024]], .35, .331), TARNISH);
+  for (const s of [-1, 1]) {
+    const y = s * .096;
+    // Два неподвижных ушка и средняя поворотная втулка на общем пальце.
+    for (const sign of [-1, 1]) jamb.add('castIron', [
+      bar(.032, .017, .025, [.17, y + sign * .024, .023]),
+      tube([[pinX, y + sign * .016, pinZ], [pinX, y + sign * .032, pinZ]], .011, 10)
+    ], EDGE);
+    jamb.add('metal', ball(.009, [pinX, y + .036, pinZ], 8), BRASS);
+    panel.add('castIron', [
+      tube([[pinX, y - .015, 0], [pinX, y + .015, 0]], .012, 10),
+      bar(.047, .021, .012, [.138, y, .004])
+    ], EDGE);
+    jamb.add('metal', ball(.005, [-.173, s * .15, .024], 6), TARNISH);
   }
-  root.add(flames);
+  // Литая филёнка с фасками, изнаночной отбортовкой и рельефным ромбом.
+  panel.add('castIron', [
+    bar(.302, .281, .017, [0, 0, -.003], [0, 0, 0], .006),
+    frame([[0, .005], [.004, .011], [.010, .014], [.017, .012], [.023, .005]], .244, .224),
+    put(frame([[0, .011], [.006, .017], [.013, .014], [.017, .009]], .205, .185), [0, 0, 0], [0, PI, 0])
+  ], IRON);
+  panel.add('castIron', frame([[0, .008], [.004, .012], [.006, .009]], .235, .215), EDGE);
+  const diamond = (size, depth, z) => put(bar(size, size, depth, [0, 0, 0], [0, 0, 0], .003),
+    [0, .023, z], [0, 0, PI / 4]);
+  panel.add('castIron', diamond(.111, .008, .008), EDGE);
+  panel.add('castIron', diamond(.093, .007, .012), SOOT);
+  panel.add('metal', diamond(.085, .003, .015), TARNISH);
+  panel.add('castIron', diamond(.078, .006, .018), IRON);
+  for (let i = 0; i < 8; i++) {
+    const a = i * PI / 4, l = i % 2 ? .012 : .018;
+    panel.add('castIron', put(new THREE.SphereGeometry(1, 7, 4),
+      [Math.sin(a) * l * 1.25, .023 + Math.cos(a) * l * 1.25, .021], [0, 0, -a], [.006, .98 * l, .005]), EDGE);
+  }
+  panel.add('metal', ball(.010, [0, .023, .025], 9), BRASS);
+  for (const s of [-1, 1]) for (const t of [-1, 1]) {
+    panel.add('metal', ball(.005, [s * .111, t * .100, .009], 6), BRASS);
+    panel.add('castIron', tube([[s * .067, .021, .007], [s * .088, .021, .009], [s * .101, .035, .009],
+      [s * .093, .052, .009], [s * .081, .047, .009], [s * .084, .040, .009]].map(([a, b, c]) => [a, .021 + t * (b - .021), c]),
+      f => .004 - .002 * f, 5, { steps: 10 }), EDGE);
+  }
+  // Прорезная накладка нижнего воздухозаборника над тёмным углублением.
+  const vent = new THREE.Shape();
+  vent.moveTo(-.079, -.094); vent.lineTo(.079, -.094); vent.lineTo(.079, -.064);
+  vent.lineTo(-.079, -.064); vent.closePath();
+  for (let i = -4; i <= 4; i++) {
+    const x = .016 * i, hole = new THREE.Path();
+    hole.moveTo(x - .004, -.088); hole.lineTo(x - .004, -.072);
+    hole.quadraticCurveTo(x, -.067, x + .004, -.072); hole.lineTo(x + .004, -.088); hole.closePath();
+    vent.holes.push(hole);
+  }
+  panel.add('castIron', bar(.163, .034, .003, [0, -.079, .007]), C('#180f0e'));
+  panel.add('castIron', sawn(vent, .006, 3, .0008).translate(0, 0, .011), EDGE);
+  // Поворотная рукоять входит под вынос неподвижного крюка слева.
+  jamb.add('castIron', [bar(.013, .042, .052, [-.185, .002, .039]), bar(.025, .010, .016, [-.178, .014, .063])], EDGE);
+  handle.add('castIron', bar(.092, .013, .012, [-.015, 0, .017]), EDGE);
+  handle.add('metal', [
+    tube([[0, 0, .003], [0, 0, .024]], .010, 10),
+    tube([[.025, 0, .019], [.025, 0, .045]], .006, 8),
+    put(lathe([[0, 0], [.012, .004], [.014, .014], [.009, .024], [0, .027]], 12), [.025, 0, .04], [PI / 2, 0, 0])
+  ], BRASS);
+  const hinge = new THREE.Group(), door = panel.build('дверца топки', R);
+  const latch = handle.build('защёлка дверцы топки', R);
+  hinge.position.set(pinX, 0, pinZ);
+  door.position.x = -pinX;
+  latch.position.set(-.119, 0, 0);
+  door.add(latch); hinge.add(door);
+  root.add(jamb.build('рама дверцы топки', R), hinge);
+  return { hinge, latch };
+}
 
-  // Тёплый живой отсвет очага на предтопочном латунном листе и паркете (без добавления 4-го THREE.PointLight — 0 перекомпиляций шейдеров!)
-  const hearthGlowM = new THREE.ShaderMaterial({
+// Поленья, угли и кладка меняют оттенок вместе с тягой. Параметры жара
+// запекаются в цвета вершин до объединения в одну сетку.
+function firebox(root, R, uFire) {
+  const rand = rng(311), hot = [], grate = [];
+  const brick = g => hot.push(tint(g, rand.range(.49, 1), 0, 1));
+  for (let i = 0; i < 5; i++) {
+    const y = -.104 + i * .053;
+    for (let j = 0; j < 3 + (i % 2); j++) {
+      const a = Math.max(0, j - .5 * (i % 2)), b = Math.min(3, j + 1 - .5 * (i % 2));
+      brick(bar(.100 * (b - a) - .002, .051, .019, [(a + b - 3) * .05, y, -.304], [0, 0, 0], .002));
+      for (const s of [-1, 1]) {
+        brick(bar(.018, .051, .098 * (b - a) - .002, [s * .145, y, -(a + b) * .049], [0, 0, 0], .002));
+      }
+    }
+  }
+  // Под и свод, перевязка кладки. Тёмные швы не просвечивают белым изразцом.
+  for (const y of [-.128, .135]) grate.push(bar(.3, .014, .312, [0, y, -.155]));
+  for (const s of [-1, 1]) grate.push(bar(.008, .27, .312, [s * .154, 0, -.155]));
+  grate.push(bar(.304, .27, .010, [0, 0, -.317]));
+  for (let j = -5; j <= 5; j++) grate.push(bar(.014, .018, .28, [j * .024, -.101, -.146], [0, 0, 0], .002));
+  for (const z of [-.259, -.028]) grate.push(bar(.27, .016, .023, [0, -.114, z]));
+  root.add(mesh(merge(grate), R.iron, { name: 'колосник', cast: false }));
+  for (let j = 0; j < 7; j++) for (let i = -3; i <= 3; i++) {
+    const x = i * .035 + rand.range(-.007, .007), z = -.026 - j * .038 + rand.range(-.006, .006);
+    const coal = put(new THREE.IcosahedronGeometry(rand.range(.020, .029), 0), [x, rand.range(-.091, -.078), z],
+      [rand(), rand(), rand()], [1.08, rand.range(.52, .85), 1.18]);
+    hot.push(tint(coal, rand.range(.45, 1.45), 0, 0));
+  }
+  for (const [x, y, z, span, roll, yaw] of [
+    [-.046, -.057, -.14, .237, .43, .31], [.044, -.058, -.14, .244, -.41, -.28],
+    [.006, -.025, -.155, .213, .92, 1.32]
+  ]) {
+    const log = splitLog(.038, span, 2.9, rand.int(1, 1000));
+    hot.push(tint(put(log.bark, [x, y, z], [.06, yaw, roll]), .61, 1, 0),
+      tint(put(log.split, [x, y, z], [.06, yaw, roll]), .87, 1, 0));
+    // Узкая яркая кайма в месте, где тлеющая кора отходит от древесины.
+    hot.push(tint(put(tube([[-.036, -.012, -span * .49], [-.035, -.011, 0], [-.035, -.012, span * .48]], .0022, 4),
+      [x, y, z], [.06, yaw, roll]), 1.72, 0, 0));
+  }
+  root.add(mesh(merge(hot), R.stoveEmber(uFire), { name: 'угли печи', cast: false }));
+
+  const tongues = [];
+  function layer(x, y, z, w, h, yaw, id) {
+    const g = put(new THREE.PlaneGeometry(w, h, 1, id > 9 ? 1 : 6), [x, y + h / 2, z], [0, yaw, 0]);
+    const uv = g.attributes.uv;
+    for (let i = 0; i < uv.count; i++) uv.setX(i, id + .001 + .998 * uv.getX(i));
+    tongues.push(g);
+  }
+  layer(-.055, -.078, -.178, .147, .185, .35, 1);
+  layer( .040, -.078, -.225, .171, .193, -.53, 2);
+  layer( .006, -.073, -.119, .129, .174, .98, 3);
+  layer( .073, -.074, -.107, .107, .146, -.72, 4);
+  layer(-.073, -.067, -.066, .106, .144, .42, 5);
+  layer( .020, -.075, -.059, .155, .124, -.06, 6);
+  for (let i = 0; i < 18; i++) {
+    layer(rand.range(-.105, .105), -.061, rand.range(-.18, -.024), rand.range(.002, .005), rand.range(.004, .009), 0, 10 + i);
+  }
+  const fire = mesh(merge(tongues), R.stoveFlame(uFire), { name: 'огонь печи', cast: false, receive: false });
+  fire.renderOrder = 7;
+  root.add(fire);
+}
+
+// Неровный свет у порога топки с тенью от нижнего края дверцы.
+function hearthLight() {
+  const material = new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
     uniforms: { uGlow: { value: 0 }, uTime: { value: 0 } },
-    vertexShader: 'varying vec2 vU; void main(){ vU = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
+    vertexShader:'varying vec2 vU; void main(){ vU = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
     fragmentShader: /* glsl */`varying vec2 vU; uniform float uGlow, uTime;
       void main(){
-        vec2 p = (vU - vec2(.82, .5)) * vec2(1.45, 2.0);
+        float z = 1. - vU.y;
+        vec2 p = vec2((vU.x - .5) * 2.1 / (.55 + .49*z), z);
         float d = length(p);
-        float a = smoothstep(1.0, .05, d) * smoothstep(.98, .72, vU.x);
-        float flick = .86 + .14 * sin(uTime * 11.3) + .06 * sin(uTime * 19.7);
-        vec3 col = mix(vec3(.95, .28, .04), vec3(1.15, .58, .14), smoothstep(.65, .05, d));
-        gl_FragColor = vec4(col * a * a * uGlow * .55 * flick, 1.);
+        float a = (1.-smoothstep(.03,1.,d)) * smoothstep(.015,.16,z);
+        float flick = .86 + .11*sin(uTime*11.3) + .06*sin(uTime*19.7 + p.x*4.);
+        vec3 col = mix(vec3(.92,.18,.02),vec3(1.3,.48,.09),1.-smoothstep(.08,.77,d));
+        gl_FragColor = vec4(col * a * uGlow * .24 * flick,1.);
       }`,
   });
-  const hearthGlow = mesh(put(new THREE.PlaneGeometry(.95, .92), [-.44, -.584, 0], [-PI / 2, 0, 0]), hearthGlowM, { name: 'отсвет печи', cast: false, receive: false });
-  hearthGlow.renderOrder = 6;
-  root.add(hearthGlow);
+  const glow = mesh(put(new THREE.PlaneGeometry(1.14, 1.05), [0, -.582, .525], [-PI / 2, 0, 0]),
+    material, { name: 'отсвет печи', cast: false, receive: false });
+  glow.renderOrder = 6;
+  return glow;
+}
 
-  let open = false, fireGoal = .25, doorA = 0, fire = .25;
+/** Полено поднимается над щипцами, обходит угол печи и входит торцом в устье. */
+function movingLog(R) {
+  const log = splitLog(.045, .232, 2.26, 139), kit = new Kit();
+  kit.add('birchBark', log.bark); kit.add('birchSplit', log.split);
+  return kit.build('берёзовое полено', R, { quiet: ['birchBark', 'birchSplit'] });
+}
+
+export function diningStoveLive(R) {
+  const [sx, sz] = STOVE_AT, front = sx - .38;
+  const root = new THREE.Group(); root.name = 'топка печи';
+  root.position.set(front, .59, sz); root.rotation.y = -PI / 2;
+  const { hinge, latch } = ironDoor(root, R);
+  const spill = R.castIron.userData.uniforms.uHearth.value;
+  spill.set(front + .04, .57, sz, 0);
+  const uFire = { value: .22 }, hearth = hearthLight(), inside = new THREE.Group();
+  firebox(inside, R, uFire);
+  const log = movingLog(R), fresh = log.clone();
+  // У полена в топке свои коэффициенты материала. Карты и программы общие со стопкой.
+  for (const m of fresh.children) {
+    const source = m.material;
+    m.material = source.clone();
+    m.material.onBeforeCompile = source.onBeforeCompile;
+    m.material.customProgramCacheKey = source.customProgramCacheKey;
+  }
+  const start = V(FIREWOOD_AT[2] - sz + .014, -.220, front - FIREWOOD_AT[0] + .046);
+  // В топке полено опирается на поперечное и на ближний конец нижнего.
+  const rest = V(0, .032, -.144), pitch = .42;
+  const path = new THREE.CatmullRomCurve3([start, V(-.725, .079, -.057), V(-.50, .195, .225),
+    V(-.20, .174, .31), V(-.015, .063, .203), V(.002, .043, .044), rest]);
+  const flightTime = 1.19, burnTime = 13;
+  log.position.copy(start); log.rotation.z = -.22;
+  fresh.position.copy(rest); fresh.visible = false;
+  inside.add(fresh); root.add(inside, hearth, log);
+  inside.visible = hearth.visible = false;
+  let open = false, door = 0, bolt = 0, flight = 0, heat = 0;
   return {
     group: root,
     get isOpen() { return open; },
-    get level() { return fire; },
-    toggle() {
-      open = !open;
-      fireGoal = open ? 1.0 : .22;
-      return open;
+    get level() { return uFire.value; },
+    get throwing() { return flight > 0; },
+    toggle() { this.setOpen(!open); return open; },
+    setOpen(v) { if (!flight || v) open = !!v; },
+    addLog() {
+      if (flight) return false;
+      open = true;
+      flight = flightTime;
+      log.position.copy(start);
+      log.rotation.set(0, 0, -.22);
+      log.visible = true;
+      return true;
     },
-    setOpen(v) { open = !!v; fireGoal = open ? 1.0 : .22; },
     update(dt, t) {
-      doorA = damp(doorA, open ? 1.56 : 0, 5.5, dt);
-      fire = damp(fire, fireGoal, open ? 2.4 : 1.4, dt);
-      hinge.rotation.y = doorA;
-      uFire.value = fire;
-      flames.visible = fire > .06 && doorA > .04;
-      hearthGlow.visible = fire > .06 && doorA > .04;
-      hearthGlowM.uniforms.uGlow.value = fire * Math.min(1, doorA * 1.4);
-      hearthGlowM.uniforms.uTime.value = t;
+      bolt = damp(bolt, open || door > .04 ? 1 : 0, 16, dt);
+      latch.rotation.z = 1.27 * bolt;
+      door = damp(door, open && bolt > .77 ? 1 : 0, 6.7, dt);
+      hinge.rotation.y = 1.47 * door;
+      heat = Math.max(0, heat - dt);
+      if (flight) {
+        flight = Math.max(0, flight - dt);
+        const k = 1 - flight / flightTime;
+        path.getPoint(smooth(0, 1, k), log.position);
+        const swing = Math.sin(k * TAU), tilt = pitch * smooth(.79, 1, k);
+        log.rotation.set(.27 * swing + tilt, .38 * swing + .14 * k, -.22 + 2.30 * k, 'YXZ');
+        if (!flight) {
+          log.visible = false;
+          fresh.visible = true;
+          fresh.rotation.copy(log.rotation);
+          heat = burnTime;
+          this.onLogLand?.();
+        }
+      }
+      const draft = smooth(0, burnTime - .85, heat);
+      const level = open ? 1 + .72 * draft : .22;
+      uFire.value = damp(uFire.value, level, heat > burnTime - .45 ? 12 : 2.9, dt);
+      if (fresh.visible) {
+        const char = 1 - smooth(.12, burnTime, heat);
+        fresh.scale.set(1 - .20 * char, 1 - .20 * char, 1);
+        fresh.rotation.x = pitch - .02 * char;
+        fresh.position.y = rest.y - .007 * char;
+        for (const m of fresh.children) {
+          m.material.color.setScalar(.06 + .94 * (1 - char) ** 2);
+          m.material.emissive.setRGB(.087, .019, .002).multiplyScalar(uFire.value * (1 - .66 * char));
+        }
+      }
+      inside.visible = hearth.visible = door > .007;
+      spill.w = uFire.value * Math.min(1, door * 1.6);
+      hearth.material.uniforms.uGlow.value = spill.w;
+      hearth.material.uniforms.uTime.value = t;
     },
   };
 }
@@ -338,7 +576,17 @@ export function buildDining(kit) {
       fr.push(sheet(1, 1, (u, v) => V(x0 + s * .002 * v, y0 - v * .026, fz + (u - .5) * .0045), { up: false }));
     }
     kit.add('cloth', fr, C('#dfd6c0'));
-    kit.at([.02, .772, .01], 0, () => { kit.add('china', lathe([[0, 0], [.044, 0], [.050, .010], [.066, .070], [.058, .130], [.034, .168], [.036, .190], [.048, .204], [.045, .204], [.030, .170]], 28, { smoothPts: 18 }), C('#7f98a6')); blossomBranch(kit, [0, .14, 0], 41, { h: .50, n: 5 }); }); cup(kit, [-.46, .772, .10], { tea: 1, spoon: true }); kit.tilt([.36, .7745, -.12], [0, .5, 0], () => kit.add('print', onSheet(put(plane(.20, .145, 0, 0, 0, false), [0, 0, 0], [-PI / 2, 0, 0]), AT.letter))); kit.add('china', [[.12, .05], [.20, -.06], [-.10, .09], [.16, .13]].map(([x, z], i) => put(sheet(3, 3, (u, v) => V((u - .5) * .016 * Math.sin(v * 2.6 + .3), .002 * (u - .5) ** 2, (v - .5) * .018), { up: true }), [x, .7735, z], [0, i * 1.7, 0])), C('#f2e8e4')); });
+    kit.at([.02, .772, .01], 0, () => {
+      // Сизая глазурь, слегка отогнутый венчик и узкая золотая отводка.
+      kit.add('china', lathe([[0, 0], [.042, 0], [.044, .004], [.043, .010], [.055, .030],
+        [.066, .066], [.065, .102], [.058, .130], [.039, .156], [.034, .172], [.036, .190],
+        [.047, .200], [.048, .204], [.044, .205], [.032, .192], [.030, .170], [.041, .142]],
+        36, { smoothPts: 24 }), C('#829fae'));
+      kit.add('metal', lathe([[.0476, .200], [.0486, .202], [.0482, .204]], 36), GILT);
+      kit.add('china', put(new THREE.CircleGeometry(.034, 24), [0, .159, 0], [-PI / 2, 0, 0]), C('#394d50'));
+      blossomBranch(kit, [0, .14, 0], 41, { h: .50, n: 5, petalLight: 1.18 });
+    });
+    cup(kit, [-.46, .772, .10], { tea: 1, spoon: true }); kit.tilt([.36, .7745, -.12], [0, .5, 0], () => kit.add('print', onSheet(put(plane(.20, .145, 0, 0, 0, false), [0, 0, 0], [-PI / 2, 0, 0]), AT.letter))); kit.add('china', [[.12, .05], [.20, -.06], [-.10, .09], [.16, .13]].map(([x, z], i) => put(sheet(3, 3, (u, v) => V((u - .5) * .016 * Math.sin(v * 2.6 + .3), .002 * (u - .5) ** 2, (v - .5) * .018), { up: true }), [x, .7735, z], [0, i * 1.7, 0])), C('#f2e8e4')); });
   for (const [x, z, a] of [[-.42, -.80, .10], [.46, -.74, -.08], [.30, .86, PI + .12], [-1.13, .02, PI / 2 + .34]]) { diningChair(kit, tx + x, tz + z, a); occupy(tx + x, tz + z, .44, .46, { ry: a, y0: .36, y1: .48, walk: false }); } diningChair(kit, 4.38, 6.26, -PI / 2 + .05); occupy(4.38, 6.26, .46, .44, { y0: .36, y1: .48, walk: false });
   // зеркало и устойчивый 4-ногий ампирный консольный столик красного дерева (свободный зазор до голландской печи!)
   kit.at([3.22, 0, R.z1 - .048], PI, () => {
@@ -408,46 +656,185 @@ export function buildDining(kit) {
     });
   }
 }
-/** Лампа на цепях: латунный обод, молочный купол, противовес. Строго соосна центру потолочной розетки-плафона (2.35, 3.30, 5.05). */
-export function diningLamp(kit, glow) {
-  const [x, y, z] = LAMP_AT, ceilH = room('dining').h, top = ceilH - .056;
-  kit.at([x, 0, z], 0, () => {
+/** Горелка обеих ламп. За ноль взят стык резервуара и галереи, огонь на 5 см выше. */
+function lampBurner(kit, kitchen) {
+  const brass = [], gold = C('#d5ab61');
+  // У кухонной лампы гладкий бачок, у столовой чеканные дольки и нижняя шишечка.
+  brass.push(kitchen
+    ? lathe([[0, -.124], [.019, -.119], [.027, -.106], [.066, -.095], [.080, -.079], [.084, -.062], [.082, -.042], [.072, -.030], [.040, -.022], [.033, -.011]], 28)
+    : lathe([[0, -.157], [.012, -.149], [.016, -.138], [.013, -.127], [.027, -.120], [.032, -.110], [.058, -.100], [.080, -.085], [.088, -.068], [.089, -.053], [.082, -.038], [.065, -.029], [.042, -.023], [.033, -.011]], 48,
+      { shape: (a, t, p) => 1 + .048 * Math.cos(12 * a) * Math.max(0, 1 - ((p.y + .092) / .031) ** 2) }));
+  const belt = kitchen ? .084 : .089;
+  kit.add('metal', lathe([[belt - .003, -.069], [belt + .003, -.066], [belt + .003, -.055], [belt - .003, -.052]], 32), TARNISH);
+  brass.push(
+    lathe([[belt + .002, -.065], [belt + .005, -.063], [belt + .005, -.059], [belt + .002, -.057]], 32),
+    lathe([[.032, -.018], [.041, -.014], [.047, -.009], [.047, -.005], [.023, -.004], [.018, .014], [.010, .022], [0, .022]], 28),
+    lathe([[.038, .013], [.048, .013], [.049, .017], [.046, .020], [.040, .020], [.038, .013]], 32),
+  );
+  // Сквозные арочки между двумя поясами. Тёмная втулка фитиля видна через просветы.
+  const arch = tube([[-.011, -.006, .043], [-.009, .009, .044], [-.005, .014, .045], [.005, .014, .045], [.009, .009, .044], [.011, -.006, .043]], .0025, 4, { caps: false });
+  for (let i = 0; i < 12; i++) brass.push(arch.clone().rotateY(i * TAU / 12));
+  kit.add('metal', brass, BRASS);
+  kit.add('metal', lathe([[.009, .021], [.008, .028], [0, .028]], 10), C('#36261e'));
+  // Рифлёная головка на оси регулятора фитиля.
+  kit.at([0, -.006, 0], kitchen ? 4.51 : 2.98, () => {
+    kit.add('metal', tube([[0, 0, .030], [0, 0, .097]], .0034, 6), TARNISH);
     kit.add('metal', [
-      // У кольца и пояска общий шаг, кратное четырём число секторов совмещает вершины. Полное сечение сохраняет блик на латунном канте.
-      put(new THREE.TorusGeometry(.232, .0075, 10, 52), [0, y + .012, 0], [PI / 2, 0, 0]),
-      put(lathe([[.232, -.004], [.240, .012], [.232, .026]], 52), [0, y, 0]),
-      // Центральный керосиновый резервуар и горелка
-      lathe([[0, y - .150], [.012, y - .144], [.022, y - .128], [.018, y - .112], [.062, y - .092], [.080, y - .062], [.074, y - .034], [.040, y - .018], [.030, y - .006], [.030, y + .010]], 28, { smoothPts: 18 }),
-      // Коптилка-зонтик над ламповым стеклом (замкнутая двусторонняя оболочка с правильными наружными нормалями!)
-      lathe([[0, y + .420], [.034, y + .418], [.064, y + .403], [.070, y + .405], [.062, y + .422], [.032, y + .440], [.010, y + .445], [.008, y + .454], [0, y + .456]], 26),
-      // Точёный латунный противовес с верхним и нижним подвесными колечками
-      lathe([[0, y + .856], [.012, y + .862], [.034, y + .880], [.040, y + .910], [.030, y + .940], [.012, y + .954], [0, y + .960]], 16),
-      put(new THREE.TorusGeometry(.012, .0026, 4, 10), [0, y + .966, 0]),
-      put(new THREE.TorusGeometry(.012, .0026, 4, 10), [0, y + .850, 0]),
-      // Потолочная латунная чашечка-розетка (вывернута наружу, плотно сидит прямо на центральном шишечке лепной розетки!)
-      lathe([[0, top - .048], [.009, top - .046], [.014, top - .038], [.026, top - .026], [.048, top - .012], [.054, top + .012], [0, top + .012]], 18),
-      put(new THREE.TorusGeometry(.012, .0028, 4, 10), [0, top - .054, 0]),
-      // 3 изогнутых держателя резервуара + 3 латунных ушка на ободе под цепи (строго 120° вокруг оси (0, y, 0))
-      ...[0, 1, 2].flatMap(i => {
-        const a = i * TAU / 3 + .4, sa = Math.sin(a), ca = Math.cos(a);
-        return [
-          tube([[sa * .070, y - .060, ca * .070], [sa * .150, y - .076, ca * .150], [sa * .205, y - .030, ca * .205], [sa * .234, y + .010, ca * .234]], .0052, 5, { steps: 14, caps: false }),
-          put(new THREE.TorusGeometry(.0095, .0024, 4, 9), [sa * .236, y + .022, ca * .236], [0, a + PI / 2, 0]),
-        ];
-      }),
-    ], BRASS);
-    for (let i = 0; i < 3; i++) {
-      const a = i * TAU / 3 + .4;
-      kit.add('metal', chain(V(Math.sin(a) * .236, y + .028, Math.cos(a) * .236), V(Math.sin(a) * .018, y + .858, Math.cos(a) * .018)), TARNISH);
-    }
-    kit.add('metal', chain(V(0, y + .970, 0), V(0, top - .056, 0)), TARNISH);
-    kit.add('glass', chimney([0, y - .004, 0], 1.12));
-    kit.add('metal', tube([[0, y + .452, 0], [0, y + .856, 0]], .0022, 6), TARNISH);
-    glow.shade.push(put(lathe([[.228, .016], [.226, .030], [.210, .075], [.176, .125], [.128, .168], [.082, .196], [.052, .212], [.046, .222], [.050, .230]], 64, { smoothPts: 16, shape: (a, t) => 1 + .018 * Math.cos(a * 18) * (1 - t) }), [x, y, z]));
-    glow.flame.push(flameGeo([x, y + .004, z], 1.25));
+      put(lathe([[0, -.009], [.007, -.007], [.015, -.003], [.016, .001], [.014, .004], [.006, .002], [0, .002]], 24, { shape: a => 1 + .065 * Math.cos(12 * a) }), [0, 0, .096], [PI / 2, 0, 0]),
+      ball(.004, [0, 0, .099], 6),
+    ], gold);
   });
 }
+
+// Удлинённые звенья перекрываются на толщину проволоки и поочерёдно повёрнуты на четверть оборота.
+function lampChain(a, b) {
+  const axis = b.clone().sub(a), length = axis.length(), links = chain(V(), V(0, length, 0), .022);
+  const q = new THREE.Quaternion().setFromUnitVectors(V(0, 1, 0), axis.normalize());
+  return links.map((g, i) => {
+    const y = length * (i + .5) / links.length;
+    return g.translate(0, -y, 0).scale(1, 1.63, 1).translate(0, y, 0).applyQuaternion(q).translate(a.x, a.y, a.z);
+  });
+}
+
+// Колба расширяется над огнём. Тонкая отбортовка наверху ловит блик окна.
+function lampChimney(h, sides) {
+  return lathe([
+    [.038, .014], [.044, .027], [.052, .043], [.056, .059], [.056, .074], [.052, .092],
+    [.044, .111], [.036, .132], [.031, .155], [.029, .185], [.028, .245],
+    [.029, h - .023], [.031, h - .007], [.033, h - .003], [.032, h], [.029, h], [.028, h - .003],
+  ], sides);
+}
+
+// Два сужающихся отблеска окна. Полоски блестят вместе с полированными деталями
+// и видны только с лицевой стороны стекла.
+function glassGlints(kit, h, angle, kitchen = false) {
+  const glint = (points, width, offset = 0) => {
+    const colors = [];
+    const g = sheet(2, points.length - 1, (u, v, i, j) => {
+      const [radius, y, turn] = points[j], k = Math.sin(PI * v);
+      const a = angle + turn + offset + (.5 - u) * width * (.06 + .94 * k) / radius;
+      const light = (.70 + k * (i === 1 ? 1.25 : .18)) * (kitchen ? 8 : 1);
+      colors.push(.86 * light, .97 * light, 1.12 * light);
+      return V(Math.sin(a) * (radius + .0003), y, Math.cos(a) * (radius + .0003));
+    });
+    return g.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  };
+  kit.add(kitchen ? 'china' : 'metal', [
+    glint([[.047, .033, .08], [.052, .043, .03], [.056, .059, -.04], [.056, .074, -.08], [.052, .092, -.09], [.044, .111, -.06], [.036, .132, 0]], kitchen ? .0028 : .0058),
+    glint([[.0286, h - .072, .01], [.0288, h - .050, -.01], [.029, h - .023, -.02], [.031, h - .007, -.06], [.033, h - .003, -.14]], .0045),
+    glint([[.0288, h - .042, 0], [.029, h - .023, -.02], [.031, h - .007, -.06]], .0016, .19),
+  ]);
+}
+
+/** Подъёмная лампа столовой. Ось проходит сквозь центр лепной розетки. */
+export function diningLamp(kit, glow) {
+  const [x, y, z] = LAMP_AT, top = room('dining').h - .056 - y;
+  kit.at(LAMP_AT, 0, () => {
+    lampBurner(kit, false);
+    glassGlints(kit, .381, -2.95);
+    kit.add('metal', [
+      // Глубокий обод с завальцованным краем и латунная корона у горловины.
+      lathe([[.229, .098], [.225, .086], [.229, .080], [.237, .078], [.243, .083], [.243, .088], [.239, .092], [.239, .102], [.235, .105], [.229, .101], [.229, .098]], 52),
+      lathe([[.050, .275], [.060, .277], [.061, .282], [.055, .285], [.053, .294], [.058, .298], [.057, .303], [.047, .304], [.045, .301], [.045, .279], [.050, .275]], 32),
+      // Коптилка над трубой. Зазор выпускает нагретый воздух.
+      lathe([[0, .420], [.034, .418], [.064, .403], [.070, .405], [.062, .422], [.032, .440], [.010, .445], [.008, .454], [0, .456]], 24),
+      lathe([[0, .835], [.025, .843], [.027, .852], [.018, .861], [.034, .880], [.040, .910], [.030, .940], [.012, .954], [0, .960]], 18),
+      put(new THREE.TorusGeometry(.012, .003, 4, 10), [0, .966, 0]),
+      lathe([[0, top - .048], [.010, top - .046], [.014, top - .038], [.026, top - .026], [.048, top - .012], [.054, top + .012], [0, top + .012]], 20),
+      put(new THREE.TorusGeometry(.012, .003, 4, 10), [0, top - .054, 0]),
+    ], BRASS);
+    for (let i = 0; i < 3; i++) kit.at([0, 0, 0], i * TAU / 3 + .55, () => {
+      kit.add('metal', [
+        tube([[0, -.061, .089], [0, -.060, .148], [0, -.030, .186], [0, .051, .212], [0, .084, .233]], .0054, 6, { steps: 12, caps: false }),
+        tube([[0, .039, .208], [0, .010, .185], [0, .009, .162], [0, -.013, .156], [0, -.020, .172], [0, -.011, .181], [0, -.004, .175]], .0032, 5, { steps: 14 }),
+        put(new THREE.TorusGeometry(.011, .003, 4, 10), [0, .110, .237], [0, PI / 2, 0]),
+      ], BRASS);
+      kit.add('metal', lampChain(V(0, .114, .237), V(0, .849, .023)), TARNISH);
+    });
+    kit.add('metal', [lampChain(V(0, .970, 0), V(0, top - .056, 0)), tube([[0, .452, 0], [0, .841, 0]], .003, 6)], TARNISH);
+  });
+  // Каннелюры сходят на нет у обеих оправ. Низ купола приподнят над пламенем.
+  glow.shade.push(put(lathe([[.232, .090], [.231, .111], [.225, .134], [.211, .164], [.191, .191], [.166, .216], [.137, .237], [.106, .254], [.076, .265], [.057, .275], [.051, .285]], 96,
+    { shape: (a, t) => 1 + .039 * Math.sin(PI * t) * Math.cos(16 * a) }), LAMP_AT));
+  glow.pane.push(put(lampChimney(.381, 32), LAMP_AT));
+  glow.flame.push(flameGeo([x, y + .026, z], 1.15));
+}
+
+// Центр пламени над передним краем скоблёного стола, в створе двери из столовой.
+export const KITCHEN_LAMP_AT = [3.00, 2.13, 10.34];
+
+function kitchenLamp(kit) {
+  const [x, fy, z] = KITCHEN_LAMP_AT, y = fy - .05, top = room('kitchen').h - y;
+  kit.at([x, y, z], 0, () => {
+    lampBurner(kit, true);
+    glassGlints(kit, .326, -1.65, true);
+    kit.add('metal', [
+      lathe([[0, top - .064], [.016, top - .057], [.016, top - .043], [.042, top - .026], [.068, top - .018], [.071, top - .008], [.066, top], [0, top]], 24),
+      lathe([[0, .365], [.033, .361], [.060, .345], [.063, .350], [.043, .373], [.018, .383], [.012, .400], [0, .403]], 24),
+      lathe([[.040, .220], [.054, .223], [.055, .230], [.048, .233], [.046, .244], [.039, .245], [.039, .220]], 24),
+      ...[.413, top - .073].map(h => put(new THREE.TorusGeometry(.016, .004, 5, 12), [0, h, 0])),
+    ], BRASS);
+    kit.add('metal', lampChain(V(0, .420, 0), V(0, top - .080, 0)), TARNISH);
+    // Две кованые дужки охватывают плафон по бокам, оставляя вид на огонь из двери.
+    for (const a of [2.05, 2.05 + PI]) kit.at([0, 0, 0], a, () => {
+      kit.add('iron', tube([[0, -.061, .082], [0, -.055, .146], [0, -.012, .204], [0, .102, .232], [0, .206, .201], [0, .315, .125], [0, .362, .042]], .0058, 6, { steps: 20, caps: false }));
+      kit.add('metal', ball(.011, [0, .102, .230], 8), BRASS);
+    });
+    // Тёмно-синяя кромка белой эмали.
+    kit.add('china', lathe([[.217, .107], [.217, .098], [.221, .095], [.227, .096], [.229, .101], [.226, .106], [.221, .107]], 48), C('#25464a'));
+  });
+}
+
+/** Светящиеся детали кухни можно прикрутить одним регулятором. */
+export function kitchenGlow(R) {
+  const [x, fy, z] = KITCHEN_LAMP_AT, y = fy - .05;
+  const group = new THREE.Group(), lit = { value: .55 };
+  group.name = 'кухонная лампа';
+  group.userData.lit = lit;
+  const shade = lathe([[.223, .100], [.221, .113], [.212, .124], [.182, .139], [.112, .177], [.072, .203], [.057, .219], [.050, .230]], 48).translate(x, y, z);
+  const pane = lampChimney(.326, 24).translate(x, y, z);
+  const glass = mesh(pane, R.pane(lit, [y + .326, .312]), { name: 'ламповое стекло', cast: false });
+  const fire = mesh(flameGeo([x, y + .026, z], 1.12), R.flame(lit), { name: 'огонёк', cast: false, receive: false });
+  glass.renderOrder = 6;
+  fire.renderOrder = 7;
+  group.add(mesh(shade, R.milk(lit, [y + .230, .130]), { name: 'кухонный абажур', cast: false }), glass, fire);
+  return group;
+}
+
+/** Деревянные поварские ложки на кованых крючках. Лицевая сторона обращена в кухню. */
+function spoonRack(kit, wall) {
+  kit.at([2.44, 2.33, wall], PI, () => {
+    kit.add('iron', [
+      bar(.374, .018, .017, [0, 0, .027]),
+      ...[-.165, .165].map(x => bar(.022, .038, .029, [x, 0, .014], [0, 0, 0], .003)),
+    ]);
+    for (const [x, length, w, depth, turn, tilt, tone] of [
+      [-.103, .205, .035, .016, .16, -.039, '#ac7545'],
+      [0, .237, .041, .025, .42, .012, '#ce9e65'],
+      [.103, .184, .032, .016, -.18, .049, '#b8824a'],
+    ]) {
+      kit.add('iron', tube([[x, -.007, .027], [x, -.026, .033], [x, -.034, .054], [x, -.034, .066], [x, -.030, .078], [x, -.019, .084]], .0035, 6, { steps: 9 }));
+      kit.tilt([x, -.038, .064], [0, turn, tilt], () => {
+        const eye = new THREE.TorusGeometry(.012, .0045, 5, 12);
+        const handle = tube([[0, -.012, 0], [0, -.042, .001], [0, -.57 * length, 0], [0, -.94 * length, -.005], [0, -length, -.003]],
+          t => .006 + .005 * (1 - t) ** 2 + .004 * t ** 6, 8, { steps: 8, flat: .77 });
+        // Выдолбленная чаша с закруглённым бортиком, плавно суженная к черенку.
+        const bowl = lathe([[0, -depth], [w * .45, -depth * .90], [w * .82, -depth * .55], [w, -.003], [w, 0],
+          [w - .004, .001], [w * .76, -.33 * depth], [w * .46, -.62 * depth], [0, .005 - depth]], 16,
+          { shape: (a, t, p) => 1 + .19 * p.x / w * Math.cos(a) * Math.sin(a) ** 2 });
+        put(bowl, [0, -length - 1.23 * w, .001], [PI / 2, 0, 0], [1, 1, 1.36]);
+        for (const g of [eye, handle, bowl]) {
+          const { position, uv } = g.attributes;
+          for (let i = 0; i < uv.count; i++) uv.setXY(i, position.getY(i) + x, position.getX(i) + 2 * x);
+        }
+        kit.add('raw', [eye, handle, bowl], C(tone));
+      });
+    }
+  });
+}
+
 export function buildKitchen(kit) {
+  kitchenLamp(kit);
   const R = room('kitchen'); // печной угол: плита, козырёк, заслонка
   { const x0 = 3.84, z0 = 9.78, X = R.x1, Z = R.z1; occupy((x0 + X) / 2, (z0 + Z) / 2, X - x0, Z - z0, { y1: 2.9 }); const w = X - x0, d = Z - z0, cx = (x0 + X) / 2, cz = (z0 + Z) / 2; kit.add('plaster', [bar(w, .80, d, [cx, .40, cz], [0, 0, 0], .025), bar(w * .50, 1.30, d - .30, [X - w * .25, 1.47, cz + .15], [0, 0, 0], .03), bar(w + .04, .16, d + .04, [cx - .01, 2.10, cz - .01], [0, 0, 0], .03), bar(w - .06, .80, d - .06, [cx + .02, 2.56, cz + .02], [0, 0, 0], .03)], C('#ece8dc')); kit.add('iron', [bar(w + .02, .030, d + .02, [cx - .01, .812, cz - .01], [0, 0, 0], .006), bar(.014, .24, .30, [x0 - .004, .42, z0 + .36]), bar(.02, .02, .12, [x0 - .022, .44, z0 + .36])]); for (const q of [z0 + .32, z0 + .82]) kit.add('iron', lathe([[0, 0], [.12, 0], [.125, .004], [.10, .006], [.098, .003], [0, .004]], 20).translate(x0 + .20, .828, q)); kit.add('china', [...Array(4)].flatMap((_, i) => [bar(w + .006, .004, .006, [cx, .2 * i + .1, z0 - .001])]), C('#cfc9b8'));
     // таз для варенья и медная кастрюля
@@ -457,5 +844,6 @@ export function buildKitchen(kit) {
   { const y = 2.26, x0 = 2.86, x1 = 4.06; kit.add('raw', [bar(x1 - x0, .026, .21, [(x0 + x1) / 2, y, R.z1 - .105], [0, 0, 0], .004), ...[x0 + .16, x1 - .16].map(x => bar(.024, .16, .15, [x, y - .09, R.z1 - .08], [0, 0, 0], .005))], C('#9a7a54')); jar(kit, [3.02, y + .013, R.z1 - .11], .19, .055, .72, { c: C('#5a1018'), top: '#d8cdb0' }); jar(kit, [3.17, y + .013, R.z1 - .10], .16, .048, .66, { c: C('#8a4a14'), top: '#c9c2ac' }); jar(kit, [3.31, y + .013, R.z1 - .12], .21, .057, .76, { c: C('#4a0c14'), top: '#d8cdb0' }); jug(kit, [3.62, y + .013, R.z1 - .11], .92, '#8a5232', 2.6); jar(kit, [3.86, y + .013, R.z1 - .11], .15, .050, .3, { c: C('#cdbd94'), top: '#bfae88' }); }
   // скоблёный стол у окошка, полотенце, хлеб, миска вишни
   table(kit, 3.04, 10.62, 1.30, .72, { h: .80, tone: C('#c2a67c'), bin: 'raw', r: .015, legR: .040, apron: .12 }); occupy(3.04, 10.62, 1.30, .72, { y0: .66, y1: .80 }); kit.at([3.04, .802, 10.62], 0, () => { kit.add('weave', onSheet(sheet(8, 12, (u, v) => { const s = v * .74, a = s - .30; const y = a < 0 ? .0035 + .002 * Math.sin(u * 9) : -a + .012, z = a < 0 ? -.06 - s : -.366 - .010 * Math.sin(u * 12) * Math.min(1, a * 6); return V(-.30 + (u - .5) * .30, y, z); }, { up: true }), CLOTH_AT.hand, { turn: true })); kit.add('china', put(lathe([[0, 0], [.055, 0], [.10, .030], [.128, .070], [.132, .072], [.124, .070], [.096, .034], [.05, .010], [0, .010]], 32), [.30, 0, .02]), C('#9a6a42')); const b = []; for (let i = 0; i < 34; i++) { const a = r() * TAU, q = Math.sqrt(r()) * .088; b.push(ball(.0115, [.30 + Math.cos(a) * q, .052 + .024 * (1 - q / .09) + r() * .008, .02 + Math.sin(a) * q], 5)); } kit.add('china', b, C('#5a0a12')); kit.add('raw', put(new THREE.SphereGeometry(.115, 16, 9), [-.02, .050, .12], [0, .4, 0], [1.25, .58, .86]), C('#8a5426')); jug(kit, [.52, 0, .16], .80, '#cfc6b2', .4); });
-  plainChair(kit, 2.16, 10.30, 2.1, 1, C('#8a6a48')); occupy(2.16, 10.30, .40, .40, { y0: .4, y1: .46 }); for (let i = 0; i < 3; i++) kit.add('raw', put(tube([[0, 0, 0], [0, -.26, .01]], t => .006 + .014 * Math.sin(t * PI), 8), [2.36 + i * .075, 2.30 - i * .02, R.z1 - .05]), C(['#b98a4e', '#c79a5a', '#a87a44'][i])); kit.add('iron', bar(.34, .02, .02, [2.44, 2.33, R.z1 - .03]));
+  plainChair(kit, 2.16, 10.30, 2.1, 1, C('#8a6a48')); occupy(2.16, 10.30, .40, .40, { y0: .4, y1: .46 });
+  spoonRack(kit, R.z1);
 }

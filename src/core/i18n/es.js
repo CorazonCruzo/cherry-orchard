@@ -97,6 +97,7 @@ export const es = {
       study: ['Encender la lámpara de mesa', 'Apagar la lámpara'],
     },
     clockTime: (h, m) => `El reloj marca las ${h}:${m}`,
+    stoveAddLog: 'Echar un leño de abedul a la estufa',
     stoveClose: 'Cerrar la puerta de la estufa',
     stoveOpen: 'Abrir el hogar y encender la estufa',
     topSpinning: 'Mantén y tira hacia atrás — impulsar la peonza',

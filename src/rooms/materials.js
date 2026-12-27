@@ -2,7 +2,7 @@
 // все процедурные швы и шумы фильтруются через fwidth() и затухают с расстоянием — без ряби в сенях и комнатах.
 import * as THREE from 'three';
 import { std, phys, G, SQUEEZE_GLSL } from '../render/shading.js';
-import { wood, linen, brass, applyRep, curtainLace, laceEdge, straw, tex } from '../world/textures.js';
+import { ANISO, wood, linen, brass, applyRep, curtainLace, laceEdge, straw, tex } from '../world/textures.js';
 import { ASSETS } from '../world/assets.js';
 import { parquet, damask, nurseryPaper, stripes, sheet_, weave, foxing, porcelainPlateTex, seniPlaidTex, barometerDialTex, bedThrowTex } from './textures.js';
 import { paintPortrait } from './portrait.js';
@@ -10,6 +10,30 @@ import { paintPortrait } from './portrait.js';
 const memo = {}, once = (k, f) => memo[k] ??= f(), v2 = (a, b) => new THREE.Vector2(a, b), v3 = (...a) => new THREE.Vector3(...a), v4 = (...a) => new THREE.Vector4(...a);
 const W = () => applyRep(wood()), GRAIN = 'vec3(.285,.180,.108)';
 const clone = (t, x, y) => { const q = t.clone(); q.repeat.set(x, y); q.needsUpdate = true; return q; };
+
+function diningMap(file, srgb = true) {
+  const map = new THREE.TextureLoader().load(new URL('../../assets/' + file, import.meta.url).href);
+  map.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+  map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  map.minFilter = THREE.LinearMipmapLinearFilter;
+  map.anisotropy = ANISO;
+  return map;
+}
+
+// На полене в топке постепенно проступают уголь и светящиеся трещины.
+// На всей остальной берёзе белый множитель diffuse оставляет текстуру без изменений.
+const birchHeat = /* glsl */`{
+  if (diffuse.r < .999) {
+    vec2 p = vec2(vWPos.z, vWPos.y) + vWPos.x * vec2(.53,-.86);
+    float ash = rn(p*260.)*.72 + rn(vWPos.xy*119.)*.28;
+    float grain = rn(p*vec2(105.,187.) + ash*.36);
+    float edge = (1. - smoothstep(.02,.088,abs(grain - .48))) * ash;
+    float burn = (1. - diffuse.r) * smoothstep(.10,.65,ash);
+    diffuseColor.rgb *= 1. - burn;
+    totalEmissiveRadiance += (vec3(.54,.065,.006) * edge + vec3(.13,.008,.001) * ash)
+      * burn * (.83 + .17 * sin(uTime * 5. + p.x * 42.));
+  }
+}`;
 
 const floorCode = tint => /* glsl */`{ vec2 q = vWPos.xz; float walk = 0.; for (int i = 0; i < 3; i++) { vec4 s = uWalk[i]; vec2 a = q - s.xy, b = s.zw - s.xy; float h = clamp(dot(a, b)/max(dot(b, b), .01), 0., 1.); walk = max(walk, (1. - smoothstep(.08, .62, length(a - b*h) + (rn(q*3.1) - .5)*.34))*step(.01, dot(b, b))); } gWalk = walk; gAO = floorAO(q); float big = rn(q*1.3)*.6 + rn(q*4.7)*.4; ${tint} diffuseColor.rgb *= mix(.55, 1., gAO); }`;
 const parq = (tone, walk) => { const p = parquet(); return std({ map: p.map, normalMap: p.normalMap, roughnessMap: p.roughnessMap, normalScale: v2(.20, .20) }, { room: true, gloss: true, uniforms: { uTone: { value: v3(...tone) }, uWalk: { value: walk.map(w => v4(...w)) } }, fPars: 'uniform vec3 uTone; uniform vec4 uWalk[3]; float gWalk, gAO;',
@@ -143,15 +167,15 @@ export const R = {
   get oak() { return once('oak', () => antiqueWood(ASSETS.oak, { nScale: .18, roughBase: .41, clearcoat: .26, clearcoatRoughness: .38, midTone: [.2888, .1125, .0330] })); },
   // Нижняя часть буфета в столовой: четвертной старый дуб в том же спокойном сатиновом рельефе + 24-точечная фильтрация полутени
   get buffetWood() { return once('buffetWood', () => antiqueWood(ASSETS.oak, { taps: [10, 24], nScale: .18, roughBase: .41, clearcoat: .26, clearcoatRoughness: .38, midTone: [.2888, .1125, .0330] })); },
-  // Антикварная тканая обивка стульев столовой и кресел (пыльно-терракотовый жаккардовый дамаст в чистом цвете без двойного затемнения)
+  // Жаккард I 19 / I 30-2. Шаг рисунка совпадает с исходным рельефом нитей.
   get upholstery() {
     return once('upholstery', () => {
-      const u = ASSETS.upholstery;
-      if (u) {
-        return std({ map: u.map, normalMap: u.normalMap, normalScale: v2(.55, .55), roughness: .88, side: THREE.DoubleSide, vertexColors: false }, { room: true, glow: { back: .14, fwd: .10, pow: 3 }, fColor: '{ float wear = rn(vWPos.xz * 3.8 + vWPos.y * 2.7); diffuseColor.rgb *= mix(vec3(.88, .86, .84), vec3(1.08, 1.05, 1.02), wear); }' });
-      }
-      const l = linen();
-      return std({ map: l.map, normalMap: l.normalMap, normalScale: v2(.5, .5), roughness: .94, side: THREE.DoubleSide, vertexColors: true }, { room: true, glow: { back: .16, fwd: .14, pow: 3 }, fColor: 'diffuseColor.rgb *= 1.18;' });
+      const map = diningMap('upholstery-zorved.webp');
+      map.repeat.set(1.35, 1.35);
+      return std({ map, normalMap: ASSETS.upholstery?.normalMap ?? null,
+        normalScale: v2(.55, .55), roughness: .88, side: THREE.DoubleSide,
+      }, { room: true, glow: { back: .14, fwd: .10, pow: 3 },
+        fColor: 'diffuseColor.rgb *= .93 + .14 * rn(vWPos.xz * 3.8 + vWPos.y * 2.7);' });
     });
   },
   get raw() { return once('raw', () => { const w = W(); return std({ map: w.map, normalMap: w.normalMap, normalScale: v2(.52, .52), roughness: .88, vertexColors: true }, { room: true, fColor: `diffuseColor.rgb = texture2D(map, vMapUv).rgb/${GRAIN}*(.85 + .26*rn(vWPos.xy*2.3 + vWPos.z*1.9));` }); }); },
@@ -182,35 +206,138 @@ export const R = {
       }`,
     }));
   },
-  // Горящие угли и живое пламя внутри открывающейся топки голландской печи в столовой
-  stoveEmber: u => std({ color: 0x1b1412, roughness: .94 }, {
+  // Светлый торец и радиальная плоскость скола используют один материал.
+  // У торца U < -1, начало колец сдвинуто в сердцевину каждого полена.
+  get birchSplit() {
+    return once('birchSplit', () => std({
+      map: diningMap('birch-split.webp'), roughness: .88, vertexColors: true,
+    }, { room: true, fEmissive: birchHeat, fColor: /* glsl */`{
+      if (vMapUv.x < -1.) {
+        vec2 p = vMapUv + vec2(3., 0.);
+        float radius = length(p * vec2(1., 1.035));
+        float ring = radius * (11. + vColor.r * 3.) + .53 * rn(p * 4.) + .18 * rn(p * 17.);
+        float band = 1. - smoothstep(.01, .16, abs(fract(ring) - .5));
+        band *= 1. - smoothstep(.18, .62, fwidth(ring));
+        float cambium = smoothstep(.91, .97, radius);
+        float pores = rn(p * 115.);
+        float angle = vColor.r * 17. + .08 * rn(p * 11.);
+        float check = abs(dot(p, vec2(sin(angle),cos(angle))));
+        float split = (1. - smoothstep(.0, .008 + fwidth(check), check)) * smoothstep(.46, .90, radius);
+        diffuseColor.rgb = diffuse * mix(vec3(.93,.68,.4), vec3(.31,.146,.058), cambium)
+          * (.87 + .26 * pores - .21 * band - .21 * (1. - smoothstep(.02, .15, radius)) - .5 * split);
+      }
+    }` }));
+  },
+  get birchBark() {
+    return once('birchBark', () => std({
+      map: diningMap('birch-bark.webp'), normalMap: diningMap('birch-bark-n.webp', false),
+      normalScale: v2(.78, .78), roughness: .90, vertexColors: true,
+    }, { room: true, fEmissive: birchHeat }));
+  },
+  get castIron() {
+    return once('castIron', () => std({ roughness: .63, metalness: .52, vertexColors: true }, {
+      room: true, gloss: true,
+      vPars: 'varying vec3 vCasting;', vMain: 'vCasting = position;',
+      uniforms: { uHearth: { value: v4(0, 0, 0, 0) } },
+      fPars: 'varying vec3 vCasting; uniform vec4 uHearth; float grit;',
+      fEmissive: /* glsl */`{
+        vec3 toFire = uHearth.xyz - vWPos;
+        float incidence = max(0.,dot(normal, normalize(mat3(viewMatrix) * toFire)));
+        float spill = (1. - smoothstep(.10, .51, length(toFire))) * (.08 + incidence);
+        float flicker = .93 + .08 * sin(uTime * 11.3) + .04 * sin(uTime * 19.7);
+        totalEmissiveRadiance += vec3(.135,.024,.003) * spill * uHearth.w * flicker;
+      }`,
+      fColor: /* glsl */`{
+        vec2 p = vCasting.xy + vec2(.46, -.79) * vCasting.z;
+        float patina = rn(p * 26.) * rn(p * 8.);
+        grit = (rn(p * 910.) - .5) * (1. - smoothstep(.6, 2., length(fwidth(p)) * 910.));
+        diffuseColor.rgb *= (.88 + .52 * grit) * mix(vec3(1.), vec3(1.24,.87,.71), patina);
+      }`,
+      fRough: 'roughnessFactor = clamp(.58 + .28 * grit, .39, .82);',
+      fNormal: 'normal = normalize(normal + vec3(grit * .13, grit * .07, 0.));',
+    }));
+  },
+  // В красном канале — жар уголька, в зелёном — поленья, в синем — шамот.
+  stoveEmber: u => std({ vertexColors: true, roughness: .94 }, {
     room: true, uniforms: { uFire: u }, fPars: 'uniform float uFire;',
     fEmissive: /* glsl */`{
-      float pulse = .78 + .22 * sin(uTime * 3.6 + vWPos.x * 18. + vWPos.z * 16.);
-      float glow = smoothstep(.26, .74, rn(vWPos.xz * 22. + vWPos.y * 14. + vec2(uTime * .25, 0.)));
-      vec3 coal = mix(vec3(.85, .14, .02), vec3(2.8, .92, .16), glow * pulse);
-      totalEmissiveRadiance += coal * uFire * (.55 + .85 * glow);
+      vec2 p = vWPos.zy + vec2(.58, -.67) * vWPos.x;
+      float bark = vColor.g, brick = vColor.b;
+      vec2 q = vWPos.xy + vec2(-.71,.52) * vWPos.z;
+      float grit = .58*rn(p * 680.) + .42*rn(q * 455.);
+      float ash = rn(p * 146.) * .27 + rn(q * 185.) * .21 + rn(p * 59.) * .27 + .25 * grit;
+      float pulse = .81 + .19 * sin(uTime * 4.2 + p.x * 41. + p.y * 17.);
+      vec2 grain = p * mix(vec2(118., 146.), vec2(62.,295.), bark);
+      float fissure = abs(rn(grain + .67 * ash + .37*rn(q*206.)) + .13 * (grit-.5) - .49);
+      float crack = (1. - smoothstep(.012, .085, fissure)) * smoothstep(.15,.82,ash);
+      float heat = vColor.r * (crack * .76 + smoothstep(.37,.83,ash) * (.90 - .74*bark));
+      float hot = heat * pulse * (.38 + .62*uFire);
+      vec3 coals = vec3(.82,.037,.002) * hot + vec3(.95,.20,.006) * hot * hot;
+      float wall = (1. - smoothstep(.48,.744,vWPos.y)) * (.27 + .44*ash + .23*grit);
+      diffuseColor.rgb = vec3(.039,.029,.024) * (.36 + 1.18*ash) * (1. - .64*crack);
+      totalEmissiveRadiance += mix(coals + vec3(.012,.002,.0004) * uFire,
+        vec3(.28,.054,.010) * wall * vColor.r * uFire * (.86 + pulse*.17), brick);
     }`,
   }),
+  // Пламя и искры делят одну программу и одну сетку. Целая часть U задаёт слой.
   stoveFlame: u => new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, side: THREE.DoubleSide, premultipliedAlpha: true,
+    forceSinglePass: true,
     uniforms: { uSqueeze: G.uSqueeze, uTime: G.uTime, uFire: u },
-    vertexShader: /* glsl */`varying vec2 vU; uniform float uTime, uFire;
-      void main(){
-        vU = uv;
+    vertexShader: /* glsl */`
+      varying vec2 vU; varying float vSeed, vSpark;
+      uniform float uTime, uFire;
+      void main() {
         vec3 p = position;
-        float sway = sin(uTime * 8.5 + position.z * 26. + uv.y * 5.0) * .014 * uv.y * uFire;
-        p.z += sway; p.x += cos(uTime * 7.2 + position.z * 19.) * .009 * uv.y * uFire;
-        p.y *= .45 + .65 * uFire + .10 * sin(uTime * 11. + position.z * 31.) * uFire;
+        vSeed = floor(uv.x); vU = vec2(fract(uv.x), uv.y); vSpark = 0.;
+        if (vSeed > 9.) {
+          float t = fract(uTime * (.54 + .21 * sin(vSeed)) + vSeed * .618);
+          p.y += t * (.115 + .048 * min(uFire, 1.45));
+          p.x += t * .017 * sin(vSeed * 4. + t * 8.);
+          vSpark = sin(3.14159*t) * smoothstep(.65, 1.35, uFire + .47 * cos(vSeed * 4.));
+        } else {
+          float rise = .66 + .21 * min(1.48,uFire) + .06*sin(9.*uTime + vSeed);
+          p.y = (p.y + .078) * rise - .078;
+          p.x += .011 * vU.y * sin(vSeed * 6.7 + uTime * 6.6 - 5.5 * vU.y);
+        }
         gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.);
       }`,
-    fragmentShader: SQUEEZE_GLSL + /* glsl */`varying vec2 vU; uniform float uTime, uFire;
+    fragmentShader: SQUEEZE_GLSL + /* glsl */`
+      varying vec2 vU; varying float vSeed, vSpark;
+      uniform float uTime, uFire;
+      float hash21(vec2 p) {
+        vec3 q = fract(p.xyx * vec3(.1031,.1030,.0973));
+        q += dot(q, q.yzx + 33.33);
+        return fract((q.x + q.y) * q.z);
+      }
+      float noise2d(vec2 p) {
+        vec2 i = floor(p), f = fract(p);
+        f = f * f * (3. - 2. * f);
+        return mix(mix(hash21(i),hash21(i + vec2(1,0)),f.x),
+                   mix(hash21(i + vec2(0,1)),hash21(i + 1.),f.x),f.y);
+      }
+      float fbm(vec2 p) {
+        mat2 m = mat2(1.65,1.18,-1.18,1.65);
+        return .56*noise2d(p) + .29*noise2d(m*p + 7.) + .15*noise2d(m*m*p + 17.);
+      }
       void main(){
-        float x = (vU.x - .5) * 2., y = vU.y;
-        float w = 1. - y * .78 + .14 * sin(y * 11. - uTime * 13.);
-        float shape = smoothstep(w, w * .30, abs(x)) * smoothstep(0., .15, y) * smoothstep(1., .12, y);
-        vec3 col = mix(vec3(5.2, 1.9, .24), vec3(6.8, 3.8, .95), smoothstep(.65, .08, y) * (1. - abs(x)));
-        gl_FragColor = spark(col * shape * uFire * (.88 + .14 * sin(uTime * 15. + y * 8.)));
+        vec2 uv = vU;
+        if (vSeed > 9.) {
+          gl_FragColor = spark(vec3(5.,1.75,.23) * vSpark * (1. - smoothstep(.06,.5,length(uv-.5))));
+          return;
+        }
+        float y = uv.y, t = uTime * (1.43 + .28*sin(vSeed));
+        vec2 q = vec2(uv.x * 3.2 + vSeed * 7.3, y * 2.66 - t);
+        float wind = fbm(q * vec2(.50,.85)) - .5;
+        float x = uv.x - .5 + wind * (.28 + .61*y);
+        float n = fbm(q * vec2(1.58,.92) + wind * 1.8);
+        float d = .37 - abs(x) - y * .43 + (n - .5) * (.31 + .59*y);
+        float a = smoothstep(-.055,.067,d) * smoothstep(0.,.14,y)
+                * (1. - smoothstep(.72,1.,y)) * (1. - smoothstep(.36,.49,abs(uv.x-.5)));
+        float core = smoothstep(.04,.26,d) * (.24 + .76*n);
+        vec3 c = mix(vec3(.74,.024,.002), vec3(1.75,.37,.018), smoothstep(.15,.67,y));
+        c += vec3(.94,.56,.06) * (core + smoothstep(.59,.88,y));
+        gl_FragColor = spark(c * a * (.29 + .44*n) * sqrt(uFire));
       }`,
   }),
   get enamel() { return once('enamel', () => std({ color: 0xffffff, roughness: .42, vertexColors: true }, { room: true, gloss: true, fColor: '{ float near = 1. - smoothstep(2.5, 8., length(vWPos - cameraPosition)); float a = rn(vWPos.xy*8. + vWPos.z*6.), b = rn(vWPos.xz*24. + vWPos.y*22.); diffuseColor.rgb *= .91 + .12*a; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.10,.055,.030), smoothstep(.80,.87,b*.6 + a*.4)*.75*near); }' })); },

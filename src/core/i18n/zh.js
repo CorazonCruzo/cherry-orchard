@@ -97,6 +97,7 @@ export const zh = {
       study: ['点亮书桌台灯', '熄灭台灯'],
     },
     clockTime: (h, m) => `座钟正指 ${h}:${m}`,
+    stoveAddLog: '往炉子里添一块桦木柴',
     stoveClose: '关上炉门',
     stoveOpen: '打开炉膛生火',
     topSpinning: '按住向后拉 — 再抽转陀螺',

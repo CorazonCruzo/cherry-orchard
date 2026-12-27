@@ -97,6 +97,7 @@ export const fr = {
       study: ['Allumer la lampe de bureau', 'Éteindre la lampe'],
     },
     clockTime: (h, m) => `L’horloge marque ${h} h ${m}`,
+    stoveAddLog: 'Ajouter une bûche de bouleau dans le poêle',
     stoveClose: 'Fermer la porte du poêle',
     stoveOpen: 'Ouvrir le foyer et allumer le poêle',
     topSpinning: 'Maintenir et tirer en arrière — relancer la toupie',

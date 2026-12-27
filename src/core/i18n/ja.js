@@ -97,6 +97,7 @@ export const ja = {
       study: ['机のランプを灯す', 'ランプを消す'],
     },
     clockTime: (h, m) => `時計は ${h}:${m}`,
+    stoveAddLog: 'ストーブに白樺の薪をくべる',
     stoveClose: 'ストーブの扉を閉じる',
     stoveOpen: '焚き口を開けて火を入れる',
     topSpinning: '長押しして後ろへ引く — コマをさらに回す',

@@ -46,30 +46,204 @@ function scaleUV(g, uScale = 1, vScale = 1, uOff = 0, vOff = 0) {
   return g;
 }
 
-// ── Стул столовой: резная спинка, выгоревшая обивка ──────────────────────────
+// Сечения стойки с округлёнными углами. Подошва лежит на y=0, торец
+// вверху прячется в перекладине. Все размеры сначала в масштабе 1:1.
+function chairPost(stations, side, shift) {
+  const ends = [[...stations[0].slice(0, 3), 0], ...stations, [...stations.at(-1).slice(0, 3), 0]];
+  const g = trimPoles(sheet(12, ends.length - 1, (u, v, i, j) => {
+    const [x, y, z, r, depth = r] = ends[j], a = (1 / 24 - u) * TAU;
+    const c = Math.cos(a), s = Math.sin(a), k = (c ** 6 + s ** 6) ** (-1 / 6);
+    return V(side * x + r * s * k, y, z + depth * c * k);
+  }, { uv: (u, v) => [shift + ends[Math.round(v * (ends.length - 1))][1], u * V_WOOD] }), 12, true, true);
+  // На шве развёртки убираем продольное ребро света.
+  const n = g.attributes.normal;
+  for (let i = 0; i < n.count; i += 13) {
+    const a = V().fromBufferAttribute(n, i).add(V().fromBufferAttribute(n, i + 12)).normalize();
+    n.setXYZ(i, a.x, a.y, a.z); n.setXYZ(i + 12, a.x, a.y, a.z);
+  }
+  return g;
+}
+
+// Замкнутая царговая рама и Н-образные проножки. Оси проходят через
+// центры ножек на своей высоте, концы утоплены за фаску.
+function chairFrame(wood, [fx, fz, bx, bz], top, depth, [x0, y, z0, x1, z1], q) {
+  const mid = top - depth / 2, dx = fx - bx, dz = fz - bz;
+  wood.push(bar(fx * 2 - .014, depth, .026, [0, mid, fz]),
+    bar(bx * 2 - .014, depth, .023, [0, mid, bz]));
+  for (const s of [-1, 1]) {
+    wood.push(bar(.023, depth, Math.hypot(dx, dz) - .014,
+      [s * (fx + bx) / 2, mid, (fz + bz) / 2], [0, s * Math.atan2(dx, dz), 0]));
+    wood.push(alongUV(tube([[s * x0, y, z0], [s * x1, y, z1]], .0105, 8, { caps: false }), 1, V_WOOD, q + s * .31));
+  }
+  const x = (x0 + x1) / 2;
+  wood.push(alongUV(tube([[-x, y, (z0 + z1) / 2], [x, y, (z0 + z1) / 2]], .0085, 8, { caps: false }), 1, V_WOOD, q + .41));
+}
+
+// Общее лекало сиденья. Уже у спинки, чуть выпуклое спереди.
+// Профиль идёт от нижней плоскости через борт к центру сиденья.
+function chairSeat(padded, nails) {
+  const front = padded ? .218 : .195, back = padded ? .199 : .184;
+  const near = padded ? .215 : .188, far = padded ? -.197 : -.174;
+  const c = .040, outline = [];
+  for (const s of [1, -1]) {
+    const a = s > 0 ? front : back, b = s > 0 ? back : front;
+    const z0 = s > 0 ? near : far, z1 = s > 0 ? far : near;
+    for (let j = 0; j < 8; j++) {
+      const t = j / 4 - 1;
+      outline.push([s * t * (a - c), z0 + (s > 0 ? .007 : -.001) * (1 - t * t)]);
+    }
+    for (let j = 0; j < 4; j++) outline.push([s * (a - c + c * Math.sin(j * PI / 8)), z0 - s * c * (1 - Math.cos(j * PI / 8))]);
+    for (let j = 0; j < 8; j++) outline.push([s * lerp(a, b, j / 8), lerp(z0 - s * c, z1 + s * c, j / 8)]);
+    for (let j = 0; j < 4; j++) outline.push([s * (b - c + c * Math.cos(j * PI / 8)), z1 + s * c * (1 - Math.sin(j * PI / 8))]);
+  }
+  // Отдельная длина по ткани для вертикальной части борта. Сверху
+  // нити и рисунок идут прямо, без полярного стягивания в середине.
+  const profile = padded ? [
+    [0, .426, 0], [.967, .426, 1.22], [.991, .430, 1.19], [1, .440, 1.14],
+    [.996, .448, 1.10], [1.005, .451, 1.08], [1.001, .454, 1.065],
+    [.989, .456, 1.05], [.972, .468, .99], [.911, .478, .911],
+    [.725, .485, .725], [.41, .483, .41], [0, .479, 0],
+  ] : [[0, .441], [.96, .441], [1, .446], [1, .462], [.976, .467], [.84, .468], [.55, .463], [0, .457]];
+  const count = outline.length, pos = [], uv = [], idx = [];
+  for (const [j, [r, y, span = r]] of profile.entries()) {
+    const pole = !r, base = pos.length / 3;
+    for (let i = 0; i < (pole ? 1 : count); i++) {
+      const [x, z] = outline[i], t = TAU * i / count;
+      const wave = padded && y > .456 ? .0013 * Math.sin(t * 5 + z * 8) * r : 0;
+      pos.push(r * x, y + wave, r * z);
+      uv.push(.37 + x * span * 1.55, .37 - z * span * 1.55);
+      if (!j) continue;
+      const next = (i + 1) % count;
+      if (j === 1) idx.push(0, base + next, base + i);
+      else if (!pole) idx.push(base - count + i, base - count + next, base + i, base + i, base - count + next, base + next);
+    }
+    if (j && pole) for (let i = base - count; i < base; i++) idx.push(i, i + 1 === base ? base - count : i + 1, base);
+  }
+  if (padded) {
+    // Шляпка гвоздика на самой поверхности борта, ось по внешней нормали.
+    const head = lathe([[.0044, -.001], [.0045, .0008], [0, .0033]], 7).rotateX(PI / 2);
+    for (const [i, [x, z]] of outline.entries()) {
+      if ((i % 12 > 8 && i % 12 !== 10) || (i >= 21 && i <= 35)) continue;
+      const [ax, az] = outline[(i + count - 1) % count], [bx, bz] = outline[(i + 1) % count];
+      nails.push(put(head.clone(), [x, .440, z], [0, Math.atan2(az - bz, bx - ax), 0]));
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx); g.computeVertexNormals();
+  return g;
+}
+
+// Стул столовой. Верхняя и нижняя перекладины, ажурная вставка и рельеф
+// лежат в единой наклонной системе, ось y идёт вдоль спинки.
+function carvedBack(wood, q) {
+  const origin = [0, .575, -.220], rake = [-.175, 0, 0];
+  const mount = g => wood.push(put(g, origin, rake));
+  const span = .350, tenon = .013, shoulder = .003;
+  mount(bar(.366, .039, .030, [0, -.0195, 0], [0, 0, 0], .004));
+  const crest = new THREE.Shape();
+  crest.moveTo(-.072, span); crest.lineTo(.072, span);
+  crest.bezierCurveTo(.132, span, .153, .341, .197, .346);
+  crest.bezierCurveTo(.214, .360, .216, .399, .200, .411);
+  crest.bezierCurveTo(.105, .399, .094, .431, .054, .460);
+  crest.bezierCurveTo(.023, .485, -.023, .485, -.054, .460);
+  crest.bezierCurveTo(-.094, .431, -.105, .399, -.200, .411);
+  crest.bezierCurveTo(-.216, .399, -.214, .360, -.197, .346);
+  crest.bezierCurveTo(-.153, .341, -.132, span, -.072, span);
+  mount(scaleUV(sawn(crest, .034, 8, .004), .9, .9, q, q * .6));
+
+  // Оба шипа заходят внутрь перекладин на 13 мм. Боковые плечики
+  // перекрывают фаску в 2,2 мм, не оставляя щели по лицу и с тыла.
+  const splat = new THREE.Shape(), hi = span + shoulder;
+  splat.moveTo(-.029, -tenon); splat.lineTo(.029, -tenon);
+  splat.lineTo(.029, -shoulder); splat.lineTo(.049, -shoulder);
+  splat.bezierCurveTo(.026, .081, .104, .111, .099, .200);
+  splat.bezierCurveTo(.095, .263, .033, .275, .060, hi);
+  splat.lineTo(.040, hi); splat.lineTo(.040, span + tenon);
+  splat.lineTo(-.040, span + tenon); splat.lineTo(-.040, hi); splat.lineTo(-.060, hi);
+  splat.bezierCurveTo(-.033, .275, -.095, .263, -.099, .200);
+  splat.bezierCurveTo(-.104, .111, -.026, .081, -.049, -shoulder);
+  splat.lineTo(-.029, -shoulder); splat.closePath();
+  for (const s of [-1, 1]) {
+    const cut = new THREE.Path();
+    cut.moveTo(s * .018, .071);
+    cut.bezierCurveTo(s * .026, .103, s * .077, .135, s * .074, .194);
+    cut.bezierCurveTo(s * .071, .238, s * .036, .252, s * .024, .283);
+    cut.quadraticCurveTo(s * .020, .289, s * .019, .277);
+    cut.bezierCurveTo(s * .023, .208, s * .006, .168, s * .012, .073);
+    cut.quadraticCurveTo(s * .014, .064, s * .018, .071);
+    splat.holes.push(cut);
+  }
+  mount(swapUV(sawn(splat, .016, 9, .0022), .92, .92, q + .41, q * .4));
+
+  // Веер пальметты на навершии и вытянутая капля на середине спинки.
+  const relief = (x, y, z, length, width, sweep) => {
+    const leaf = lathe([[.18, 0], [.64, .36], [1, .72], [.76, .90], [0, 1]], 6);
+    mount(put(alongUV(leaf, length, V_WOOD, q + x, .22), [x, y, z], [0, 0, -sweep], [width, length, width * .54]));
+  };
+  for (let i = -3; i <= 3; i++) relief(.005 * i, .374, .0164, .079 - .006 * Math.abs(i), .010, i * .278);
+  mount(put(ball(.010, [0, 0, 0], 9), [0, .377, .017], [0, 0, 0], [1.25, .74, .56]));
+  relief(0, .067, .0077, .224, .011, 0);
+}
+
 export function diningChair(kit, x, z, ry, { cloth = '#8a5a4c', tone = C('#754b2f') } = {}) {
   kit.at([x, 0, z], ry, () => {
-    const w = [], q = Math.abs(x * 13.7 + z * 7.3 + ry * 3.1) % 1;
+    const wood = [], nails = [], q = Math.abs(x * 13.7 + z * 7.3 + ry * 3.1) % 1;
     for (const s of [-1, 1]) {
-      w.push(put(alongUV(leg(.425, .023, 10), .44, V_WOOD, q + s * .17, q * .7), [s * .205, 0, .195]));
-      w.push(alongUV(tube([[s * .180, 0, -.262], [s * .183, .20, -.225], [s * .186, .43, -.205], [s * .192, .66, -.225], [s * .186, .86, -.262], [s * .176, .97, -.290]], t => .0175 - .004 * t, 8, { steps: 10, flat: 1.25 }), .90, V_WOOD, q + s * .23, q * .5));
-      w.push(bar(.028, .060, .40, [s * .205, .415, 0], [0, s * .05, 0], .005), alongUV(tube([[s * .200, .19, .19], [s * .190, .19, -.21]], .0085, 6, { caps: false }), .95, V_WOOD, q + s * .29, .2));
+      const legProfile = [[0, 0], [.014, 0], [.016, .004], [.016, .014], [.012, .026], [.013, .059],
+        [.019, .175], [.020, .241], [.016, .288], [.013, .296], [.019, .300],
+        [.023, .310], [.023, .319], [.019, .329], [.014, .334], [.019, .344], [.020, .359]];
+      wood.push(put(alongUV(lathe(legProfile, 10), .36, V_WOOD, q + s * .17, q * .7), [s * .186, 0, .177]),
+        bar(.044, .074, .044, [s * .186, .390, .177], [0, 0, 0], .003));
+      wood.push(chairPost([
+        [.181, 0, -.254, .013], [.181, .004, -.254, .014],
+        [.180, .090, -.235, .014], [.179, .185, -.217, .016],
+        [.178, .308, -.201, .018], [.178, .369, -.198, .0195],
+        [.178, .426, -.199, .020], [.181, .493, -.206, .018],
+        [.183, .556, -.217, .017], [.183, .625, -.231, .016],
+        [.179, .736, -.253, .0145], [.177, .802, -.264, .014],
+        [.176, .865, -.273, .014], [.176, .941, -.2845, .013, .012],
+      ], s, q + s * .23));
     }
-    w.push(bar(.41, .060, .028, [0, .415, .200], [0, 0, 0], .005), bar(.37, .060, .028, [0, .415, -.200], [0, 0, 0], .005), alongUV(tube([[-.195, .19, 0], [.195, .19, 0]], .0085, 6, { caps: false }), .95, V_WOOD, q + .37, .4), bar(.36, .034, .020, [0, .560, -.214], [.05, 0, 0], .006));
-    const crest = new THREE.Shape(); crest.moveTo(-.20, -.035); crest.quadraticCurveTo(0, -.055, .20, -.035); crest.quadraticCurveTo(.225, .005, .196, .034); crest.bezierCurveTo(.12, .030, .09, .050, .055, .078); crest.quadraticCurveTo(0, .110, -.055, .078); crest.bezierCurveTo(-.09, .050, -.12, .030, -.196, .034); crest.quadraticCurveTo(-.225, .005, -.20, -.035);
-    w.push(put(scaleUV(sawn(crest, .024, 7, .005), .90, .90, q, q * .6), [0, .965, -.288], [.20, 0, 0]));
-    for (let i = -3; i <= 3; i++) w.push(put(alongUV(lathe([[.004, 0], [.009, .012], [.0065, .034], [0, .042]], 5), .07, V_WOOD, q + i * .09, .3), [i * .010, .955, -.270], [.20, 0, -i * .30]));
-    const splat = new THREE.Shape(); splat.moveTo(-.040, 0); splat.bezierCurveTo(-.030, .07, -.105, .11, -.098, .20); splat.bezierCurveTo(-.092, .26, -.040, .27, -.052, .365); splat.lineTo(.052, .365); splat.bezierCurveTo(.040, .27, .092, .26, .098, .20); splat.bezierCurveTo(.105, .11, .030, .07, .040, 0); const hole = f => { const p = new THREE.Path(); f(p); splat.holes.push(p); }; for (const s of [-1, 1]) hole(p => { p.moveTo(s * .018, .06); p.bezierCurveTo(s * .020, .11, s * .076, .13, s * .070, .195); p.bezierCurveTo(s * .062, .235, s * .022, .24, s * .018, .28); p.bezierCurveTo(s * .012, .20, s * .012, .12, s * .018, .06); });
-    w.push(put(swapUV(sawn(splat, .014, 7, .003), .92, .92, q + .41, q * .4), [0, .566, -.216], [.14 * -1, 0, 0]));
-    kit.add('wood', w, tone);
-    kit.add('upholstery', put(cushion(.425, .42, .055), [0, .432, 0]), C(cloth));
-    // Тыльная половина шляпки утоплена в переднюю царгу.
-    const nail = new THREE.SphereGeometry(.0042, 4, 2, 0, PI);
-    kit.add('metal', Array.from({ length: 11 }, (_, i) => nail.clone().translate(-.19 + i * .038, .438, .2125)), BRASS);
+    chairFrame(wood, [.186, .177, .178, -.198], .427, .059, [.186, .185, .177, .179, -.217], q);
+    carvedBack(wood, q);
+    kit.add('wood', wood, tone);
+    kit.add('upholstery', chairSeat(true, nails), C(cloth));
+    kit.add('metal', nails, BRASS);
   });
 }
-/** Старый венский стул для простых комнат. */
-export function plainChair(kit, x, z, ry, k = 1, tone = WALNUT) { kit.at([x, 0, z], ry, () => { const w = [], q = a => a.map(p => p.map(v => v * k)); for (const s of [-1, 1]) { w.push(tube(q([[s * .17, 0, .19], [s * .155, .44, .165]]), t => (.013 + .004 * t) * k, 8), tube(q([[s * .175, 0, -.215], [s * .165, .45, -.170], [s * .170, .70, -.200], [s * .150, .87, -.240]]), .0125 * k, 8, { steps: 14 })); } for (const y of [.60, .72, .84]) w.push(put(bar(.31 * k, .045 * k, .013 * k, [0, 0, 0], [0, 0, 0], .004), [0, y * k, (-.188 - (y - .6) * .16) * k], [.12, 0, 0])); w.push(tube(q([[-.16, .18, .175], [.16, .18, .175]]), .008 * k, 6), tube(q([[-.162, .22, .18], [-.170, .22, -.195]]), .008 * k, 6), tube(q([[.162, .22, .18], [.170, .22, -.195]]), .008 * k, 6), put(lathe([[0, -.012], [.95, -.012], [1, -.004], [1, .006], [.94, .012], [0, .010]], 32, { shape: squircle(4, .195, .19) }), [0, .455 * k, 0], [0, 0, 0], k)); kit.add('wood', w, tone); }); }
+
+/** Кухонный стул с гнутыми поперечинами и неглубокой выборкой сиденья. */
+export function plainChair(kit, x, z, ry, k = 1, tone = WALNUT) {
+  kit.at([x, 0, z], ry, () => {
+    const wood = [chairSeat(false)], q = Math.abs(x * 7.3 + z * 3.1) % 1;
+    for (const s of [-1, 1]) {
+      wood.push(chairPost([
+        [.171, 0, .185, .012], [.171, .004, .185, .013], [.164, .195, .169, .015],
+        [.156, .381, .151, .017], [.156, .444, .151, .018],
+      ], s, q + .16 * s));
+      wood.push(chairPost([
+        [.170, 0, -.222, .012], [.170, .004, -.222, .013], [.164, .195, -.196, .015],
+        [.159, .342, -.181, .017], [.159, .408, -.178, .018], [.160, .463, -.181, .017],
+        [.163, .582, -.194, .016], [.161, .706, -.216, .015],
+        [.155, .833, -.243, .015], [.154, .873, -.252, .015], [.154, .877, -.253, .012],
+      ], s, q + .31 * s));
+    }
+    chairFrame(wood, [.156, .151, .159, -.178], .442, .047, [.164, .195, .169, .164, -.196], q);
+    for (const [w, y, z, h] of [[.163, .581, -.194, .017], [.161, .706, -.216, .019], [.155, .834, -.243, .027]]) {
+      // Широкая верхняя планка повторяет пологую дугу плеч.
+      const profile = [];
+      for (let j = -4; j <= 4; j++) {
+        const t = j / 4, arch = 1 - t * t;
+        profile.push([.011 * arch, w * t, -.019 * arch, h * (1 + arch * .14), .008]);
+      }
+      wood.push(chairPost(profile, 1, q + y).rotateZ(PI / 2).rotateX(-.18).translate(0, y, z));
+    }
+    if (k !== 1) wood.forEach(g => g.scale(k, k, k));
+    kit.add('wood', wood, tone);
+  });
+}
 
 /** Стол на точёных ножках: столешница w × d, скруглённые углы; волокна идут вдоль столешницы, царг и по высоте каждой ножки. */
 export function table(kit, x, z, w, d, { h = .765, ry = 0, tone = OAK, r = .20, bin = 'wood', legR = .034, apron = .10 } = {}) {
@@ -184,42 +358,161 @@ export const decanter = (kit, p) => kit.at(p, 0, () => { kit.add('crystal', [lat
 export const glassware = (kit, p) => kit.at(p, 0, () => kit.add('crystal', lathe([[.026, 0], [.026, .003], [.005, .008], [.0045, .052], [.020, .072], [.027, .100], [.026, .128]], 12), C('#eef0ee')));
 export const jar = (kit, p, h, r, fill, lid) => kit.at(p, 0, () => { kit.add('crystal', lathe([[0, .002], [r, .002], [r, h * .82], [r * .82, h * .90], [r * .84, h]], 20), C('#e6eee8')); if (fill) kit.add('china', lathe([[0, .006], [r * .93, .006], [r * .93, h * fill], [0, h * fill]], 18), lid.c); kit.add('cloth', lathe([[r * 1.12, h * .84], [r * .92, h * .92], [r * .94, h * 1.02], [r * .4, h * 1.05], [0, h * 1.05]], 20, { shape: (a, t) => 1 + .06 * (1 - t) * Math.cos(a * 11) }), C(lid.top)); kit.add('cloth', put(new THREE.TorusGeometry(r * .93, .003, 5, 18), [0, h * .91, 0], [PI / 2, 0, 0]), C('#7a5a34')); });
 export const jug = (kit, p, k, tone, ry = 0) => kit.at(p, ry, () => { const g = [lathe([[0, 0], [.050, 0], [.056, .010], [.086, .070], [.090, .115], [.066, .170], [.044, .200], [.046, .232], [.054, .244], [.050, .242], [.040, .202], [.03, .19]], 22, { smoothPts: 16 }), tube([[-.046, .226, 0], [-.092, .220, 0], [-.108, .160, 0], [-.084, .100, 0]], .0085, 6, { steps: 10, caps: false })]; g.forEach(q => q.scale(k, k, k)); kit.add('china', g, C(tone)); });
-/** Веточка вишни в вазе: ветки, тонкие цветоножки (каждый цветок физически соединён с веткой) и 5-лепестковые чашечки. */
-export function blossomBranch(kit, p, seed, { h = .46, n = 5 } = {}) {
-  const r = rng(seed);
-  // Один веер на чашечку. Все 20 точек пяти лепестков остаются на месте,
-  // цветоножка обоими концами входит в соседние детали.
-  const flower = trimPoles(sheet(20, 1, (u, v) => {
-    const a = u * TAU, lobe = Math.pow(Math.abs(Math.sin(a * 2.5)), .52);
-    const radius = v * (.36 + .64 * lobe);
-    return V(Math.sin(a) * radius, .34 * Math.sin(v * PI * .55), Math.cos(a) * radius);
-  }), 20, true, false);
-  const leaf = trimPoles(sheet(1, 4, (u, v) =>
-    V((u - .5) * Math.sin(v * PI) * .015, v * .034, .005 * v * v)), 1, true, true);
-  const core = new THREE.SphereGeometry(.17, 5, 2);
-  kit.at(p, 0, () => {
-    const wood = [], pet = [], cores = [], green = [];
-    for (let i = 0; i < n; i++) {
-      const a = i / n * TAU + r.range(-.4, .4), out = r.range(.10, .23), H = h * r.range(.75, 1.08);
-      const P = t => V(Math.sin(a) * out * t * t + .012 * Math.sin(t * 9 + i), H * t, Math.cos(a) * out * t * t);
-      wood.push(tube([...Array(7)].map((_, k) => P(k / 6)), t => .0032 - .0020 * t, 5));
-      for (let k = 0; k < 20; k++) {
-        const anchor = P(r.range(.30, .98));
-        const q = V(r.gauss() * .85, r() * .85 + .32, r.gauss() * .85).normalize();
-        const stemLen = r.range(.005, .013), c = anchor.clone().addScaledVector(q, stemLen);
-        // Настоящая цветоножка от ветки до чашечки — ни один цветок не парит в воздухе!
-        green.push(tube([anchor, c], .00075, 3, { caps: false }));
-        const s = r.range(.0105, .0155), m = new THREE.Quaternion().setFromUnitVectors(V(0, 1, 0), q);
-        pet.push(flower.clone().scale(s, s, s).applyQuaternion(m).translate(c.x, c.y, c.z));
-        cores.push(core.clone().scale(s, s, s).translate(c.x + q.x * s * .08, c.y + q.y * s * .08, c.z + q.z * s * .08));
-        if (k % 3 === 0) {
-          const ld = V(r.gauss(), r.range(.1, .7), r.gauss()).normalize();
-          const lm = new THREE.Quaternion().setFromUnitVectors(V(0, 1, 0), ld);
-          green.push(leaf.clone().applyQuaternion(lm).translate(anchor.x, anchor.y, anchor.z));
-        }
-      }
+// Один цветок в локальной плоскости XZ. Каждый лепесток загнут по краям,
+// с выемкой на конце и переходом от розового зева к светлой кайме.
+function cherryBlossom(r, light) {
+  const pos = [], uv = [], colors = [], index = [];
+  const point = (x, y, z, color) => {
+    uv.push(x * .18, z * .18);
+    colors.push(...color);
+    pos.push(x, y, z);
+    return pos.length / 3 - 1;
+  };
+  const petal = [[0, 0], [.29, .32], [.43, .58], [.42, .79], [.28, .96],
+    [.105, 1], [.01, .938], [-.115, 1.01], [-.32, .93], [-.435, .73], [-.39, .52], [-.23, .31]];
+  const white = C(r.pick(['#fffdfa', '#fff8f3', '#fff5f2', '#ffedee', '#fffaf7']), light);
+  const pink = C(r.pick(['#e89089', '#ffc4ba', '#f5aba7']), light), cup = r.range(.14, .48);
+  for (let j = 0; j < 5; j++) {
+    const a = j * TAU / 5 + r.range(-.055, .055), sn = Math.sin(a), cs = Math.cos(a);
+    const width = r.range(.90, 1.09), length = r.range(.90, 1.07), tilt = cup + r.range(-.14, .14);
+    const center = point(sn * .54, tilt * .35, cs * .54, white);
+    for (const [u, v] of petal) {
+      const x = u * width, z = v * length, y = tilt * z ** 1.5 + x * (.11 + .58 * x);
+      point(x * cs + z * sn, y, z * cs - x * sn, v === 0 ? pink : white);
     }
-    kit.add('raw', wood, C('#4a3228')); kit.add('china', pet, C('#f4ece8')); kit.add('china', cores, C('#e3be6a')); kit.add('cloth', green, C('#6f8b42'));
+    for (let i = 0; i < petal.length; i++)
+      index.push(center, center + 1 + (i + 1) % petal.length, center + 1 + i);
+  }
+  // Тёплый глазок, шесть тонких нитей с объёмными пыльниками.
+  const honey = C('#edaf39'), pollen = C('#ffc644'), thread = C('#ffe5a1');
+  const calyx = point(0, -.17, 0, C('#9da657')), eye = point(0, .14, 0, honey);
+  for (let i = 0; i < 6; i++) {
+    const a = i * TAU / 6, sn = Math.sin(a), cs = Math.cos(a);
+    point(.17 * sn, .015, .17 * cs, honey);
+    const a0 = eye + i + 1, a1 = eye + (i + 1) % 6 + 1;
+    index.push(eye, a0, a1, calyx, a1, a0);
+  }
+  for (let i = 0; i < 6; i++) {
+    const a = (i + r.range(-.18, .18)) * TAU / 6, sn = Math.sin(a), cs = Math.cos(a);
+    const h = r.range(.235, .375), radius = r.range(.145, .25);
+    const tip = (d, y, w) => point(d * sn + w * cs, y, d * cs - w * sn, y < .10 ? thread : pollen);
+    const b = tip(.065, .06, -.026);
+    tip(.065, .06, .026); tip(radius, h - .048, 0);
+    tip(radius + .049, h, 0); tip(radius - .025, h + .03, .048); tip(radius - .025, h + .03, -.048);
+    index.push(b, b + 2, b + 1, b + 3, b + 4, b + 5);
+    for (let j = 0; j < 3; j++) {
+      const u = b + 3 + j, v = b + 3 + (j + 1) % 3;
+      index.push(b + 2, v, u);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  g.setIndex(index); g.computeVertexNormals();
+  return g;
+}
+
+/** Цветущие побеги из одного узкого горлышка. h — высота от начала пучка. */
+export function blossomBranch(kit, p, seed, { h = .46, n = 5, petalLight = 1 } = {}) {
+  const r = rng(seed + 37 * n), small = h < .34, scale = small ? .83 : 1;
+  const rim = Math.min(.065, h * .3), reach = h - rim;
+  const up = V(0, 1, 0), wood = [], leaf = [], flowers = [], stems = [], buds = [];
+  const bud = lathe([[0, -.001], [.0036, .001], [.0049, .005], [.0033, .009], [0, .011]], 6);
+  const shoot = (a, y) => V(Math.sin(a), y, Math.cos(a)).normalize();
+  const orient = (g, base, axis, spin, size) => g.scale(size, size, size).rotateY(spin)
+    .applyQuaternion(new THREE.Quaternion().setFromUnitVectors(up, axis)).translate(base.x, base.y, base.z);
+
+  function youngLeaf(base, azimuth) {
+    const length = r.range(.027, .051) * scale, width = length * r.range(.19, .28);
+    const lift = r.range(.06, .62), curl = r.range(.25, .74), roll = r.range(-.55, .55);
+    const g = trimPoles(sheet(2, 5, (u, v) => {
+      const across = (u * 2 - 1) * width * Math.sin(PI * v) * (1.28 - .63 * v);
+      return V(across + width * .18 * v * v, length * v * (lift - curl * v)
+        + across * (roll + .38 * v) + .32 * Math.abs(across), length * v);
+    }, { uv: (u, v) => [u * .06, v * .11] }), 2, true, true);
+    const baseColor = C(r.pick(['#91ad50', '#a0b952', '#79a04c', '#bbca62']));
+    const colors = [];
+    for (let i = 0; i < g.attributes.position.count; i++) {
+      const shade = (i % 3 === 1 ? 1.18 : .91) * (.8 + Math.floor(i / 3) * .06);
+      colors.push(...baseColor.map(c => c * shade));
+    }
+    g.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+    leaf.push(g.rotateY(azimuth).translate(base.x, base.y, base.z));
+  }
+
+  function cluster(base, azimuth, count, tipped = false) {
+    const normal = shoot(azimuth, r.range(-.12, 1.5));
+    const cross = V(Math.cos(azimuth), 0, -Math.sin(azimuth));
+    const along = normal.clone().cross(cross), phase = r() * TAU;
+    for (let j = 0; j < count; j++) {
+      const a = phase + j * TAU / count + r.range(-.21, .21);
+      const side = cross.clone().multiplyScalar(Math.cos(a)).addScaledVector(along, Math.sin(a));
+      const closed = (tipped && j === 0) || r() < .12;
+      const spread = r.range(.014, .022) * scale, height = r.range(.011, .025) * scale;
+      const c = base.clone().addScaledVector(normal, height).addScaledVector(side, spread);
+      const elbow = base.clone().lerp(c, .53).addScaledVector(up, -.003);
+      stems.push(tube([base, elbow, c], t => t < 1 ? .00064 : .00165, 3, { caps: false }));
+      const axis = normal.clone().addScaledVector(side, r.range(.4, 1.3)).addScaledVector(up, r.range(.05, .45)).normalize();
+      if (closed) buds.push(orient(bud.clone(), c, axis, a, r.range(.77, 1.15) * scale));
+      else flowers.push(orient(cherryBlossom(r, petalLight), c, axis, a, r.range(.012, .017) * scale));
+    }
+    youngLeaf(base, azimuth + r.range(-1.8, 1.8));
+    if (r() < .5) youngLeaf(base, azimuth + r.range(1.9, 4.1));
+  }
+
+  // Высокая ветвь, две расходящиеся низкие, дальняя и ближняя.
+  // Два отрезка на междоузлие сохраняют на кривой все точки ветвления.
+  const spread = [[-.19, .94, .045], [.50, .59, .12], [-.46, .47, .19],
+    [.19, .78, -.205], [.015, .45, .37], [-.31, .68, -.20]];
+  const crown = [];
+  for (let i = 0; i < n; i++) {
+    const [x, y, z] = spread[i % spread.length];
+    const tip = V(x + r.range(-.06, .06), y + r.range(-.05, .035), z + r.range(-.07, .07));
+    const az = Math.atan2(tip.x, tip.z), side = V(Math.cos(az), 0, -Math.sin(az));
+    const foot = shoot(az, 0).multiplyScalar(r.range(.008, .014) * scale);
+    const path = [foot.clone().multiplyScalar(.55).setY(small ? -.021 : -.016), foot.clone().setY(rim)];
+    const arc = r.range(-.12, .12), radius = r.range(.003, .0047) * scale;
+    for (let j = 1; j <= 8; j++) {
+      const t = j / 8, bend = Math.sin(PI * t), out = t + bend * (i === 0 ? -.105 : .08);
+      const point = foot.clone().lerp(tip.clone().multiplyScalar(reach), out);
+      point.y = rim + reach * (tip.y * t - (i % 2 ? .045 : -.02) * bend);
+      point.addScaledVector(side, reach * (arc * bend + .024 * Math.sin(j * 1.67 + i)));
+      path.push(point);
+    }
+    wood.push(alongUV(tube(path, t => lerp(radius, .0011, t), 6, {
+      steps: 2 * (path.length - 1), rough: (k, j) => 1 + .07 * Math.sin(k * 1.65 + j * 4.7),
+    }), 1, .25));
+    if (tip.y * reach > .34) crown.push([path[7], tip.x < 0 ? 1.04 : -.66]);
+    for (const j of small ? [4, 7, 9] : [4, 6, 8, 9]) {
+      const base = path[j], a = az + (j % 4 ? 1 : -1) * r.range(.4, 1.6);
+      cluster(base, a, r.int(3, 5), j === 9);
+    }
+    for (const j of small ? [4] : [3, 6]) {
+      const base = path[j], a = az + (j === 3 ? 1 : -1) * r.range(.82, 1.75);
+      const direction = shoot(a, r.range(.24, 1.24)), length = r.range(.20, .36) * reach;
+      const end = base.clone().addScaledVector(direction, length);
+      const mid = base.clone().lerp(end, .6).addScaledVector(up, -.12 * length);
+      const fork = base.clone().lerp(mid, .28).addScaledVector(side, .045 * length);
+      wood.push(alongUV(tube([base, fork, mid, end], t => .0022 - .0013 * t, 5, { steps: 6 }), 1, .15),
+        ball(radius * (j === 3 ? 1.18 : .85), base.toArray(), 5));
+      youngLeaf(fork, a + 1.2);
+      cluster(end, a, r.int(3, 5), true);
+      if (!small && j === 3) cluster(mid, a - 1.5, 3);
+    }
+  }
+  // На длинных верхушках ещё по одному короткому цветущему побегу.
+  for (const [base, a] of crown) {
+    const end = base.clone().addScaledVector(shoot(a, .55), reach * .145);
+    const elbow = base.clone().lerp(end, .52).addScaledVector(up, -.007);
+    wood.push(alongUV(tube([base, elbow, end], t => .0015 - .00065 * t, 5, { steps: 4 }), 1, .15));
+    cluster(end, a - .30, 5);
+  }
+  kit.at(p, 0, () => {
+    kit.add('raw', wood, C('#542f29'));
+    kit.add('cloth', stems, C('#99a251'));
+    kit.add('cloth', [leaf, flowers]);
+    kit.add('china', buds, C('#f4a5ab'));
   });
 }
 
