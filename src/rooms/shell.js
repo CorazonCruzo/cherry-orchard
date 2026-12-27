@@ -27,7 +27,15 @@ function paper(kit, r, bin, color) {
 }
 function openings(kit, r, tone, { sill = 'paint', arch = ARCH } = {}) { // откосы, подоконники, наличники, коробки дверей
   for (const w of walls(r)) kit.at(w.o, w.ry, () => { for (const c of w.cut) {
-    const h = c.y1 - c.y0, cy = (c.y0 + c.y1) / 2; kit.add('paint', frame(arch, c.w, h, { x: c.x, y: cy, open: !c.win }), tone);
+    const h = c.y1 - c.y0, cy = (c.y0 + c.y1) / 2;
+    const casing = frame(arch, c.w, h, { x: c.x, y: cy, open: !c.win });
+    // На стороне сеней красим сам наличник в тон вагонке.
+    // Коробка ниже сохраняет общий с соседней комнатой профиль.
+    if (r.id === 'seni' && c.d) {
+      const uv = casing.attributes.uv;
+      for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getY(i) / .80, uv.getX(i) / 1.25);
+      kit.add('seniPanel', casing, tone.map(x => x * 1.12));
+    } else kit.add('paint', casing, tone);
     if (c.o) { const porch = c.o.id === 'porch', D = porch ? .112 : c.D - .055, k = porch ? .004 : c.k; if (c.win) { kit.add('plaster', frame([[-k, -D], [0, 0]], c.w, h, { x: c.x, y: cy }), LIME); kit.add(sill, bar(c.w + .20, .034, D + .11, [c.x, c.y0 + .004, -D / 2 + .055], [0, 0, 0], .010), tone); kit.add('paint', bar(c.w + .12, .07, .022, [c.x, c.y0 - .050, .013]), tone); }
       else for (const s of [-1, 1]) { const g = sheet(1, 1, (u, v) => V(c.x + s * (c.w / 2 - k * u), c.y0 + v * h, -D * u), { uv: (u, v) => [v * h, u * D] }); kit.add('plaster', s < 0 ? flipIf(g) : g, LIME); } if (!c.win) kit.add('plaster', put(plane(c.w, D, 0, 0, 0), [c.x, c.y1, -D / 2], [PI / 2, 0, 0]), LIME); }
     else if (c.d && (c.d.a === 'seni' || c.d.b === 'seni')) {
@@ -65,32 +73,75 @@ function rosette(kit, x, y, z, R = .52) {
 const leafAt = (kit, x, z, ry, w, tone, rows) => kit.at([x, .006, z], ry, () => { kit.add('paint', panelDoor(w - .012, 2.165, .042, rows), tone); kit.add('metal', [...knob(w - .06, 1.0, .021, 1), ...knob(w - .06, 1.0, -.021, -1)], C('#a07a3c')); for (const y of [.25, 1.9]) kit.add('metal', put(new THREE.CylinderGeometry(.008, .008, .09, 8), [0, y, .024]), C('#7a5c30')); });
 const threshold = (kit, d, tone) => kit.add('wood', d.axis === 'x' ? bar(T + .05, .014, d.w, [d.at, .004, d.c], [0, 0, 0], .005) : bar(d.w, .014, T + .05, [d.c, .004, d.at], [0, 0, 0], .005), tone);
 
-// Масляная краска по сосне. В углублениях планок остаётся тёплый след
-// старого лака. Все размеры профиля в метрах, включая трёхмиллиметровый паз.
-function lining(kit, a, b, h, panel, trim) {
+// Сосна под масляной краской. У стыка двух досок V-паз глубиной 5 мм
+// с мягким валиком по плечу. Ширину подгоняем к простенку без обрезков.
+function lining(kit, wall, a, b, h, panel, trim) {
   const count = Math.max(1, Math.round((b - a) / .16)), w = (b - a) / count;
-  const sections = [[0, .019, .68], [.002, .020, .80], [.005, .022, .98],
-    [.010, .022, 1], [w - .010, .022, 1], [w - .005, .022, .98], [w - .002, .020, .80], [w, .019, .68]];
-  const levels = [[h, 1], [h - .05, .8], [h - .11, .16], [.26, .06], [.14, .9], [.008, 1]];
+  const edge = [[0, .017, .49], [.0012, .0173, .61], [.006, .0214, .95],
+    [.0083, .0226, 1.06], [.012, .022, 1]];
+  const sections = [...edge, ...edge.slice().reverse().map(([x, z, k]) => [w - x, z, k])];
+  // На узких скосах нормаль зависит от профиля. Площадь большой
+  // плоской грани не должна менять наклон соседней калёвки.
+  const normals = sections.map(([x, z], i) => {
+    const prev = sections[i - 1], next = sections[i + 1];
+    const a = prev ? Math.atan2(z - prev[1], x - prev[0]) : 0;
+    const b = next ? Math.atan2(next[1] - z, next[0] - x) : 0;
+    const angle = (a + b) / 2;
+    return [-Math.sin(angle), 0, Math.cos(angle)];
+  });
+  // Центры вырезов на карте сосны. Узкий срез между сучками даёт
+  // несколько более спокойных прямослойных досок.
+  const centers = [.24, .49, .90, .36, .71, .92, .12, .34, .88, .59, .22, .37, .48];
+  const levels = [[h, .68], [h - .052, 1], [h - .13, .12], [.24, .08], [.14, .91], [.008, 1]];
   for (let i = 0; i < count; i++) {
-    const left = a + w * i, variation = Math.sin(left * 43 + 3.1);
+    const left = a + w * i;
+    // Смещаем заготовки вдоль ствола, чтобы сучки не шли рядами.
+    const variation = Math.sin(left * 79.6 + 1.4);
+    const stripe = centers[(i + Math.round(Math.abs(a) * 37)) % centers.length];
+    const width = (.184 + variation * .017) * (stripe > .32 && stripe < .4 ? .78 : 1);
+    const flip = Math.sin(left * 36.3) < 0;
+    const offset = Math.sin(left * 17.9) * .46;
     const g = sheet(sections.length - 1, levels.length - 1, (u, v, j, k) =>
       V(left + sections[j][0], levels[k][0], sections[j][1]));
-    const { position: p, uv } = g.attributes, colors = [];
+    const { position: p, uv, normal } = g.attributes, colors = [];
     for (let j = 0; j < p.count; j++) {
       const wear = levels[Math.floor(j / sections.length)][1];
-      const shade = (1.19 + variation * .052) * sections[j % sections.length][2];
-      colors.push(panel[0] * shade * (1 - wear * .06), panel[1] * shade * (1 - wear * .14), panel[2] * shade * (1 - wear * .20));
-      uv.setXY(j, p.getX(j) / .65 + variation, p.getY(j) / 1.36 + variation * .33);
+      const [x, , shade] = sections[j % sections.length];
+      normal.setXYZ(j, ...normals[j % sections.length]);
+      const k = (1.21 + variation * .11) * shade;
+      colors.push(panel[0] * k * (1 - wear * .07), panel[1] * k * (1 - wear * .15),
+        panel[2] * k * (1 - wear * .21 - .025 * variation));
+      uv.setXY(j, stripe + width * (x / w - .5) * (flip ? -1 : 1), p.getY(j) * (.78 + .087 * variation) + offset);
     }
     g.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
     kit.add('seniPanel', g);
   }
-  // Вдоль поручня и плинтуса волокна идут горизонтально.
-  for (const [profile, y] of [[RAIL, h], [SKIRT, 0]]) {
-    const g = run(profile, a, b, { y, z: .012 }), uv = g.attributes.uv;
-    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getY(i) / .65, uv.getX(i) / 1.36);
+
+  // Рисунок идёт вдоль поручня и плинтуса, поперёк считаем путь по
+  // профилю калёвки. В углах доски сходятся на ус, у проёмов виден торец.
+  const rail = [[.014, -.055], [.029, -.052], [.034, -.047], [.034, -.041], [.032, -.037],
+    [.033, -.025], [.041, -.015], [.052, -.011], [.055, -.006], [.055, .005],
+    [.052, .011], [.046, .015], [0, .016]];
+  const skirt = [[.032, 0], [.032, .112], [.030, .118], [.030, .126], [.034, .131],
+    [.034, .137], [.031, .142], [.024, .151], [.015, .153]];
+  for (const [profile, y, u0] of [[rail, h, .245], [skirt, 0, .79]]) {
+    const g = run(profile, a, b, { y });
+    const { position: p, uv } = g.attributes, start = uv.getY(0);
+    for (let i = 0; i < uv.count; i++) {
+      const x = p.getX(i), z = p.getZ(i);
+      if (a === wall.x0 && Math.abs(x - a) < .0001) p.setX(i, a + z);
+      if (b === wall.x1 && Math.abs(x - b) < .0001) p.setX(i, b - z);
+      uv.setXY(i, u0 + (uv.getY(i) - start) / .80, p.getX(i) / 1.25);
+    }
     kit.add('seniPanel', g, trim);
+    for (const x of [a, b]) {
+      if (x === wall.x0 || x === wall.x1 || h < 1) continue;
+      const outline = profile.map(([z, dy]) => new THREE.Vector2(z, dy));
+      if (profile === skirt) outline.push(new THREE.Vector2(.015, 0));
+      else outline.push(new THREE.Vector2(0, -.055));
+      const cap = new THREE.ShapeGeometry(new THREE.Shape(outline)).rotateY(-PI / 2);
+      kit.add('seniPanel', (x === a ? cap : flipIf(cap)).translate(x, y, 0), trim);
+    }
   }
 }
 
@@ -110,7 +161,7 @@ export function buildShell(kits) {
       const cutL = w.cut.some(c => Math.abs(c.x + c.w / 2 - a0) < .01) && h > 1.3;
       const cutR = w.cut.some(c => Math.abs(c.x - c.w / 2 - b0) < .01) && h > 1.3;
       const a = a0 + (cutL ? .108 : 0), b = b0 - (cutR ? .108 : 0);
-      if (b - a > .04) lining(S, a, b, h, SENI_PANEL, SENI_TRIM.map(c => c * 1.18));
+      if (b - a > .04) lining(S, w, a, b, h, SENI_PANEL, SENI_TRIM.map(c => c * 1.18));
     }
   });
   // Светлый русский усадебный потолок сеней: чистая белёная вагонка, аккуратный классический карниз и пара тонких крашеных балочек (без средневековых трактирных кронштейнов и железных обручей!)

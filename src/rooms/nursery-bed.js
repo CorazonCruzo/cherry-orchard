@@ -6,6 +6,7 @@ import { smooth } from '../core/util.js';
 import { occupy } from './plan.js';
 import { Kit, C, bar, fielded, clamp, onSheet, lathe, put, tube, sheet, sawn, V, TAU, lerp } from './kit.js';
 import { AT } from './textures.js';
+import { withBedMaterials } from './bed-materials.js';
 
 const PI = Math.PI;
 const LACE = C('#fff7e9', 1.09);
@@ -15,11 +16,11 @@ const LACE = C('#fff7e9', 1.09);
 export const BED_AT = [-6.80, 0, 5.60];
 export const BED_RY = PI;
 
-// У воска светлее выступающие кромки. В выемках сохранилась тёмная протрава.
-const WOOD_MAIN  = C('#98613e');
-const WOOD_PANEL = C('#714229');
-const WOOD_CARVE = C('#b87b48');
-const BRASS      = C('#cca962');
+// Тёплый срез, чуть темнее в пазах. Воск высветляет выступы резьбы.
+const WOOD_MAIN  = C('#bc976e');
+const WOOD_PANEL = C('#a37c57');
+const WOOD_CARVE = C('#caa77b');
+const BRASS      = C('#edd09b');
 const { sin, cos, abs, exp } = Math;
 const bell = x => exp(-x * x);
 
@@ -34,27 +35,73 @@ function shaded(g, tone, light) {
   return g.setAttribute('color', rgb);
 }
 
-// На карте ореха волокна идут по U. На веретене разворачиваем их по оси,
-// поперечный масштаб берём по обхвату, чтобы рисунок не мельчил на тонких ножках.
+// Кольцо содержит n+1 точек [x, y, z, u, v, цвет] либо один общий полюс.
+// Края UV-развёртки оставляем раздельными, нормали по обе стороны усредняем.
+function ringMesh(n, rows, section, { unit = 1, reverse = false } = {}) {
+  const pos = [], uv = [], rgb = [], index = [], seams = [];
+  let prev, pole;
+  for (let j = 0; j < rows; j++) {
+    const ring = section(j), cap = ring.length === 1;
+    const first = pos.length / 3;
+    for (const [x, y, z, u, v, tone] of ring) {
+      pos.push(x * unit, y * unit, z * unit);
+      uv.push(u * unit, v * unit);
+      if (tone) rgb.push(...tone);
+    }
+    if (!cap) seams.push(first);
+    if (j) for (let i = 0; i < n; i++) {
+      const a = prev + i, b = first + i;
+      if (!pole) index.push(a, a + 1, cap ? first : b);
+      if (!cap) index.push(pole ? prev : a + 1, b + 1, b);
+    }
+    prev = first;
+    pole = cap;
+  }
+  if (reverse) index.reverse();
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  if (rgb.length) g.setAttribute('color', new THREE.Float32BufferAttribute(rgb, 3));
+  g.setIndex(index);
+  g.computeVertexNormals();
+  const normals = g.attributes.normal;
+  for (const start of seams) {
+    const q = V().fromBufferAttribute(normals, start).add(V().fromBufferAttribute(normals, start + n)).normalize();
+    for (const k of [start, start + n]) normals.setXYZ(k, q.x, q.y, q.z);
+  }
+  return g;
+}
+
+function woodLathe(profile, n) {
+  return ringMesh(n, profile.length, j => {
+    const [r, y] = profile[j];
+    return Array.from({ length: r ? n + 1 : 1 }, (_, i) => {
+      const a = i * TAU / n;
+      return [r * sin(a), y, r * cos(a), 0, 0];
+    });
+  });
+}
+
+// На веретене волокна идут вдоль оси. Поперёк проецируем срез на
+// цилиндр по хорде, чтобы не разрезать рисунок на видимой стороне.
 function turned(k, x, y, z, profile, seg, tone = WOOD_MAIN) {
-  const g = lathe(profile, seg);
-  const circumference = TAU * Math.max(...profile.map(([r]) => r));
+  const g = woodLathe(profile, seg);
   const phase = x * 1.7 + z * .73;
   shaded(g, tone, (i, p, uv) => {
     const [, , depth = 1] = profile[Math.floor(i / (seg + 1))];
-    uv.setXY(i, (p.getY(i) + y) * 1.25 + phase, uv.getX(i) * circumference * 1.6 + phase);
-    return depth;
+    uv.setXY(i, p.getY(i) + y + phase, phase + p.getX(i) * .94 + p.getZ(i) * .34);
+    return lerp(1, depth, .76);
   });
   k.add('wood_bed', put(g, [x, y, z]));
 }
 
 function bedPost(k, x, z, topY) {
   k.add('metal', put(lathe([
-    [.013, 0], [.016, .010], [.018, .026], [.017, .034],
+    [.013, 0], [.016, .010], [.018, .026], [.016, .035],
   ], 12), [x, 0, z]), BRASS);
 
   turned(k, x, 0, z, [
-    [.017, .032, .55], [.015, .055], [.024, .115, 1.14], [.028, .175],
+    [.0165, .030, .55], [.015, .055], [.024, .115, 1.14], [.028, .175],
     [.022, .225, .62], [.026, .238, 1.3], [.025, .248, .58],
   ], 14);
   k.add('wood_bed', bar(.054, .172, .054, [x, .331, z], [0, 0, 0], .004), WOOD_MAIN);
@@ -64,22 +111,27 @@ function bedPost(k, x, z, topY) {
     [.025, 0, .7], [.029, .016, 1.38], [.023, .029, .52], [.026, .035, 1.18],
     [.022, .042, .68], [.025, h * .45, 1.08], [.022, h - .084, .8],
     [.028, h - .073, 1.45], [.022, h - .065, .46], [.026, h - .061, 1.3],
-    [.021, h - .053, .65], [.029, h - .03, 1.24], [.021, h - .009, .55], [.026, h, 1.2],
+    [.021, h - .053, .65], [.029, h - .03, 1.24], [.021, h - .009, .55],
+    [.025, h - .003, 1.18], [.021, h + .003, .62],
   ], 16);
+  // Оба конца обоймы утоплены в дерево. У стойки нет открытого торца.
   k.add('metal', put(lathe([
-    [.022, 0], [.026, .006], [.021, .014],
-  ], 14), [x, topY, z]), BRASS);
+    [.020, -.002], [.025, .001], [.026, .006], [.022, .012], [.017, .015],
+  ], 16), [x, topY, z]), BRASS);
   turned(k, x, topY, z, [
-    [.019, .012, .6], [.029, .030], [.031, .036, 1.16], [.029, .040, .48],
-    [.031, .046], [.029, .059, 1.15], [.024, .072], [.010, .090], [0, .096],
+    [.018, .009, .6], [.029, .030], [.031, .036, 1.16], [.029, .040, .48],
+    [.031, .046], [.029, .059, 1.15], [.024, .072], [.014, .086],
+    [.006, .093], [0, .095],
   ], 16, WOOD_CARVE);
 }
 
 function spindle(kit, x, z, y0, y1) {
   const h = y1 - y0;
   turned(kit, x, y0, z, [
-    [.010, 0, .55], [.012, h * .08, 1.2], [.008, h * .18, .65], [.013, h * .50],
-    [.008, h * .82, .65], [.012, h * .92, 1.25], [.010, h, .52],
+    [.010, 0, .55], [.011, h * .074, .81], [.013, h * .09, 1.34],
+    [.009, h * .104, .48], [.008, h * .18, .76], [.013, h * .50, 1.1],
+    [.008, h * .82, .76], [.009, h * .896, .48], [.013, h * .91, 1.34],
+    [.011, h * .926, .81], [.010, h, .52],
   ], 10);
 }
 
@@ -88,12 +140,12 @@ function spindle(kit, x, z, y0, y1) {
 function bedPanel(k, width, height, y, z, scale) {
   const [rim, bevel] = fielded(width, height, 0, y, 0, scale);
   const w = width - .15 * scale, h = height - .15 * scale;
-  const panel = sheet(12, 6, (u, v) => V((.5 - u) * w, y + (v - .5) * h, .01 * scale), {
-    uv: (u, v) => [.10 + abs(u - .5) * .83, .66 + .39 * (v - .5) + .10 * abs(u - .5)],
+  const panel = sheet(8, 4, (u, v) => V((.5 - u) * w, y + (v - .5) * h, .01 * scale), {
+    uv: (u, v) => [.075 + abs(u - .5) * w, .328 + h * (v - .5) + .016 * abs(u - .5)],
   });
   shaded(panel, WOOD_MAIN, i => {
-    const u = i % 13, v = Math.floor(i / 13);
-    return u === 0 || u === 12 || v === 0 || v === 6 ? .72 : 1.18;
+    const u = i % 9, v = Math.floor(i / 9);
+    return u === 0 || u === 8 || v === 0 || v === 4 ? .75 : 1.08;
   });
   shaded(rim, WOOD_CARVE, (i, p) => .36 + .8 * smooth(.003, .013, p.getZ(i) / scale));
   shaded(bevel, WOOD_MAIN, (i, p) => .54 + .57 * smooth(.002, .010, p.getZ(i) / scale));
@@ -116,52 +168,61 @@ function sawnPts(pts, depth) {
 // волокна огибают плечики, в плоскости доски идут вдоль её ширины.
 function carvedArch(k, z, base, height, thickness, radius) {
   const contour = [], crest = [], inset = [];
-  const side = z < 0 ? 1 : -1;
+  // Лицевые стороны обращены к комнате у изножья и к подушкам у изголовья.
+  const front = z + thickness / 2;
   for (let i = 0; i <= 32; i++) {
     const u = i / 16 - 1;
     const y = base + height * (cos(u * PI * .5) ** 1.45 + .14 * bell((abs(u) - .78) / .16));
     contour.push([u * .435, y]);
     crest.push([u * .432, y + .002, z]);
-    inset.push([u * .406, y - .019, z + side * thickness * .5]);
+    inset.push([u * .406, y - .019, front]);
   }
   const board = sawnPts([...contour, [.435, base - .036], [-.435, base - .036]], thickness);
   k.add('wood_bed', put(board, [0, 0, z]), WOOD_MAIN);
   function bead(points, r, color) {
     const g = tube(points, r, r === radius ? 8 : 5);
     shaded(g, color, (i, p, uv) => {
-      uv.setXY(i, uv.getY(i), uv.getX(i) * TAU * r + .28);
+      uv.setXY(i, uv.getY(i), .28 + p.getZ(i) - z);
       return .58 + .57 * smooth(-.6, .76, g.attributes.normal.getY(i));
     });
     k.add('wood_bed', g);
   }
   bead(crest, radius, WOOD_CARVE);
-  bead(inset, .0046, WOOD_PANEL);
-  bead(inset.map(([x, y, z]) => [x, y + .004, z + .002 * side]), .0031, WOOD_CARVE);
+  bead(inset, .0042, WOOD_PANEL);
+  bead(inset.map(([x, y]) => [x, y + .004, front + .002]), .003, WOOD_CARVE);
 }
 
-/** Скульптурная резная розетка-медальон в центре изголовья (деликатный барельеф, минимум треугольников). */
+// Овальная розетка. Три профиля резца дают ободок, ложбинку и сердцевину.
+// На лепестках сохраняется тот же срез древесины, что и на спинке.
 function carvedMedallion(kit, x, y, z) {
   kit.at([x, y, z], 0, () => {
-    // Резной овальный ободок
-    const ring = put(new THREE.TorusGeometry(.058, .0085, 8, 28), [0, 0, .019], [0, 0, 0], [1.45, .82, .64]);
-    const well = put(new THREE.CircleGeometry(.058, 28), [0, 0, .0174], [0, 0, 0], [1.45, .82, 1]);
-    // Внутренний резной цветочек-листочек (6 лепестков)
-    const petals = [put(new THREE.SphereGeometry(.016, 10, 8), [0, 0, .022], [0, 0, 0], [1.1, .9, .45])];
-    for (let i = 0; i < 6; i++) {
-      const a = (i / 6) * TAU;
-      petals.push(put(
-        new THREE.SphereGeometry(.014, 8, 6),
-        [Math.cos(a) * .038, Math.sin(a) * .022, .020],
-        [0, 0, a],
-        [1.55, .62, .38],
-      ));
-    }
-    for (const g of [well, ring, ...petals]) {
-      shaded(g, g === well ? WOOD_PANEL : WOOD_CARVE, (i, p, uv) => {
-        uv.setXY(i, .23 + p.getX(i), .53 + p.getY(i));
-        return .61 + .79 * smooth(.017, .025, p.getZ(i));
+    function carving(g, light) {
+      shaded(g, WOOD_CARVE, (i, p, uv) => {
+        uv.setXY(i, x + p.getX(i), y + p.getY(i));
+        return light(i, p) + .11 * g.attributes.normal.getY(i);
       });
       kit.add('wood_bed', g);
+    }
+    const profile = [
+      [.067, .016, .57], [.065, .020, .9], [.062, .022, 1.26],
+      [.059, .0215, 1.13], [.057, .018, .51], [.055, .0195, .94],
+      [.053, .0181, .35], [.014, .0181, .54], [.012, .020, .66],
+      [.010, .025, 1.11], [.006, .027, 1.26], [0, .026, .81],
+    ];
+    const rim = woodLathe(profile, 32).rotateX(PI / 2).scale(1.4, .84, 1);
+    carving(rim, i => profile[Math.floor(i / 33)][2]);
+
+    for (let i = 0; i < 6; i++) {
+      const a = i * TAU / 6;
+      const leaf = sheet(6, 7, (u, v) => {
+        const t = 2 * u - 1, arch = sin(PI * v);
+        const w = t * (.001 + .013 * arch ** .73 * (.74 + .55 * v));
+        const r = .008 + v * .044 - .21 * w * t;
+        // Две мягко скошенные грани сходятся у продольной бороздки.
+        const depth = .0175 + (.010 - .0034 * bell(t / .17)) * arch ** .66 * (1 - t * t);
+        return V(1.4 * (r * cos(a) - w * sin(a)), .84 * (r * sin(a) + w * cos(a)), depth);
+      });
+      carving(leaf, (j, p) => .48 + .72 * smooth(.0175, .025, p.getZ(j)) - (j % 7 === 3 ? .26 : 0));
     }
   });
 }
@@ -326,7 +387,7 @@ function support(x, z, y, yaw, halfW, back, front, margin = .034) {
 }
 
 const bear = support(-.122, -.179, .593, -.78, .105, .072, .18);
-const bunny = support(.191, .178, .690, 1.85, .070, .092, .142, .023);
+const bunny = support(.191, .178, .690, 1.85, .085, .119, .150, .023);
 const book = support(-.062, .56, .713, -.26, .154, .106, .141, .043);
 
 function placeToy(k, seat, make) {
@@ -347,7 +408,7 @@ function placeToy(k, seat, make) {
         const p = g.attributes.position;
         for (let i = 0; i < p.count; i++) {
           const height = p.getY(i);
-          p.setY(i, height * smooth(.007, .021, height));
+          p.setY(i, height * smooth(.002, .011, height));
         }
       }
       k.add(bin, g);
@@ -396,8 +457,11 @@ function bottomSheet(k) {
   shaded(g, C('#fff9ee'), (i, p) => {
     const x = p.getX(i), z = p.getZ(i);
     const [u, v] = bear.local(x, z);
-    const shadow = .98 * bell(u / .111) * bell(v / .103)
-      + .88 * bell((abs(u) - .079) / .041) * bell((v - .147) / .073);
+    // Бёдра лежат ближе к корпусу, к пяткам ноги слегка расходятся.
+    const leg = abs(u) - .044 - .248 * v;
+    const shadow = 1.07 * bell(u / .093) * bell((v + .008) / .085)
+      + .88 * bell(leg / .04) * bell((v - .106) / .094)
+      + .52 * bell(leg / .031) * bell((v - .155) / .03);
     const pillows = .83 * bell((abs(x) - .168) / .195) * bell((z + .389) / .15)
       + .69 * bell(x / .356) * bell((z + .628) / .109);
     const under = .45 * smooth(-.154, -.038, z - foldZ(x));
@@ -471,13 +535,14 @@ function duvet(k) {
   shaded(g, C('#fff4de'), (i, p, uv) => {
     const s = uv.getX(i), z = uv.getY(i);
     const [u, v] = bunny.local(p.getX(i), z);
-    const shadow = .73 * bell(u / .063) * bell(v / .097)
-      + .3 * bell(u / .058) * bell((v + .065) / .045)
-      + .28 * bell((abs(u) - .035) / .043) * bell((v - .103) / .039);
+    const shadow = .91 * bell(u / .06) * bell((v - .018) / .092)
+      + .4 * bell(u / .055) * bell((v + .064) / .047)
+      + .73 * bell((abs(u + .006) - .045) / .026) * bell((v + .084) / .043)
+      + .77 * bell((abs(u) - .052) / .031) * bell((v - .108) / .049);
     const turned = .55 * smooth(.21, .112, z - foldZ(s));
     const throwShade = .56 * smooth(-.08, -.012, z - throwStart(s));
     const light = .102 * g.attributes.normal.getY(i) - .096 * smooth(.46, .31, p.getY(i));
-    return Math.max(.248, .952 + light + .132 * quilting(s, z) - shadow - turned - throwShade);
+    return Math.max(.166, .952 + light + .132 * quilting(s, z) - shadow - turned - throwShade);
   });
 
   const border = sheet(nz, 4, (u, v, i) => {
@@ -573,7 +638,10 @@ function woolThrow(k) {
   shaded(g, C('#fffaf1'), (i, p, uv) => {
     const v = uv.getY(i), u = i % (nx + 1) / nx;
     const fall = smooth(.46, .168, u);
-    const shadow = .74 * smooth(.051, -.006, book.distance(p.getX(i), p.getZ(i)));
+    const [bx, bz] = book.local(p.getX(i), p.getZ(i));
+    const cover = Math.max(book.distance(p.getX(i), p.getZ(i)), bz - .106);
+    const shadow = .74 * smooth(.047, -.006, cover)
+      + .15 * bell((bx - .012) / .017) * bell((bz - .123) / .021);
     const folds = .088 * bell((v - .26) / .12) - .21 * bell((v - .49) / .121)
       + .13 * bell((v - .75) / .136) - .119 * bell((v - .873) / .072);
     const hem = .46 * smooth(.128, 0, v) + .49 * smooth(.917, 1, v)
@@ -623,178 +691,565 @@ function woolThrow(k) {
   }
 }
 
-/**
- * Старинный плюшевый мишка 1900-х (в духе раннего Штайфа / московской усадебной игрушки):
- * тёплый золотисто-охристый мохер, светлая мордочка и ладошки, вышитый носик, стеклянные глазки
- * и пыльно-бирюзовый шёлковый бант (сцепляющий цвет Зорведа!). Сидит уютно, прислонившись к подушкам.
- */
+// Тедди. Мерки лекал и шаг стежков в миллиметрах, сетка и развёртка в метрах.
 function antiqueTeddyBear(kit, p, rot) {
-  kit.tilt(p, rot, () => {
-    const fur   = C('#b68450');
-    const buff  = C('#dfd0b3');
-    const nose  = C('#362218');
-    const eye   = C('#161311');
-    const rib   = C('#6d8c8b'); // пыльный селадон-бирюза (сцепляющий Зорведа)
+  const mm = (x, y, z) => [x / 1000, y / 1000, z / 1000];
+  const thread = (points, r, col, n = 4) =>
+    kit.add('cloth', tube(points.map(q => mm(...q)), r / 1000, n, { caps: false, uvScale: [TAU * r / 1000, 1] }), C(col));
 
-    // Плюшевое грушевидное туловище с лёгким винтажным горбиком на спинке (лёгкая гладкая топология!)
-    kit.add('cloth', [
-      put(lathe([
-        [0, 0], [.054, .008], [.076, .036], [.078, .078], [.068, .122], [.052, .156], [.032, .172], [0, .178],
-      ], 14), [0, 0, 0], [-.14, 0, 0], [1.0, 1.0, .92]),
-      put(new THREE.SphereGeometry(.054, 12, 8), [0, .076, .032], [0, 0, 0], [.82, 1.02, .72]),
-    ], fur);
-    kit.add('cloth', put(new THREE.SphereGeometry(.044, 10, 8), [0, .074, .048], [0, 0, 0], [.76, .92, .45]), buff);
+  function shell(bin, count, rows, point, reverse = false) {
+    const g = ringMesh(count, rows.length, j =>
+      Array.from({ length: rows[j][0] ? count + 1 : 1 }, (_, i) =>
+        point(rows[j], (i / count - .5) * TAU, j)), { unit: .001, reverse });
+    kit.add(bin, g);
+  }
 
-    // Округлая плюшевая голова, чуть наклонённая набок с тёплым выражением
-    kit.tilt([0, .212, .012], [.12, .14, -.10], () => {
-      kit.add('cloth', [
-        put(new THREE.SphereGeometry(.056, 14, 10), [0, 0, 0], [0, 0, 0], [1.02, .96, 1.04]),
-        put(new THREE.SphereGeometry(.021, 9, 7), [-.044, .040, -.004], [0, .25, .40], [1.0, 1.0, .52]),
-        put(new THREE.SphereGeometry(.021, 9, 7), [ .044, .040, -.004], [0, -.25, -.40], [1.0, 1.0, .52]),
-      ], fur);
-      kit.add('cloth', [
-        put(new THREE.SphereGeometry(.028, 10, 8), [0, -.012, .048], [.12, 0, 0], [.92, .78, 1.15]),
-        put(new THREE.SphereGeometry(.012, 7, 5), [-.044, .040, .003], [0, .25, .40], [1.0, 1.0, .35]),
-        put(new THREE.SphereGeometry(.012, 7, 5), [ .044, .040, .003], [0, -.25, -.40], [1.0, 1.0, .35]),
-      ], buff);
-      kit.add('china', [
-        put(new THREE.SphereGeometry(.0065, 8, 6), [-.021, .012, .048]),
-        put(new THREE.SphereGeometry(.0065, 8, 6), [ .021, .012, .048]),
-      ], eye);
-      kit.add('cloth', [
-        put(new THREE.SphereGeometry(.0095, 8, 6), [0, -.004, .076], [0, 0, 0], [1.22, .78, .72]),
-        tube([[0, -.010, .075], [0, -.021, .072]], .0024, 5),
-        tube([[-.012, -.022, .068], [0, -.021, .072], [.012, -.022, .068]], .0022, 5, { steps: 5 }),
-      ], nose);
+  // Вытертый ворс пропускает светлую основу, особенно на переносице и кончиках лап.
+  const pile = (k, worn = 0) => [k * (1 + .4 * worn), k * (1 + 1.02 * worn), k * (1 + 2.27 * worn)];
+  function head() {
+    // Поперечники головы от подбородка к темени. Сетка гуще у переносицы.
+    // Полуширина, высота, глубина черепа, длина и ширина клина мордочки.
+    shell('toy_mohair', 48, [
+      [0,-52,0], [17,-50,16,7,16], [29,-46,27,14,22], [39,-41,34,23,24],
+      [45,-36,39,28,25], [51,-30,43,31,26], [55,-24,47,31,26],
+      [58,-18,49,31,26], [60,-12,51,30,25], [61,-6,52,28,24],
+      [61,0,52,23,21], [60,5,52,17,19], [59,10,52,11,17],
+      [58,15,51,7,16], [56,20,50,4,16], [53,26,48,2,16], [49,32,44],
+      [43,38,39], [36,44,33], [26,49,25], [14,52,14], [0,53.5,0],
+    ], ([r, y, depth, length = 0, width = 1], t) => {
+      const a = t - .57 * sin(t), x = r * sin(a), d = abs(x);
+      const front = smooth(.14, .83, cos(a));
+      const muzzle = front * exp(-((d / width) ** 2.52));
+      const socket = bell((d - 25) / 11) * bell((y - 7) / 9);
+      const brow = bell((d - 25) / 15) * bell((y - 18 + .23 * (d - 25)) / 7);
+      const cheek = bell((d - 34) / 14) * bell((y + 11) / 14);
+      const seam = bell(x / 1.34) * smooth(-9, 4, y) * smooth(54, 50, y);
+      const faded = bell((d - 3) / 3) * smooth(-7, 4, y);
+      const z = cos(a) * (depth - 1.15 * seam + .46 * faded) + length * muzzle
+        + front * (4.2 * cheek + 2.8 * brow - 4.6 * socket);
+      const k = .95 + front * (.11 * brow + .09 * cheek - .65 * socket) - (.13 + .3 * front) * seam
+        - .43 * smooth(-28, -54, y) + .04 * sin(4 * a + .12 * y);
+      const worn = front * (1.19 * exp(-((d / 25) ** 3)) * bell((y + 17) / 20) + .47 * faded);
+      // У темени обхват сходит на нет. Вдоль лба и клина сохраняем шаг ворса.
+      const arc = 56 * Math.asin(y / (y < 0 ? 52 : 53.5));
+      return [x, y, z, a * r, arc - .48 * length * muzzle, pile(k, worn)];
     });
 
-    // Шарнирные плюшевые лапки (ручки мягко опущены вперёд, ножки расслабленно раскинуты на одеяле!)
     for (const s of [-1, 1]) {
-      kit.add('cloth', tube([
-        [s * .058, .138, .004],
-        [s * .088, .106, .034],
-        [s * .078, .068, .068],
-      ], .021, 7, { steps: 6 }), fur);
-      kit.add('cloth', put(new THREE.SphereGeometry(.020, 8, 6), [s * .076, .062, .072], [0, 0, 0], [.92, 1.08, .92]), fur);
-      kit.add('cloth', put(new THREE.SphereGeometry(.014, 7, 5), [s * .068, .060, .076], [0, s * .4, 0], [.65, .95, .45]), buff);
+      // От затылка к дну ушной раковины через толстый подвёрнутый край.
+      kit.tilt(mm(48 * s, 39 + s, -5), [.04, -.23 * s, -.42 * s], () => {
+        shell('toy_mohair', 20, [
+          [0,-11,.76], [13,-9,.91], [20,-5,1], [22,0,1.02], [21,5,1.07],
+          [18,8,1.1], [15,8,.97,.28], [13,5,.64,.67], [10,1,.54,.82], [0,-2,.67,.87],
+        ], ([r, z, k, w], a) => {
+          const y = r * cos(a), x = r * sin(a) * (.96 + .005 * y);
+          const pinch = bell(x / 6) * smooth(0, -14, y);
+          return [x, y, z + 2.4 * pinch, x * 1.19, y * 1.18, pile(k - .23 * pinch, w)];
+        }, true);
+      });
 
-      kit.add('cloth', tube([
-        [s * .044, .034, .022],
-        [s * .068, .032, .092],
-        [s * .082, .034, .148],
-      ], .025, 8, { steps: 6 }), fur);
-      kit.add('cloth', put(new THREE.SphereGeometry(.027, 8, 6), [s * .086, .038, .158], [.15, s * .25, 0], [.85, 1.22, .72]), fur);
-      kit.add('cloth', put(new THREE.SphereGeometry(.021, 8, 6), [s * .089, .038, .172], [.15, s * .25, 0], [.78, 1.12, .35]), buff);
+      // Оправа, янтарный край стекла и угольно-чёрная сердцевина в одном профиле.
+      kit.tilt(mm(25 * s, 7, 43.5), [-.093, .39 * s, 0], () => {
+        shell('china', 16, [
+          [0,-4,'#241409'], [7.1,-2,'#422314'], [7.4,.5,'#27140a'], [6.7,3.4,'#723913'],
+          [5.55,4.7,'#a9682d'], [4.9,5.2,'#30190f'], [4.55,5.5,'#140d0a'], [0,6.6,'#0b0908'],
+        ], ([r, z, color], a) => [r * sin(a), r * cos(a), z, a * 7, z,
+          C(color).map(v => v * (1 - .68 * cos(a)))], true);
+        kit.add('china', put(new THREE.SphereGeometry(.00118, 8, 4), mm(-2.4, 2.7, 5.72), [0,0,0], [1,.92,.48]), C('#fff4dc', 1.65));
+      });
     }
 
-    // Шёлковая ленточка и мягкий бант на шее
-    kit.add('cloth', [
-      put(new THREE.TorusGeometry(.044, .0065, 5, 14), [0, .162, .006], [PI * .52, 0, 0], [1.0, .92, 1.0]),
-      put(new THREE.SphereGeometry(.012, 7, 5), [0, .158, .048]),
-      put(new THREE.SphereGeometry(.024, 8, 6), [-.024, .156, .048], [0, .25, .28], [1.35, .62, .38]),
-      put(new THREE.SphereGeometry(.024, 8, 6), [ .024, .156, .048], [0, -.25, -.28], [1.35, .62, .38]),
-      tube([[-.006, .152, .048], [-.020, .124, .058], [-.028, .100, .062]], .0055, 5, { steps: 4 }),
-      tube([[ .006, .152, .048], [ .018, .122, .059], [ .024, .098, .064]], .0055, 5, { steps: 4 }),
-    ], rib);
+    // Гладь крупной кручёной шерстью. Девять выпуклых горизонтальных стежков
+    // соприкасаются в ложбинках. У кромки нить уходит в плюш.
+    const stitches = [2.5, 4.7, 7, 9.1, 11.1, 12.9, 14.2, 14.4, 13.5, 11];
+    const nose = sheet(10, 27, (u, v, i, j) => {
+      const x = 1 - 2 * u, t = 9 * v, row = Math.min(8, Math.floor(t));
+      const w = lerp(stitches[row], stitches[row + 1], t - row);
+      const edge = smooth(0, .97, t) * smooth(9, 7.75, t);
+      const height = j % 3 ? .65 : -.15;
+      const y = -14.5 + 1.72 * t + (1.2 + .08 * t) * (1 - x * x) + .22 * x;
+      const z = 79.3 - .092 * t * t + (4.85 + height) * edge
+        - (.032 * w * w + 4 * edge) * x * x - 3 * x ** 8;
+      return V(...mm(x * w, y, z));
+    }, { uv: (u, v) => [u * .026, v * .019] });
+    kit.add('toy_linen', shaded(nose, C('#4d3026'), i => {
+      const j = Math.floor(i / 11);
+      return [.39, .87, 1.49][j % 3] + .12 * sin(j * .77);
+    }));
+    thread([[0,-10,80], [0,-15,80.8], [0,-19,79.9], [0,-23.6,78.4]], 1.17, '#41251b', 5);
+    for (const s of [-1, 1]) thread([
+      [0,-23.2,78.6], [3*s,-24.5,77.8], [6*s,-25,76.4], [9*s,-24.2,75.5], [12*s,-22.6,71.9],
+    ], 1.04, '#49271a', 5);
+  }
+
+  function body() {
+    // Передняя половина наполнена плотнее. Небольшой горбик выступает за шею.
+    shell('toy_mohair', 30, [
+      [0,0,0,-4], [34,0,33,-4], [48,4,46,-4], [59,13,54,-2], [67,25,60,0],
+      [71,41,65,3], [72,60,68,6], [71,78,68,8], [68,95,65,8], [64,111,62,6],
+      [59,125,56,3], [54,137,51,1], [47,147,46,-1], [41,154,41,-3],
+      [38,163,39,-4], [34,170,32,-6], [0,175,0,-6],
+    ], ([r, y, depth, z], a) => {
+      const x = sin(a) * r, front = cos(a);
+      const joint = bell((y - 129) / 27) + bell((y - 36) / 38);
+      const seam = bell(x / 3.2) * smooth(20, 52, y) * smooth(152, 107, y);
+      const hump = 18 * bell((y - 149) / 29) * smooth(-.38, -1, front);
+      const k = 1.03 - .35 * seam - .45 * joint * smooth(.59, .99, abs(sin(a)))
+        - .44 * smooth(41, 0, y) - .39 * smooth(118, 154, y);
+      return [x, y, z + (depth - 1.2 * seam) * front - hump, a * r, y + (r - 66) * smooth(32, 0, y), pile(k, .18 * front ** 2)];
+    });
+  }
+
+  // Одна непрерывная набивка от шарнира до фетровой вставки. В сечениях
+  // указаны обе полуоси, центр, наклон к оси конечности и прижатость ворса.
+  function paw(s, arm) {
+    const n = 20;
+    const rows = arm ? [
+      [0,0,59,142,-13,1,.42], [14,13,62,143,-9,1,.61], [21,20,67,140,-3,1.08,.76],
+      [24,23,72,134,2,1.12,.91], [25.5,24,78,126,8,1.12,1], [25,23,84,116,14,1.11,1],
+      [23,22,93,104,22,1.02,.98], [22,21,99,95,29,.88,.96], [22.5,21.7,103,88,37,.73,.98],
+      [22,21,104,83,45,.57,1], [20.5,20,104,79,53,.41,.95], [19,19,103,76,59,.29,.98],
+      [20,19,101,74,65,.14,1], [22,21,99,73,71,.02,1.05], [22.5,22,97,73,77,-.08,1.04],
+      [21,21,95,73,82,-.15,1], [18.5,18,94,74,86,-.18,.91], [15,15,94,74,88,-.2,.6],
+    ] : [
+      [0,0,0,34,-16,0,.43], [22,21,0,35,-11,0,.6], [30,30,0,35,0,0,.8],
+      [34,34,0,35,16,0,.88], [35,35,0,35,31,0,.95], [34,34,0,34,48,0,1],
+      [31,31,0,31,65,0,1], [28,27,0,28,82,0,1], [26,25,0,26,99,0,.99],
+      [25,25,0,25,111,0,.96], [26,29,0,29,120,-.09,1], [27,35,0,35,128,-.15,1.02],
+      [29,39,0,39,136,-.17,1.04], [30,40,0,40,143,-.2,1.07], [29,39,0,40,150,-.21,1],
+      [27,36,0,40,155,-.21,.95], [23,31,0,40,158,-.21,.65],
+    ];
+    const rim = rows.at(-1);
+    function ring(r, dz) {
+      const [w, h, x, y, z, angle] = rim;
+      return [w * r, h * r, x, y - dz * sin(angle), z + dz * cos(angle), angle];
+    }
+    const felt = [rim, ring(.95,1.3), ring(.74,2.8), ring(0,4.4)];
+    function section([w, h, x, y, z, angle], a, raise = 0) {
+      const u = sin(a), v = cos(a), b = (h + raise) * v;
+      const lean = arm ? 0 : .095 * b;
+      const width = (w + raise) * (1 + (arm ? -.035 : .09) * v);
+      return [(x + lean) * s + u * width, y + b * cos(angle), z + b * sin(angle)];
+    }
+    const yaw = arm ? -.24 : .24 + .018 * s;
+    const origin = arm ? mm(0, 1.4 * s, 2 * s) : mm(47 * s, 0, 14 - 2 * s);
+    kit.tilt(origin, [0, yaw * s, 0], () => {
+      const length = [0];
+      for (let i = 1; i < rows.length; i++) {
+        const dist = Math.hypot(...[2,3,4].map(k => rows[i][k] - rows[i - 1][k]));
+        length.push(length[i - 1] + dist);
+      }
+      shell('toy_mohair', n, rows, (row, a, i) => {
+        const [x, y, z] = section(row, a);
+        const shadow = .27 * smooth(23, 1, y) + .11 * bell((a * s + PI / 2) / .27);
+        const wear = .39 * smooth(rows.length - 7, rows.length - 1, i);
+        const u = row[0] ? a * (arm ? 22 : 30) : 0;
+        return [x, y, z, u, -length[i], pile(row[6] - shadow, wear)];
+      }, true);
+      shell('toy_linen', n, felt, (row, a, i) => {
+        const c = C('#f1d5b2', [.51, .87, 1.04, 1.14][i]);
+        return [...section(row, a), row[0] * sin(a), row[1] * cos(a), c];
+      }, true);
+      // Три коготка огибают валик плюша и прихватывают верхний край фетра.
+      for (let j = -1; j <= 1; j++) {
+        const a = 2 * j * TAU / n;
+        thread([
+          section(rows.at(-4), a, -1.65), section(rows.at(-3), a, .5), section(rows.at(-2), a, .8),
+          section(rim, a, .4), section(felt[1], a), section(ring(.72,1.45), a),
+        ], arm ? .84 : .98, '#683e2a');
+      }
+    });
+  }
+
+  function bow() {
+    const silk = C('#8bb5b2');
+    // У шёлка нить тоньше батистовой. Уплотняем плетение вдоль
+    // ленты, оставляем узкую светлую кромку на обеих петлях.
+    const weave = 2.65;
+    function ribbon(cols, rows, shape) {
+      const light = [];
+      const g = sheet(cols, rows, (u, v) => {
+        const [x, y, z, k] = shape(2 * u - 1, v);
+        light.push(k * (u === 0 || u === 1 ? 1.32 : 1));
+        return V(...mm(x, y, z));
+      }, { uv: (u, v) => [u * .032 * weave, v * rows * .007 * weave] });
+      kit.add('cloth_bed', shaded(g, silk, i => light[i]));
+    }
+    shell('cloth_bed', 26, [
+      [52,141,.62], [53,144,1.1], [48.5,149,.89], [44,155,1.1], [42,160,.86], [39,162,1],
+    ], ([r, y, k], a) => {
+      const z = 1 - .23 * (y - 141) + (r - 1.8) * cos(a) - 18 * smooth(-.38, -1, cos(a));
+      return [r * sin(a), y + 1.4 * sin(a), z, a * 47 * weave, y * weave, silk.map(c => c * k)];
+    });
+    for (const s of [-1, 1]) {
+      // Лента возвращается в узел по внутренней стороне каждой петли.
+      ribbon(8, 18, (u, v) => {
+        const t = v * TAU, w = sin(PI * v), h = w ** 1.34;
+        const r = 6 + (17 + s) * w ** .78;
+        const fold = cos(5 * u + t + .6 * s);
+        const x = s * (4 + 48 * h + 2 * u - 4.9 * h * u * u + 1.9 * sin(2.3 * u + t));
+        const y = 149 + r * .78 * u + (5 + 5 * s) * w - 3.2 * sin(t) - 4 * h * u * u;
+        const z = 63 + 11 * sin(t) - 11 * h + 3 * fold + (3 * s - 5 * w) * u;
+        return [x, y, z, .89 + .25 * fold + .19 * sin(t) - .22 * (1 - h)];
+      });
+      ribbon(8, 11, (u, t) => {
+        const f = sin(5 * u + 4.7 * t + s);
+        const len = 66 + 9 * s;
+        const x = s * (5 + 25 * t + 7 * sin(3 * t)) + u * (7 + 6 * sin(2.1 * t));
+        const y = 148 - len * t + s * u * 4 + t ** 6 * (4 - 9 * abs(u));
+        const z = 53 + 27 * sin(1.6 * t) + 2.6 * f + 4 * u * sin(5 * t + s) + 3 * t ** 5;
+        return [x, y, z, .97 + .24 * f - .32 * (1 - t) + .13 * sin(9 * t)];
+      });
+    }
+    shell('cloth_bed', 16, [
+      [0,136,.61], [7,137,.81], [10,139,1.2], [11,143,.94], [10,149,1.1],
+      [10.5,155,.93], [10,158,1.15], [8,160,.86], [0,161,.69],
+    ], ([r, y, k], a) => {
+      const roll = sin(4 * a + y * .18);
+      return [1.08 * r * sin(a) - .21 * (y - 148), y, 63 + (1.27 * r + roll) * cos(a),
+        a * r * weave, y * weave, silk.map(c => c * (k + .13 * roll))];
+    });
+  }
+
+  kit.tilt(p, rot, () => {
+    body();
+    kit.tilt(mm(1,209,7), [-.23,.085,-.105], head);
+    for (const s of [-1, 1]) {
+      paw(s, false);
+      paw(s, true);
+    }
+    bow();
   });
 }
 
-/**
- * Тряпичный льняной зайчик ручной работы (небелёный лён, мягкие длинные висячие ушки с пыльно-розовой подкладкой
- * и приглушённый серо-голубой воротничок-жилетик) — лежит расслабленно на пуховом одеяле, мордочкой к комнате!
- */
+// Льняной зайчик. Мерки выкройки и толщины нитей здесь в миллиметрах.
 function linenBunny(kit, p, rot) {
   kit.tilt(p, rot, () => {
-    const flax  = C('#ebe2cf');
-    const inner = C('#ca9a94');
-    const vest  = C('#687c8a');
-    const dark  = C('#2c221d');
+    const flax = C('#fffefa'), pink = C('#ecb6b7'), chambray = C('#8aa9c3');
+    const add = (bin, g, color) => kit.add(bin, g.scale(.001, .001, .001), color);
+    const stitch = (points, radius, color, sides = 5) =>
+      add('cloth', tube(points, radius, sides, { uvScale: [TAU * radius * .001, .001] }), C(color));
 
-    // Мягкое тельце (лежит вдоль Z, мордочка к -z, хвостик к +z)
-    kit.add('cloth', [
-      put(new THREE.SphereGeometry(.047, 12, 8), [0, .034, .022], [0, 0, 0], [.92, .74, 1.44]),
-      put(new THREE.SphereGeometry(.038, 12, 8), [0, .054, -.058], [.14, .12, -.06], [.94, .92, 1.12]),
-      put(new THREE.SphereGeometry(.016, 8, 6), [0, .036, .090]),
-      tube([[-.032, .026, -.016], [-.056, .016, -.036], [-.066, .014, -.060]], .012, 6, { steps: 5 }),
-      tube([[ .032, .026, -.014], [ .054, .020, -.004], [ .046, .015,  .030]], .012, 6, { steps: 5 }),
-      tube([[-.026, .022,  .060], [-.044, .016,  .106], [-.046, .014,  .134]], .013, 6, { steps: 5 }),
-      tube([[ .026, .022,  .060], [ .036, .018,  .102], [ .024, .014,  .132]], .013, 6, { steps: 5 }),
-    ], flax);
+    // Замкнутые поперечные срезы со стянутыми концами. Развёртка ведёт
+    // долевую по длине изделия, уток — от середины каждого среза по дуге.
+    function sew(n, rows, sample, bin = 'toy_linen') {
+      let prev, v = 0;
+      const g = ringMesh(n, rows, j => {
+        const cap = j === 0 || j === rows - 1;
+        const ring = Array.from({ length: cap ? 1 : n + 1 }, (_, i) =>
+          sample(j, TAU * i / n, i % n));
+        const arc = [0];
+        for (let i = 1; i < ring.length; i++) arc.push(arc[i - 1] + ring[i][0].distanceTo(ring[i - 1][0]));
+        if (prev) for (let i = 0; i < n; i++)
+          v += ring[i % ring.length][0].distanceTo(prev[i % prev.length][0]) / n;
+        prev = ring;
+        return ring.map(([q, tone = flax, k = 1, patch], i) => [
+          q.x, q.y, q.z, ...(patch ?? [arc[i] - arc.at(-1) * .5, v]),
+          [tone[0] * (.11 + .89 * k), tone[1] * k, tone[2] * k ** 1.09],
+        ]);
+      }, { unit: .001 });
+      kit.add(bin, g);
+    }
 
-    // Аккуратный льняной жилетик строго облегает середину туловища вдоль Z (0 выступов и перекосов!)
-    kit.add('cloth', put(lathe([
-      [.036, -.026], [.045, -.006], [.047, .020], [.044, .048], [.037, .062],
-    ], 14), [0, .034, 0], [PI * .5, 0, 0], [.96, 1.0, .78]), vest);
-    // Тонкий кружевной воротничок на шее зайчика
-    kit.add('cloth', put(new THREE.TorusGeometry(.026, .0055, 5, 14), [0, .045, -.026], [.25, 0, 0]), C('#f7f2e8'));
+    // Полочки облегают спинку. На талии подол подвёрнут и слегка тянет
+    // ткань к шву, за подолом набивка вновь расходится к бёдрам.
+    // [длина, полуширина, верх, низ, свет]
+    const body = [
+      [-53, 0, 39, 39], [-49, 19, 56, 21], [-41, 28, 66, 12], [-34, 35, 69, 6],
+      [-30, 36, 68, 4, .61], [-29, 38, 71, 3, .67], [-25, 40, 73, 2],
+      [-16, 43, 75, 1], [-4, 44, 75, 0], [8, 43, 74, 0], [20, 42, 73, 0],
+      [32, 43, 74, 0], [42, 45, 75, 0], [49, 47, 76, 0], [51, 47, 76, 0, 1.2],
+      [53, 46, 75, 0, .8], [54.2, 44.6, 73, .4, .4], [55.3, 44.8, 73.2, .5, .52],
+      [58, 46, 75, 1, .85], [65, 47, 76, 2], [73, 45, 74, 4],
+      [82, 39, 69, 8], [90, 29, 61, 14], [96, 17, 51, 23], [99, 0, 36, 36],
+    ];
+    function back(j, a) {
+      const [z, w, h, bottom, light = 1] = body[j];
+      const inVest = j >= 5 && j <= 16;
+      const s = sin(a), c = -cos(a), seam = bell((a - PI) / .09);
+      const wrinkle = sin(5 * a + .074 * z) * bell((z - 40) / 18);
+      const x = .11 * z - 1 + w * (s - .095 * c);
+      const y = lerp(bottom, h, .5 + .5 * c) + w * (.019 * wrinkle - .027 * seam + .04 * s);
+      const hem = (4 * s + 1.2 * sin(3 * a)) * bell((z - 52) / 21);
+      return [V(x, Math.max(0, y), z + hem), inVest ? chambray : flax,
+        light * (.83 + .19 * c - .22 * seam + .07 * wrinkle)];
+    }
+    sew(26, body.length, back);
+    const row = (a, b, f) => Array.from({ length: b - a + 1 }, (_, i) => f(a + i));
+    const dorsal = j => back(j, PI)[0];
+    stitch(row(16, 23, dorsal), .63, '#bc9d7d');
+    const facing = sheet(4, 9, (u, v, i, j) => {
+      const q = dorsal(j + 6);
+      q.x += 12 * (u - .5);
+      q.y += [.1, 1.54, 1.95, 1.27, .02][i] + .4 * (u - .5);
+      return q;
+    }, { uv: (u, v) => [.012 * u, .077 * v] });
+    add('toy_linen', shaded(facing, C('#92acc1'), i => [.57, .95, 1, 1.05, .52][i % 5]));
+    // По краю планки — прерывистая льняная строчка.
+    for (let j = 7; j < 14; j++) for (const side of [-1, 1]) {
+      const a = dorsal(j), b = dorsal(j + 1);
+      const tick = sheet(1, 1, (u, v) => a.clone().lerp(b, .22 + .49 * v)
+        .add(V(3.15 * side + (u - .5) * .73, 1.63 - side * .04, 0)));
+      add('cloth', tick, C('#e6dac4'));
+    }
+    for (const j of [9, 11]) {
+      const q = dorsal(j);
+      kit.tilt([q.x * .001, (q.y + 1.87) * .001, q.z * .001], [j === 9 ? .08 : -.08, j * .31, .04], () => {
+        const profile = [[0, -.45], [4.5, -.32], [5.2, .38], [5.1, 1.72], [4.3, 2.11], [3, 1.54], [0, 1.49]];
+        sew(12, profile.length, (i, a) => {
+          const [r, h] = profile[i];
+          return [V(r * sin(a), h, r * cos(a)), C('#fff5e3'), [.46, .53, .82, 1, 1.3, .87, .89][i] + .1 * sin(a)];
+        }, 'china');
+        for (const x of [-1.38, 1.38])
+          add('cloth', put(new THREE.CircleGeometry(.84, 7), [x, 1.6, 0], [-PI / 2, 0, 0]), C('#5e5143'));
+        stitch([[-1.4, 1.5, 0], [0, 2, 0], [1.4, 1.5, 0]], .31, '#8598a3', 4);
+      });
+    }
 
-    // Два длинных мягких висячих льняных ушка
-    const ear = (side, sweepZ, droopY) => {
-      const outerEar = sheet(6, 8, (u, v) => {
-        const w = .018 * Math.sin(Math.pow(v, .65) * PI) + .004 * (1 - v);
-        const s = (u * 2 - 1);
-        const ex = side * (.018 + .026 * v + .018 * Math.sin(v * PI)) + s * w;
-        const ey = .074 + .022 * Math.sin(v * PI * .7) - droopY * v * v + .004 * (1 - s * s);
-        const ez = -.054 + sweepZ * v + .010 * Math.sin(v * PI);
-        return V(ex, ey, ez);
-      }, { up: true });
-      const innerEar = sheet(5, 7, (u, v) => {
-        const w = .011 * Math.sin(Math.pow(v, .65) * PI);
-        const s = (u * 2 - 1);
-        const ex = side * (.018 + .026 * v + .018 * Math.sin(v * PI)) + s * w;
-        const ey = .071 + .022 * Math.sin(v * PI * .7) - droopY * v * v - .002;
-        const ez = -.054 + sweepZ * v + .010 * Math.sin(v * PI);
-        return V(ex, ey, ez);
-      }, { up: true });
-      kit.add('cloth', outerEar, flax);
-      kit.add('cloth', innerEar, inner);
-    };
-    ear(-1,  .100, .050);
-    ear( 1,  .052, .058);
+    // Кружево у горловины собирается на узкую батистовую бейку.
+    function frill(u, t) {
+      const a = -u * TAU, s = sin(a), c = -cos(a);
+      const wave = sin(13 * a + .56 * sin(4 * a)) + .37 * cos(8 * a - t);
+      const r = 38.2 + t * (18 - 6 * t + 2.55 * wave);
+      return V(-4 + r * s - 3.8 * c, Math.max(2.4, 38 + (r - 2.65) * c),
+        -33.5 + t * (20 - 3 * wave) + 2 * c);
+    }
+    const band = sheet(52, 3, frill, { uv: (u, v) => [3 * u, 1 - v] });
+    add('pillowLace', shaded(band, LACE, (i, p, uv) => .99 - .27 * uv.getY(i) + .095 * sin(13 * TAU * uv.getX(i) / 3)));
+    const neck = row(0, 20, i => frill(i / 20, .13));
+    add('cloth_bed', tube(neck, 1.8, 4, { closed: true, uvScale: [.012, .001] }), C('#ffedd4'));
 
-    kit.add('cloth', put(new THREE.SphereGeometry(.0055, 7, 5), [-.004, .050, -.100], [0, 0, 0], [1.2, .8, .7]), inner);
-    kit.add('china', [
-      put(new THREE.SphereGeometry(.0038, 7, 5), [-.019, .060, -.088]),
-      put(new THREE.SphereGeometry(.0038, 7, 5), [ .014, .062, -.090]),
-    ], dark);
+    // Лапки разной полноты. Выкроенная по косой подушечка вшита прямо
+    // в кончик, под её обтачкой есть узкая канавка.
+    function paw(points, size) {
+      const path = new THREE.CatmullRomCurve3(points.map(([x, y, z]) => V(x, y, z)));
+      const lengths = [0, .031, .09, .18, .31, .47, .61, .72, .79, .85, .9, .917, .931, .958, .987, 1];
+      const widths = [0, .56, .87, 1, .94, .82, .83, .98, 1.03, .99, .89, .81, .78, .69, .42, 0];
+      const frames = lengths.map(t => {
+        const q = path.getPointAt(t), f = path.getTangentAt(t);
+        return [q, V(f.z, 0, -f.x).normalize()];
+      });
+      const leg = (j, a) => {
+        const [q, side] = frames[j], t = lengths[j], h = -cos(a);
+        const seam = bell((a - PI) / .16);
+        const r = size * widths[j] * (1 - .034 * seam - (j === 11 ? .035 : 0));
+        const v = q.clone().addScaledVector(side, r * sin(a));
+        v.y = Math.max(0, v.y + r * h * .92);
+        v.x += side.z * h * r * .25 * t;
+        v.z -= side.x * h * r * .25 * t;
+        // У вставки собственный плоский крой по косой. Уток не
+        // сворачивается кольцами у полюса, переход спрятан в канавке.
+        const patch = j < 12 ? null : [r * sin(a + .67), -.92 * r * cos(a + .67)];
+        return [v, patch ? C('#edc2b4') : flax, (.81 + .19 * h - .14 * seam)
+          * (.59 + .41 * smooth(.08, .38, t)) * (j === 11 ? .57 : 1), patch];
+      };
+      sew(14, lengths.length, leg);
+      stitch(row(4, 11, i => leg(i, PI)[0]), .39, '#e1cab4', 4);
+    }
+    paw([[-28, 38, -21], [-46, 23, -38], [-55, 14, -62], [-47, 16, -95], [-34, 18, -113]], 17);
+    paw([[23, 37, -23], [37, 21, -37], [42, 14, -58], [40, 15, -85], [30, 18, -107]], 16.5);
+    paw([[-17, 31, 55], [-38, 19, 73], [-48, 14, 103], [-58, 17, 132], [-66, 21, 144]], 19);
+    paw([[31, 31, 53], [48, 22, 71], [53, 15, 92], [47, 17, 116], [33, 22, 131]], 20);
+
+    // Хлопковый помпон, слегка распушённый на макушке.
+    sew(18, 12, (j, a) => {
+      const t = PI * j / 11;
+      const wave = sin(t) * (.62 * sin(7 * a - j * 2) + .38 * cos(4 * a + j * 2.7));
+      const r = 21.5 + 1.25 * wave;
+      return [V(12 + r * sin(t) * sin(a), 63 - r * cos(t), 92 + r * sin(t) * cos(a)),
+        [1.81, 2.53, 5.1], .9 - .22 * cos(t) + .18 * wave];
+    }, 'toy_mohair');
+
+    // Голова чуть запрокинута. Лоб, подглазья и выпуклые щёчки — одно
+    // полотно. Розовые стежки носа утапливаются в ткань на обоих концах.
+    const origin = [-6, 53, -63], tilt = [.385, .17, -.225];
+    const pose = new THREE.Euler(...tilt, 'YXZ');
+    kit.tilt(origin.map(x => x * .001), tilt, () => {
+      // [высота, полуширина, глубина, смещение к затылку]
+      const head = [
+        [-36, 0, 0, -9], [-35, 10, 12, -9], [-33, 18, 21, -8], [-30, 26, 28, -6],
+        [-26, 32, 32, -4], [-21, 37, 35, -2], [-16, 40, 37, -1], [-12, 41.5, 38, 0],
+        [-8, 42, 38.8, 0], [-4, 42.5, 39.5, 0], [0, 42.6, 40, 0], [5, 42.2, 40.3, .1],
+        [11, 41.4, 40, .6], [17, 40, 38.5, 1], [23, 37.5, 36, 2], [29, 33.5, 32.5, 3],
+        [35, 27.2, 26.8, 4], [39, 20, 20, 4], [42, 12.3, 12, 4], [43.5, 6, 6, 4], [44, 0, 0, 4],
+      ];
+      function face(j, a) {
+        a += .41 * sin(a);
+        const [y, w, d, z] = head[j], f = Math.max(0, -cos(a));
+        const x = w * sin(a), side = abs(x);
+        const socket = f ** 3 * bell((side - 21) / 7.6) * bell((y - 5) / 7);
+        const nose = f ** 4 * bell(x / 18) * bell((y + 9) / 11.8);
+        const cheek = f ** 2 * bell((side - 10) / 9.6) * bell((y + 14.6) / 10.45);
+        const ease = f * bell(x / 2.5) * smooth(-8, 4, y);
+        const q = V(x, y, z + cos(a) * d - 13.1 * nose - 10.7 * cheek + 4.6 * socket + .98 * ease);
+        const blush = f * bell((side - 25) / 10) * bell((y + 9) / 8);
+        return [q, [1, .99 - .235 * blush, .96 - .2 * blush],
+          .81 + .18 * f + .12 * smooth(-23, 15, y) - .44 * socket - .15 * ease];
+      }
+      sew(36, head.length, face);
+      // Потайной шов уходит под ткань через каждые несколько миллиметров.
+      const seam = [];
+      for (let j = 10; j < 19; j++) {
+        const a = face(j, PI)[0], b = face(j + 1, PI)[0];
+        const normal = V(0, b.z - a.z, a.y - b.y).normalize();
+        const count = Math.max(1, Math.round(a.distanceTo(b) / 4.4));
+        for (let i = 0; i < count; i++) {
+          seam.push(a.clone().lerp(b, i / count).addScaledVector(normal, -.52),
+            a.clone().lerp(b, (i + .5) / count).addScaledVector(normal, .13));
+        }
+      }
+      seam.push(face(19, PI)[0].add(V(0, -.52, 0)));
+      stitch(seam, .32, '#e6cfb9', 3);
+      for (const s of [-1, 1]) {
+        const q = face(11, PI - s * 5 * PI / 18)[0].add(V(s * .27, .22, -.88));
+        const bead = put(new THREE.SphereGeometry(4.75, 11, 8), q.toArray());
+        add('china', shaded(bead, C('#241918'), (i, p) => .52 + 1.19 * smooth(8, 1, p.getY(i))));
+        const sparkle = q.clone().add(V(1.12 + s * .81, 2.08, -3.96));
+        add('china', put(new THREE.SphereGeometry(1.04, 6, 4), sparkle.toArray()), C('#fff8e5', 1.58));
+      }
+      // Переходя между рядами, стежки ложатся на выпуклость щёк.
+      function thread(x, y, lift = .53) {
+        const j = head.findIndex(([h]) => h >= y);
+        const depth = row(j - 1, j, i => {
+          const strip = row(0, 4, k => face(i, PI - k * PI / 18)[0]);
+          const k = strip.findIndex((q, k) => k > 0 && q.x >= abs(x));
+          const p = strip[k - 1], q = strip[k];
+          return lerp(p.z, q.z, (abs(x) - p.x) / (q.x - p.x));
+        });
+        return V(x, y, lerp(...depth, (y - head[j - 1][0]) / (head[j][0] - head[j - 1][0])) - lift);
+      }
+      for (const s of [-1, 1]) {
+        const cross = row(-3, 3, i => thread(1.82 * s * i, -7.4 - 1.29 * i,
+          abs(i) === 3 ? -.71 : .67 + .4 * s));
+        add('cloth', tube(cross, t => 1.04 + .65 * sin(PI * t), 6),
+          C(s > 0 ? '#c67676' : '#aa5a61'));
+        stitch([thread(0, -17), thread(2.7 * s, -18.5), thread(5.4 * s, -18.7),
+          thread(7.9 * s, -17.3), thread(9 * s, -16, -.51)], .63, '#7f514d');
+      }
+      stitch(row(0, 5, i => thread(0, -8 - 1.8 * i)), .64, '#7f514d');
+    });
+
+    // Подкладка поворачивается вместе с ухом. Кант и изнанка замыкаются
+    // на том же срезе, поэтому со стороны сгиба видна толщина льна.
+    function ear(side, points) {
+      const root = V(18 * side, 31, 3).applyEuler(pose).add(V(...origin));
+      const path = new THREE.CatmullRomCurve3([root, ...points.map(p => V(...p))]);
+      const slices = [0, .048, .087, .12, .151, .18, .213, .25, .29, .333, .385, .448,
+        .518, .59, .66, .73, .80, .86, .91, .953, .979, .993, 1];
+      const cut = [
+        [0, -4], [-.57, -3.8], [-.85, -2.8], [-.98, -.6], [-1, 1.6], [-.94, 3.75],
+        [-.81, 4.65], [-.72, 3.75], [-.68, 1.75], [-.65, 1.47], [-.36, 1.3],
+        [0, 1.23], [.36, 1.3], [.65, 1.47], [.68, 1.75], [.72, 3.75], [.81, 4.65],
+        [.94, 3.75], [1, 1.6], [.98, -.6], [.85, -2.8], [.57, -3.8],
+      ];
+      const frames = slices.map(t => {
+        const q = path.getPointAt(t), tangent = path.getTangentAt(t);
+        const across = tangent.clone().cross(V(side * (.19 + .36 * t), .18 + .44 * t, -1)).normalize();
+        const normal = across.clone().cross(tangent).normalize();
+        return { q, across, normal, t };
+      });
+      sew(cut.length, frames.length, (j, a, i) => {
+        const { q, across, normal, t } = frames[j];
+        // У закруглённых концов кант заворачивается на торец.
+        const end = 1 - smooth(.055, .15, t) + smooth(.84, .987, t);
+        const u = lerp(cut[i][0], -sin(a), end);
+        const h = lerp(cut[i][1], -4 * cos(a), end);
+        const tip = Math.sqrt(1 - clamp((t - .81) / .19) ** 2);
+        const width = (6.6 + 11.9 * smooth(.15, .74, t) + .8 * sin(3 * PI * t)) * tip;
+        const depth = (h + (1 - end) * (u * u * (3.3 - 1.3 * t) + 1.4 * u * sin(t * 8)))
+          * Math.min(1, 1.75 * tip, t * 18);
+        const v = q.clone().addScaledVector(across, u * width).addScaledVector(normal, depth);
+        const inset = abs(i - 11) <= 2 && t > .12 && t < .978;
+        const fold = (i === 8 || i === 14) && end < .6;
+        return [v, inset ? pink : flax, (.74 + .26 * smooth(.09, .41, t))
+          * (fold ? .55 : h > 3 ? 1.08 : h < 0 ? .78 : .94)];
+      });
+    }
+    ear(-1, [[-36, 99, -46], [-53, 95, -43], [-62, 77, -39], [-66, 53, -35], [-63, 28, -24]]);
+    ear(1, [[32, 93, -57], [47, 89, -58], [55, 72, -58], [59, 47, -59], [67, 26, -65], [72, .18, -78]]);
   });
 }
 
-/** Раскрытая книга русских сказок (в духе изданий Билибина 1901–1903 гг.) с бордовой обложкой и ленточкой-закладкой. */
+// Раскрытый томик. Верх каждого обреза повторяет сетку страницы вплоть
+// до приподнятого уголка. У корешка оставлена ложбинка для шёлковой ленты.
 function fairyTaleBook(kit, p, rot) {
   kit.tilt(p, rot, () => {
-    kit.add('hide', bar(.308, .005, .212, [0, .0025, 0], [0, 0, 0], .0015), C('#6d2b33'));
-    const arch = q => .005 + .018 * sin(Math.min(1, q * 1.85) * PI * .58) * (1 - q * .70);
-    const page = sd => sheet(10, 4, (u, v) => {
-      const q = sd < 0 ? 1 - u : u;
-      return V(sd * q * .146, arch(q), (v - .5) * .198);
-    }, { uv: (u, v) => [sd < 0 ? u * .5 : .5 + u * .5, 1 - v], up: true });
-    kit.add('print', [page(-1), page(1)].map(g => onSheet(g, AT.spread)));
-    // Обрез книжного блока замыкает зазор между разворотом и переплётом.
-    for (const side of [-1, 1]) {
-      kit.add('cloth', [
-        sheet(20, 1, (u, v) => V(.292 * (u - .5), lerp(.005, arch(abs(u * 2 - 1)), v), side * .099)),
-        sheet(1, 1, (u, v) => V(side * .146, lerp(.005, arch(1), v), .198 * (u - .5))),
-      ], C('#e6cfa8'));
+    kit.add('hide', bar(.308, .005, .212, [0, .0025, 0], [0, 0, 0], .0015), C('#713039'));
+    const folds = [0, .045, .095, .17, .26, .37, .50, .64, .78, .90, .968, 1];
+    const n = folds.length - 1, m = 6;
+    function leaf(side, i, v) {
+      const u = folds[i], turn = u ** 9 * (side > 0 ? v ** 6 : (1 - v) ** 6);
+      const y = .0064 + .021 * (1 - exp(-6 * u)) * (1.1 - .84 * u)
+        + .0024 * turn + .0006 * u * sin(5 * v + side);
+      return V(side * .146 * u, y, .198 * (v - .5));
     }
-    // Шёлковая закладка лежит строго в ложбинке корешка и изящно свисает за нижний обрез страниц!
-    kit.add('cloth', tube([
-      [.001, .007, -.094],
-      [.003, .007,  .000],
-      [.008, .007,  .096],
-      [.022, .0035, .140],
-    ], .0030, 5, { steps: 8 }), C('#943742'));
+    function edge(steps, at, across) {
+      const g = sheet(steps, 3, (u, t, i) => {
+        const q = at(i);
+        q.y = lerp(.005, q.y, t);
+        q[across] *= 1 - .003 * sin(PI * t);
+        return q;
+      });
+      shaded(g, C('#fff6ea'), (i, p, uv) => .72 + .48 * uv.getY(i));
+      const [x, y, w] = AT.pages;
+      kit.add('print', onSheet(g, [x + 4, y + 12, w - 8, 45]));
+    }
+    for (const side of [-1, 1]) {
+      const page = sheet(n, m, (u, v, i) => leaf(side, i, v), {
+        up: true, uv: (u, v) => [.5 + .5 * side * folds[Math.round(u * n)], 1 - v],
+      });
+      kit.add('book_bed', page);
+      edge(m, i => leaf(side, n, side > 0 ? i / m : 1 - i / m), 'x');
+      for (const end of [0, 1]) {
+        edge(n, i => leaf(side, (side > 0) === !!end ? n - i : i, end), 'z');
+      }
+      // Тиснёная нитка по краю кожаной крышки.
+      kit.add('metal', [
+        sheet(1, 1, (u, v) => V(side * (.149 + .00065 * u), .00508, (v - .5) * .205), { up: true }),
+        sheet(1, 1, (u, v) => V((u - .5) * .299, .00508, side * (.102 + .00065 * v)), { up: true }),
+      ], C('#c39c63'));
+    }
+
+    // Пока лента в переплёте, обе кромки следуют наклону первых граней
+    // страниц. Дальше ткань огибает обложку и расправляется на вязке.
+    const ribbon = [
+      [0, -.097], [0, -.065], [0, -.021], [0, .022], [0, .063], [0, .088], [0, .099],
+      [.0003, .102, .0068], [.0008, .105, .006], [.0014, .107, .0054],
+      [.0024, .109, .0039], [.0044, .111, .0014], [.0078, .115, 0],
+      [.012, .121, 0], [.018, .129, 0], [.021, .138, 0],
+    ];
+    const last = ribbon.length - 1;
+    function ribbonPoint(i, j) {
+      const [cx, z, y] = ribbon[j], t = [-1, -.84, -.70, 0, .70, .84, 1][i];
+      const x = .0042 * t;
+      const height = y ?? lerp(.0064, leaf(Math.sign(t), 1, (z + .099) / .198).y, abs(x) / (.146 * folds[1]));
+      const notch = j === last ? .0026 * (1 - abs(t)) : 0;
+      return V(cx + x, height + .00042, z - notch - x * .47 * smooth(.108, .122, z));
+    }
+    const silk = sheet(6, last, (u, v, i, j) => ribbonPoint(i, j),
+      { uv: (u, v) => [u * .0084, v * .235], up: true });
+    shaded(silk, C('#ac414d'), i => [.53, 1.87, .84, 1.15, .84, 1.87, .53][i % 7]);
+    kit.add('cloth_bed', silk);
+    // Торец доходит до пледа, верхняя нить лежит на толщину тесьмы выше.
+    const cut = [...ribbon.slice(6).map((_, i) => [0, i + 6]),
+      ...[1, 2, 3, 4, 5].map(i => [i, last]), ...ribbon.slice(6).map((_, i) => [6, last - i])];
+    kit.add('cloth_bed', sheet(cut.length - 1, 1, (u, v, i) => {
+      const q = ribbonPoint(...cut[i]);
+      q.y -= v * .00042;
+      return q;
+    }), C('#8c3441'));
   });
 }
 
-/**
- * Полная сборка резной деревянной кровати детской, 3 мягких подушек и 3 старинных игрушек на одеяле.
- * Совместима с хуком onPart(name, fn) для экспорта в Blender и веб-инспектора!
- */
+/** Кровать, три подушки, две игрушки и раскрытая книга. */
 export function buildNurseryBed(kit, onPart = null) {
+  if (onPart) return withBedMaterials(() => assembleBed(onPart));
+  assembleBed((name, fn) => fn(kit));
+}
+
+function assembleBed(part) {
   const [x, y0, z] = BED_AT;
   const ry = BED_RY;
-  const part = (name, fn) => (onPart ? onPart(name, fn) : fn(kit));
 
   // Регистрируем габарит в карте мебели (для обхода и мягкой тени floorAO)
   occupy(x, z, .98, 1.80, { ry, y0: .22, y1: .62 });

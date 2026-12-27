@@ -28,16 +28,28 @@ export const squircle = (n, kx = 1, kz = 1) => a => { const s = Math.abs(Math.si
 export const cushion = (w, d, h, n = 6) => lathe([[.94, 0], [1, h * .30], [.985, h * .62], [.90, h * .86], [.66, h * .97], [.34, h], [0, h * 1.01]], 24, { smoothPts: 7, shape: squircle(n, w / 2, d / 2), uvScale: [2, .4] });
 export const ball = (r, p, s = 9) => put(new THREE.SphereGeometry(r, s, Math.max(3, s * .65 | 0)), p);
 
-// ── Ориентация волокон вдоль оси точёных/гнутых и резных столярных деталей (U — вдоль древесины, V — бесшовный оборот) ──
-const V_WOOD = 1 / 1.15;
-function alongUV(g, uScale = 1, vSpan = V_WOOD, uOff = 0, vOff = 0) {
-  const uv = g.attributes.uv;
-  for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getY(i) * uScale + uOff, uv.getX(i) * vSpan + vOff);
+// U вдоль волокон. На точёной ножке годовые слои прорезают профиль
+// насквозь, поэтому при смене радиуса волокна не стягиваются в кольца.
+export function turnedWood(g, shift) {
+  const { position: p, uv } = g.attributes;
+  for (let i = 0; i < uv.count; i++)
+    uv.setXY(i, shift + p.getY(i), shift * .61 + p.getX(i) * 1.12 + p.getZ(i) * .82);
   return g;
 }
-function swapUV(g, uScale = 1, vScale = 1, uOff = 0, vOff = 0) {
+
+// Детали из соседних досок слегка отличаются глубиной и теплом тона.
+// Цвет запекается в вершины, все детали остаются в общей сетке Kit.
+export function joinery(kit, bin, parts, tone, seed) {
+  const rand = rng(seed);
+  for (const g of parts) {
+    const shade = rand.range(.95, 1.05), warmth = rand.range(-.025, .025);
+    kit.add(bin, g, [tone[0] * (shade + warmth), tone[1] * shade, tone[2] * (shade - warmth)]);
+  }
+}
+
+function alongUV(g, uScale = 1, vSpan = 1, uOff = 0, vOff = 0) {
   const uv = g.attributes.uv;
-  for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getY(i) * uScale + uOff, uv.getX(i) * vScale + vOff);
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getY(i) * uScale + uOff, uv.getX(i) * vSpan + vOff);
   return g;
 }
 function scaleUV(g, uScale = 1, vScale = 1, uOff = 0, vOff = 0) {
@@ -54,14 +66,14 @@ function chairPost(stations, side, shift) {
     const [x, y, z, r, depth = r] = ends[j], a = (1 / 24 - u) * TAU;
     const c = Math.cos(a), s = Math.sin(a), k = (c ** 6 + s ** 6) ** (-1 / 6);
     return V(side * x + r * s * k, y, z + depth * c * k);
-  }, { uv: (u, v) => [shift + ends[Math.round(v * (ends.length - 1))][1], u * V_WOOD] }), 12, true, true);
+  }), 12, true, true);
   // На шве развёртки убираем продольное ребро света.
   const n = g.attributes.normal;
   for (let i = 0; i < n.count; i += 13) {
     const a = V().fromBufferAttribute(n, i).add(V().fromBufferAttribute(n, i + 12)).normalize();
     n.setXYZ(i, a.x, a.y, a.z); n.setXYZ(i + 12, a.x, a.y, a.z);
   }
-  return g;
+  return turnedWood(g, shift);
 }
 
 // Замкнутая царговая рама и Н-образные проножки. Оси проходят через
@@ -73,10 +85,10 @@ function chairFrame(wood, [fx, fz, bx, bz], top, depth, [x0, y, z0, x1, z1], q) 
   for (const s of [-1, 1]) {
     wood.push(bar(.023, depth, Math.hypot(dx, dz) - .014,
       [s * (fx + bx) / 2, mid, (fz + bz) / 2], [0, s * Math.atan2(dx, dz), 0]));
-    wood.push(alongUV(tube([[s * x0, y, z0], [s * x1, y, z1]], .0105, 8, { caps: false }), 1, V_WOOD, q + s * .31));
+    wood.push(alongUV(tube([[s * x0, y, z0], [s * x1, y, z1]], .0105, 8, { caps: false }), 1, .066, q + s * .31, q));
   }
   const x = (x0 + x1) / 2;
-  wood.push(alongUV(tube([[-x, y, (z0 + z1) / 2], [x, y, (z0 + z1) / 2]], .0085, 8, { caps: false }), 1, V_WOOD, q + .41));
+  wood.push(alongUV(tube([[-x, y, (z0 + z1) / 2], [x, y, (z0 + z1) / 2]], .0085, 8, { caps: false }), 1, .053, q + .41, q));
 }
 
 // Общее лекало сиденья. Уже у спинки, чуть выпуклое спереди.
@@ -175,26 +187,26 @@ function carvedBack(wood, q) {
     cut.quadraticCurveTo(s * .014, .064, s * .018, .071);
     splat.holes.push(cut);
   }
-  mount(swapUV(sawn(splat, .016, 9, .0022), .92, .92, q + .41, q * .4));
+  mount(alongUV(sawn(splat, .016, 9, .0022), .92, .92, q + .41, q * .4));
 
   // Веер пальметты на навершии и вытянутая капля на середине спинки.
   const relief = (x, y, z, length, width, sweep) => {
     const leaf = lathe([[.18, 0], [.64, .36], [1, .72], [.76, .90], [0, 1]], 6);
-    mount(put(alongUV(leaf, length, V_WOOD, q + x, .22), [x, y, z], [0, 0, -sweep], [width, length, width * .54]));
+    mount(put(alongUV(leaf, length, width * 5, q + x, .22), [x, y, z], [0, 0, -sweep], [width, length, width * .54]));
   };
   for (let i = -3; i <= 3; i++) relief(.005 * i, .374, .0164, .079 - .006 * Math.abs(i), .010, i * .278);
   mount(put(ball(.010, [0, 0, 0], 9), [0, .377, .017], [0, 0, 0], [1.25, .74, .56]));
   relief(0, .067, .0077, .224, .011, 0);
 }
 
-export function diningChair(kit, x, z, ry, { cloth = '#8a5a4c', tone = C('#754b2f') } = {}) {
+export function diningChair(kit, x, z, ry, { cloth = '#496669', tone = C('#835f45') } = {}) {
   kit.at([x, 0, z], ry, () => {
     const wood = [], nails = [], q = Math.abs(x * 13.7 + z * 7.3 + ry * 3.1) % 1;
     for (const s of [-1, 1]) {
       const legProfile = [[0, 0], [.014, 0], [.016, .004], [.016, .014], [.012, .026], [.013, .059],
         [.019, .175], [.020, .241], [.016, .288], [.013, .296], [.019, .300],
         [.023, .310], [.023, .319], [.019, .329], [.014, .334], [.019, .344], [.020, .359]];
-      wood.push(put(alongUV(lathe(legProfile, 10), .36, V_WOOD, q + s * .17, q * .7), [s * .186, 0, .177]),
+      wood.push(put(turnedWood(lathe(legProfile, 10), q + s * .17), [s * .186, 0, .177]),
         bar(.044, .074, .044, [s * .186, .390, .177], [0, 0, 0], .003));
       wood.push(chairPost([
         [.181, 0, -.254, .013], [.181, .004, -.254, .014],
@@ -208,7 +220,7 @@ export function diningChair(kit, x, z, ry, { cloth = '#8a5a4c', tone = C('#754b2
     }
     chairFrame(wood, [.186, .177, .178, -.198], .427, .059, [.186, .185, .177, .179, -.217], q);
     carvedBack(wood, q);
-    kit.add('wood', wood, tone);
+    joinery(kit, 'wood', wood, tone, Math.round(q * 10000));
     kit.add('upholstery', chairSeat(true, nails), C(cloth));
     kit.add('metal', nails, BRASS);
   });
@@ -251,15 +263,17 @@ export function table(kit, x, z, w, d, { h = .765, ry = 0, tone = OAK, r = .20, 
     const s = new THREE.Shape(), X = w / 2, Z = d / 2; s.moveTo(-X + r, -Z); s.lineTo(X - r, -Z); s.quadraticCurveTo(X, -Z, X, -Z + r); s.lineTo(X, Z - r); s.quadraticCurveTo(X, Z, X - r, Z); s.lineTo(-X + r, Z); s.quadraticCurveTo(-X, Z, -X, Z - r); s.lineTo(-X, -Z + r); s.quadraticCurveTo(-X, -Z, -X + r, -Z);
     const fine = bin === 'oak' || bin === 'wood';
     const topGeo = sawn(s, .030, r > .06 ? 10 : 4, .007);
-    if (fine) scaleUV(topGeo, .78, .85, .17, .23);
-    const g = [put(topGeo, [0, h - .015, 0], [-PI / 2, 0, 0])], lx = X - .12, lz = Z - .11, vSpan = fine ? V_WOOD : .5;
+    if (fine) scaleUV(topGeo, .64, .88, .51, .48);
+    const g = [put(topGeo, [0, h - .015, 0], [-PI / 2, 0, 0])], lx = X - .12, lz = Z - .11;
     let idx = 0;
     for (const a of [-1, 1]) for (const b of [-1, 1]) {
-      g.push(put(alongUV(leg(h - .03, legR, fine ? 14 : 10), (h - .03) * .88, vSpan, idx * .23, idx * .19), [a * lx, 0, b * lz]));
+      const foot = leg(h - .03, legR, fine ? 14 : 10);
+      g.push(put(fine ? turnedWood(foot, idx * .23) : alongUV(foot, (h - .03) * .88, .5, idx * .23, idx * .19), [a * lx, 0, b * lz]));
       idx++;
     }
     for (const a of [-1, 1]) g.push(bar(lx * 2 - .05, apron, .024, [0, h - .03 - apron / 2, a * lz]), bar(.024, apron, lz * 2 - .05, [a * lx, h - .03 - apron / 2, 0]));
-    kit.add(bin, g, tone);
+    if (fine) joinery(kit, bin, g, tone, 771);
+    else kit.add(bin, g, tone);
   });
 }
 /** Дорожка поперёк стола со свисающими концами. raw = true — чистые UV [0..1] под собственную текстуру камчатного дамаста. */
@@ -291,7 +305,20 @@ export const tableRunner = (len, wid, drop, y, r, { raw = false } = {}) => {
 // ── Шкаф с книгами: цоколь, стойки, полки, карниз ─────────────────────────────
 export function bookcase(kit, x, z, ry, { w = 1.05, h = 2.7, d = .36, shelves = 6, base = .62, tone = MAHOGANY, doors = true } = {}, fill) {
   kit.at([x, 0, z], ry, () => { const t = .028, g = [], F = d; for (const s of [-1, 1]) g.push(bar(t, h, d, [s * (w / 2 - t / 2), h / 2, d / 2], [0, 0, 0], .003), bar(.055, h - base - .16, .020, [s * (w / 2 - .0275), (h + base) / 2 - .02, F + .008], [0, 0, 0], .005)); g.push(plane(w - .02, h - .06, 0, h / 2, .012), bar(w + .05, .10, d + .035, [0, .05, d / 2 + .008], [0, 0, 0], .008), bar(w + .03, .032, d + .04, [0, base, d / 2 + .012], [0, 0, 0], .008), bar(w, .10, .022, [0, h - .05, F + .008], [0, 0, 0], .004)); g.push(run([[F, 0], [F + .020, .006], [F + .026, .030], [F + .058, .062], [F + .070, .066], [F + .070, .092], [0, .096]], -w / 2 - .02, w / 2 + .02, { y: h - .02 })); for (const s of [-1, 1]) g.push(bar(.02, .10, d + .06, [s * (w / 2 + .018), h + .028, d / 2 + .02], [0, 0, 0], .004));
-    if (doors) for (const s of [-1, 1]) for (const q of fielded(w / 2 - .05, base - .18, s * (w / 4 - .008), .10 + (base - .10) / 2, F + .004)) g.push(q); g.push(plane(w - .05, base - .12, 0, base / 2 + .04, F + .002)); if (doors) kit.add('metal', [-1, 1].map(s => ball(.011, [s * .030, base * .58, F + .024], 10)), BRASS); const lo = base + .016, hi = h - .11, n = shelves; for (let i = 1; i < n; i++) g.push(bar(w - t * 2, .020, d - .03, [0, lerp(lo, hi, i / n), d / 2], [0, 0, 0], .003)); kit.add('wood', g, tone); for (let i = 0; i < n; i++) kit.at([0, lerp(lo, hi, i / n) + (i ? .011 : .002), d - .125], 0, () => fill?.(i, w - t * 2 - .02, (hi - lo) / n)); });
+    if (doors) for (const s of [-1, 1]) {
+      const [rim, bevel, panel] = fielded(w / 2 - .05, base - .18, s * (w / 4 - .008),
+        .10 + (base - .10) / 2, F + .004);
+      g.push(rim, bevel, turnedWood(panel, s * .24 + z));
+    }
+    g.push(plane(w - .05, base - .12, 0, base / 2 + .04, F + .002));
+    if (doors) kit.add('metal', [-1, 1].map(s => ball(.011, [s * .030, base * .58, F + .024], 10)), BRASS);
+    const lo = base + .016, hi = h - .11, n = shelves;
+    for (let i = 1; i < n; i++) g.push(bar(w - t * 2, .020, d - .03,
+      [0, lerp(lo, hi, i / n), d / 2], [0, 0, 0], .003));
+    joinery(kit, 'wood', g, tone, Math.round(100 * z + x));
+    for (let i = 0; i < n; i++) kit.at([0, lerp(lo, hi, i / n) + (i ? .011 : .002), d - .125], 0,
+      () => fill?.(i, w - t * 2 - .02, (hi - lo) / n));
+  });
 }
 /** Рама картины и сама картина: при малом k (акварели, гравюры) пропорционально утончается и глубина багета, чтобы рама была изящной, а не массивной коробкой. */
 export function picture(kit, p, ry, w, h, box, { gilt = GILT, k = 1, lean = .03, bin = 'metal', art = null, slip = null } = {}) {
@@ -516,6 +543,220 @@ export function blossomBranch(kit, p, seed, { h = .46, n = 5, petalLight = 1 } =
   });
 }
 
+// ── Луговые цветы и пряные травы ──────────────────────────────────────────
+const radial = (a, d, y = 0) => V(Math.sin(a) * d, y, Math.cos(a) * d);
+
+// Одна корзинка в радиусах цветка. Снизу зелёная чашечка, сверху
+// выпуклый диск с крупинками пыльцы. У незабудок венчик из пяти долей.
+function meadowFlower(r, blue) {
+  const pos = [], uv = [], colors = [], index = [];
+  const vertex = (x, y, z, c, light = 1) => {
+    // Мелкая развёртка оставляет у cloth мягкий просвет без рисунка льна.
+    pos.push(x, y, z); uv.push(x * .18, z * .18);
+    colors.push(c[0] * light, c[1] * light, c[2] * light);
+    return pos.length / 3 - 1;
+  };
+  const petal = blue ? [[0, 0], [-.41, .50], [-.385, .81], [-.16, .988], [.16, .99], [.39, .819], [.404, .51]]
+    : [[0, .12], [-.11, .46], [-.152, .79], [-.117, .955], [-.052, 1],
+      [0, .96], [.074, .997], [.137, .93], [.144, .73], [.105, .41]];
+  const count = blue ? 5 : r.int(15, 19);
+  const base = C(blue ? '#eedfff' : '#dfbf84');
+  const tip = C(blue ? r.pick(['#6dacf8', '#88bdff', '#99ccff', '#78b2ff', '#849cf1'])
+    : r.pick(['#fffdf8', '#fffdf3', '#fffaf4', '#fafaff']), 1.23);
+  const fall = blue ? -.15 : r.range(.09, .45);
+  for (let i = 0; i < count; i++) {
+    const a = TAU * i / count + r.range(-.025, .025), cs = Math.cos(a), sn = Math.sin(a);
+    const long = r.range(.90, 1.075), twist = r.range(-.28, .28), curl = fall + r.range(-.09, .07);
+    const wide = blue ? 1 : r.range(.79, 1.02) * 17 / count;
+    const point = (u, v) => {
+      const x = wide * u, z = v * long, y = .11 * z - curl * z * z + x * (twist + .88 * x);
+      return vertex(x * cs + z * sn, y, z * cs - x * sn, v < .2 ? base : tip, .99 + .11 * v);
+    };
+    const center = point(0, .59);
+    for (const [u, v] of petal) point(u, v);
+    for (let j = 0; j < petal.length; j++)
+      index.push(center, center + 1 + j, center + 1 + (j + 1) % petal.length);
+  }
+  const n = blue ? 6 : 13, bottom = vertex(0, -.23, 0, C('#617831'));
+  const rings = blue ? [[.24, .035, '#ffb429']] : [[.24, -.105, '#96a848'],
+    [.315, .015, '#c48011'], [.286, .108, '#ffb217'], [.171, .168, '#ffda41']];
+  let prev = bottom, phase = 0;
+  for (const [d, y, tint] of rings) {
+    const start = pos.length / 3;
+    for (let j = 0; j < n; j++) {
+      const a = (j + phase) * TAU / n;
+      vertex(Math.sin(a) * d, y + r.range(-.018, .018), Math.cos(a) * d, C(tint), r.range(.85, 1.4));
+      const k = (j + 1) % n;
+      if (prev === bottom) index.push(bottom, start + k, start + j);
+      else index.push(prev + j, prev + k, start + j, start + j, prev + k, start + k);
+    }
+    prev = start; phase -= .5;
+  }
+  const top = vertex(0, .185, 0, C(blue ? '#fff4be' : '#f5a319'));
+  for (let j = 0; j < n; j++) index.push(prev + j, prev + (j + 1) % n, top);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  g.setIndex(index); g.computeVertexNormals();
+  return g;
+}
+
+/** p — центр венчика вазы. Первые пять сантиметров стеблей уходят в воду. */
+export function wildflowerBouquet(kit, p, seed) {
+  const r = rng(seed), up = V(0, 1, 0);
+  const green = () => C(r.pick(['#6c933f', '#809c41', '#779746', '#96ad49', '#63874c']));
+  const orient = (g, axis, base, size = 1) => g.scale(size, size, size)
+    .applyQuaternion(new THREE.Quaternion().setFromUnitVectors(up, axis))
+    .translate(base.x, base.y, base.z);
+  function stem(tip, axis, width) {
+    const a = Math.atan2(tip.x, tip.z), foot = radial(a + r.range(-.45, .45), r.range(.009, .023), 0);
+    const handle = foot.clone().lerp(tip, .34).add(radial(a + PI / 2, r.range(-.03, .03), .002));
+    const path = new THREE.CubicBezierCurve3(foot, handle, tip.clone().addScaledVector(axis, -.064), tip).getPoints(6);
+    path.unshift(foot.clone().multiplyScalar(.64).setY(-.05));
+    kit.add('cloth', tube(path, t => width * (1 - .47 * t), 4, { caps: false, uvScale: [.01, 1] }), green());
+    return path;
+  }
+  function blade(base, a, length, width, lift, drop) {
+    const twist = r.range(-.7, .7), sweep = length * r.range(-.23, .23);
+    const colors = [], tint = green();
+    const g = trimPoles(sheet(2, length > .1 ? 12 : 6, (u, v) => {
+      const x = (2 * u - 1) * width * Math.sin(PI * v) ** .72;
+      const shade = (.62 + .63 * v) * (u === .5 ? 1.22 : .92);
+      colors.push(...tint.map(c => c * shade));
+      return V(x + sweep * v * v, length * v * (lift - v * drop)
+        + x * (twist + .45 * v) + Math.abs(x) * .32, length * v);
+    }, { uv: (u, v) => [u * width * 8, v * length * 4] }), 2, true, true);
+    g.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+    kit.add('cloth', g.rotateY(a).translate(base.x, base.y, base.z));
+  }
+  function leaves(path, a) {
+    for (const j of [2, 3, 5]) {
+      const len = r.range(.049, .088) * (j === 5 ? .64 : 1);
+      blade(path[j], a + (j % 2 ? 1 : -1) * r.range(.55, 1.75), len, len * r.range(.105, .18),
+        r.range(.74, 1.36), r.range(.55, .96));
+    }
+  }
+  // Крупные ромашки в свободном куполе. Положение головок в сантиметрах,
+  // наклон от вертикали и радиус каждой в миллиметрах.
+  const daisies = [
+    [-3, 28, -2, .36, 29], [3, 25, 4, .76, 31], [5, 27, -5, .55, 27], [-5, 24, 5, .51, 26],
+    [-11, 23, 2, .92, 31], [-9, 25, -6, .68, 26], [-1, 22, -10, .98, 32],
+    [10, 22, -4, .8, 30], [9, 24, 2, .66, 24], [5, 20, 10, 1.05, 32], [-2, 21, 10, .91, 28],
+    [-12, 16, 8, 1.31, 29], [-15, 18, -3, 1.45, 25], [-10, 15, -10, 1.19, 30],
+    [-4, 18, -14, .96, 23], [5, 16, -13, 1.4, 28], [13, 18, -8, 1.07, 26],
+    [15, 14, 2, 1.54, 26], [11, 17, 9, 1.15, 29], [-3, 14, 14, 1.41, 27],
+  ];
+  kit.at(p, 0, () => {
+    for (const [x, y, z, tilt, size] of daisies) {
+      const tip = V(x, y, z).multiplyScalar(.01), a = Math.atan2(x, z);
+      const axis = radial(a + r.range(-.52, .52), Math.sin(tilt), Math.cos(tilt));
+      leaves(stem(tip, axis, .0018), a);
+      kit.add('cloth', orient(meadowFlower(r, false), axis, tip, size * .001));
+    }
+    // Изогнутые кисти незабудок с короткими боковыми цветоножками.
+    for (const [x, y, z] of [[-3, 27, 4], [2, 24, -9], [-12, 19, -5], [-8, 18, 10],
+      [3, 16, 13], [12, 20, 4], [10, 15, -12], [-1, 12, -15], [-15, 13, 2], [3, 29, 0]]) {
+      const tip = V(x, y, z).multiplyScalar(.01), a = Math.atan2(x, z);
+      const axis = radial(a, .75, r.range(.42, 1.2)).normalize();
+      leaves(stem(tip, axis, .00142), a);
+      const cross = radial(a + PI / 2, 1, 0), along = axis.clone().cross(cross);
+      for (let i = 0; i < 6; i++) {
+        const b = i * 2.4, side = cross.clone().multiplyScalar(Math.cos(b)).addScaledVector(along, Math.sin(b));
+        const head = tip.clone().addScaledVector(side, .024 - .002 * i).addScaledVector(axis, .009 + .006 * i);
+        const mid = tip.clone().lerp(head, .58).addScaledVector(up, -.004);
+        kit.add('cloth', tube([tip, mid, head], .00063, 3, { caps: false }), green());
+        const normal = axis.clone().addScaledVector(side, r.range(.4, 1.1)).normalize();
+        const size = r.range(.009, .012);
+        kit.add('cloth', orient(meadowFlower(r, true), normal, head, size));
+      }
+    }
+    // Поникающие травы размыкают силуэт вокруг горлышка.
+    for (let j = 0; j < 17; j++) {
+      const a = 2.4 * j, len = r.range(.118, .183);
+      blade(radial(a, .018, -.006), a, len, r.range(.0025, .0053), r.range(1.83, 2.25), r.range(1.34, 2.01));
+    }
+    for (const [x, y, z] of [[-10, 27, 1], [6, 25, 7], [-16, 19, -9], [14, 23, -2], [1, 28, -5]]) {
+      const base = V(x, y, z).multiplyScalar(.01), a = Math.atan2(x, z);
+      const axis = radial(a, .58, r.range(.64, 1.22)).normalize();
+      const path = stem(base, axis, .00117);
+      blade(path[4], a + 1.12, .085, .0037, 1.4, .84);
+      const end = base.clone().addScaledVector(axis, .06);
+      kit.add('cloth', tube([base, end], .0008, 3, { caps: false }), C('#b29946'));
+      for (let i = 0; i < 14; i++) {
+        const q = base.clone().lerp(end, i / 15), dir = radial(i * 2.4, .39, 1).normalize();
+        const awn = .025 + .004 * Math.sin(3.6 * i);
+        const grain = lathe([[0, 0], [.0029, .006], [.00048, .014], [0, awn]], 4, { uvScale: [.06, .09] });
+        grain.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(up, dir));
+        kit.add('cloth', orient(grain, axis, q), C(r.pick(['#dbb655', '#e6c478', '#cfaa5a'])));
+      }
+    }
+  });
+}
+
+/** Низкое глиняное блюдце стоит на p, стекло со стороны −Z. */
+export function pottedMint(kit, p, seed) {
+  const r = rng(seed);
+  function clay(profile) {
+    const g = lathe(profile, 32, { uvScale: [1.14, .48] }), colors = [];
+    for (const [, , tint] of profile) for (let i = 0; i <= 32; i++) {
+      const a = i * TAU / 32, k = 1 + .048 * Math.sin(a * 3) + .031 * Math.sin(a * 7);
+      colors.push(...C(tint, 1.76).map(v => v * k));
+    }
+    g.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+    kit.add('cloth', g);
+  }
+  // Лист приподнят у черешка и свешивается на конце. Косые складки
+  // от светлой жилки к зубчатым краям чередуются по всей пластинке.
+  function leaf(base, a, len, young) {
+    const width = len * r.range(.27, .35), sweep = len * r.range(-.19, .19);
+    const lift = young ? r.range(1.07, 1.6) : r.range(.45, .97);
+    // Нижняя пара свешивается поверх бортика горшка.
+    const drop = young ? .36 : Math.min(r.range(.66, 1.13), lift + (base.y - .119) / len);
+    const roll = r.range(-.54, .54);
+    const tint = C(r.pick(young ? ['#9bc857', '#aacf5d'] : ['#578e43', '#6ea543', '#598e39', '#80ac48']), 1.45);
+    const colors = [];
+    const g = trimPoles(sheet(4, young ? 6 : 10, (u, v, i, j) => {
+      const edge = Math.abs(2 * u - 1), tooth = j % 2;
+      const shape = Math.sin(PI * v) ** .68 * (1.33 - .72 * v);
+      const x = (2 * u - 1) * shape * width * (edge === 1 && !tooth ? .85 : 1);
+      const z = v + edge * shape * (.072 + .027 * tooth);
+      const fold = width * shape * (i === 2 ? -.06 : edge === 1 ? -.09 : .13 + .104 * tooth);
+      const height = len * z * (lift - drop * z) + fold + x * (roll + .33 * z);
+      const shade = (.68 + .46 * v) * (i === 2 ? 1.42 : edge === 1 ? 1.04 : .85 + .19 * tooth);
+      colors.push(...tint.map(c => c * shade));
+      return V(x + sweep * v * v, height, len * z);
+    }, { uv: (u, v) => [u * 8 * width, v * len * 4] }), 4, true, true);
+    g.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+    kit.add('cloth', g.rotateY(a).translate(base.x, base.y, base.z));
+  }
+  kit.at(p, 0, () => {
+    clay([[0, 0, '#833f2d'], [.054, 0, '#863f2d'], [.057, .002, '#a25333'], [.070, .016, '#c8744e'],
+      [.071, .019, '#d48257'], [.069, .021, '#dd9063'], [.066, .020, '#bc6948'],
+      [.055, .008, '#924730'], [.052, .007, '#763e2e'], [0, .007, '#6c3422']]);
+    clay([[0, .007, '#793b2f'], [.039, .007, '#843d29'], [.042, .009, '#964930'],
+      [.043, .016, '#ad5837'], [.055, .084, '#bf6845'], [.056, .087, '#91482e'],
+      [.060, .088, '#994932'], [.062, .090, '#d07c51'], [.064, .109, '#c96c44'],
+      [.063, .112, '#e08d5b'], [.061, .113, '#e59967'], [.058, .112, '#c77c50'], [.056, .109, '#a35435'],
+      [.054, .097, '#763822']]);
+    kit.add('cloth', lathe([[.055, .101], [.042, .104], [0, .106]], 24, { uvScale: [.18, .05] }), C('#4a3329'));
+    for (let i = 0; i < 8; i++) {
+      const a = i * 2.4, center = i < 2;
+      const base = radial(a, center ? .011 : .031, .101);
+      const top = radial(a + .27, center ? .021 : r.range(.06, .083), center ? .292 - .023 * i : r.range(.19, .257));
+      top.z *= .75;
+      const middle = base.clone().lerp(top, .55).add(radial(a + .58, .013, -.007));
+      const path = new THREE.QuadraticBezierCurve3(base, middle, top).getPoints(center ? 6 : 5);
+      kit.add('cloth', tube(path, t => .0021 - .0012 * t, 4, { uvScale: [.01, 1] }), C('#78a545'));
+      for (let j = 1; j < path.length; j++) {
+        const young = j === path.length - 1, len = young ? .021 : r.range(.045, .061) * (j === path.length - 2 ? .72 : 1);
+        const angle = a + j * PI / 2 + r.range(-.32, .32);
+        for (const side of [0, PI]) leaf(path[j], angle + side, len * r.range(.93, 1.07), young);
+      }
+    }
+  });
+}
+
 // ── Портьеры и занавески ─────────────────────────────────────────────────────
 /** Полотнище в складках: edge(v) → [левый край, правый край] на высоте v (1 — верх). Лицом к +z. */
 export const drape = (edge, y0, y1, { folds = 9, depth = .035, seed = 1, nu = 44, nv = 18, uvk = [1.6, 1], puddle = 0 } = {}) => sheet(nu, nv, (u, v) => { const y = lerp(y0, y1, v), [a, b] = edge(v), t = u * folds * TAU, f = Math.sin(t + Math.sin(v * 2.1 + seed) * .7) * depth * (1.15 - .45 * v) + Math.sin(t * .37 + seed) * depth * .5; return V(lerp(a, b, u) + Math.cos(t) * depth * .16, y, f + depth * 1.4 + puddle * Math.pow(1 - v, 6)); }, { uv: (u, v) => [u * uvk[0], v * uvk[1]] });
@@ -728,6 +969,40 @@ export const chain = (a, b, s = .017) => {
 export const flameGeo = (p, k = 1) => put(lathe([[0, 0], [.0085, .003], [.0110, .013], [.0085, .028], [.0040, .041], [0, .052]], 10, { smoothPts: 8 }), p, [0, 0, 0], k);
 export const chimney = (p, k = 1) => put(lathe([[.0225, 0], [.0290, .020], [.0305, .040], [.0250, .068], [.0185, .098], [.0165, .148], [.0165, .226], [.0175, .229]], 18, { smoothPts: 12 }), p, [0, 0, 0], k);
 void beam; void latheHard; void clamp; void book; void AT;
+// Из каждого узелка расходятся три нити. На торец нужна одна сетка с общим
+// набором цветов, без отдельных объектов и материалов на каждую нить.
+function woolFringe(w, d, side, height, rand) {
+  const n = Math.round(d / .016), base = C('#dfc79e');
+  const pos = [], uv = [], colors = [], index = [];
+  for (let i = 0; i < n; i++) {
+    const v = (i + .5) / n, zz = (v - .5) * d, y = height((side + 1) / 2, v) * .32;
+    const length = rand.range(.033, .050), bend = .005 * Math.sin(33 * v) + .005 * rand.gauss();
+    for (let strand = -1; strand <= 1; strand++) {
+      const q = length * rand.range(.73, 1.18), spread = strand * rand.range(.003, .007);
+      const shade = rand.range(.77, 1.13), b = pos.length / 3;
+      const wide = rand.range(.004, .006), curl = rand.range(-.0024, .0024), end = rand.range(-.002, .002);
+      for (const t of [0, .5, 1]) {
+        const z = zz + lerp(strand * .004, spread, t) + bend * t * t + curl * 4 * t * (1 - t);
+        for (const u of [0, 1]) {
+          const light = shade * (.79 + .28 * t + (u - .5) * (1 - 2 * t) * .33);
+          pos.push(side * (w / 2 - .001 + (q + u * end) * t),
+            lerp(y, .0012, t) + (u - .5) * curl * t * .65,
+            z + side * (u - .5) * wide * (1 - .57 * t * t));
+          uv.push(u * wide, t * q);
+          colors.push(base[0] * light, base[1] * light, base[2] * light);
+        }
+      }
+      for (const j of [b, b + 2]) index.push(j, j + 1, j + 2, j + 1, j + 3, j + 2);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  g.setIndex(index); g.computeVertexNormals();
+  return g;
+}
+
 /** Ковёр: лежит с едва заметной волной, по торцам бахрома. mat — отдельный антикварный ковёр из ASSETS (иначе атлас box). */
 export function rug(kit, x, z, w, d, box, { ry = 0, fringe = true, tone = [1, 1, 1], lift = .009, mat = null } = {}) {
   kit.at([x, 0, z], ry, () => {
@@ -735,6 +1010,23 @@ export function rug(kit, x, z, w, d, box, { ry = 0, fringe = true, tone = [1, 1,
     const y = (u, v) => lift * (.55 + .45 * Math.min(1, Math.min(u, 1 - u, v, 1 - v) * 40)) + .0016 * Math.sin(u * 13 + a) * Math.sin(v * 9 + a);
     const body = sheet(22, 16, (u, v) => V((u - .5) * w, y(u, v), (v - .5) * d), { uv: (u, v) => [u, 1 - v], up: true });
     mat ? kit.add(mat, body, tone) : kit.add('weave', onSheet(body, box), tone);
+    if (mat === 'rugDining') {
+      // Мягкий обмётанный валик повторяет высоту полотна. На торцах
+      // из-под него выходят пряди неравно подстриженной основы.
+      for (const s of [-1, 1]) {
+        const side = (s + 1) / 2;
+        for (const end of [false, true]) {
+          const len = end ? d : w;
+          kit.add('cloth', sheet(end ? 16 : 22, 3, (u, v) => {
+            const t = (u - .5) * len, h = end ? y(side, u) : y(u, side);
+            const lip = s * ((end ? w : d) / 2 + .004 * Math.sin(PI * v));
+            return end ? V(lip, h * (1 - v), t) : V(t, h * (1 - v), lip);
+          }, { uv: (u, v) => [u * len, v * .012] }), C('#7c4938'));
+        }
+        if (fringe) kit.add('cloth', woolFringe(w, d, s, y, r));
+      }
+      return;
+    }
     const e = [bar(w, .007, .008, [0, .0045, -d / 2]), bar(w, .007, .008, [0, .0045, d / 2])];
     kit.add('cloth', e, C('#8c7e66'));
     if (fringe) {

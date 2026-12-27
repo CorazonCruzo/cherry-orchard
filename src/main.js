@@ -354,6 +354,8 @@ async function open() {
   const dustIn = area => { if (area === stage.dustArea) return; stage.dustArea = area; const r = area && room(area), put = motes.userData.at; if (!r) put([-5.4, -.3, -6.6], [10.5, 3.6, 8.6]); else if (area === 'study') put([-7.3, .05, 7.9], [3.3, 2.5, 3.1], 1); else put([r.x0, .05, r.z0], [r.x1 - r.x0, r.h - .3, r.z1 - r.z0], 0); };
   let last = performance.now(), frames = 0; const samPos = w(0, .25, 0), pourPos = w(0, .038, TAP.z), focusV = V(), potProxy = registry.items.get('teapot').proxy, topProxy = registry.items.get('top').proxy, horseProxy = registry.items.get('horse').proxy, _potW = V();
   const tick = (now, dtForce) => {
+    // update() снимает flight уже на последнем шаге кривой.
+    const inFlight = !!rig.flight;
     const raw = (now - last) / 1000, dt = dtForce ?? clamp(raw, 0, .1); last = now; motes.userData.u.uPx.value = pipeline.size.y; G.uTime.value += dt; wind.update(dt); director.update(dt); atmosphere.update(dt); rig.update(dt); rooms.place(camera); rooms.update(dt, G.uTime.value, atmosphere); rooms.see(camera); if (rooms.frontVisible) grass.see(camera.position); atmosphere.setArea(rooms.area && looksOut() ? 'veranda' : rooms.area, !!rig.flight); atmosphere.adaptTo(camera, rooms.inside, frames ? dt : 0); samovar.update(dt, camera); lamp.update(dt, G.uTime.value);
     // Область касания волчка и развёрнутой лошадки следует за ними по полу детской!
     if (rooms.area === 'nursery') {
@@ -413,7 +415,7 @@ async function open() {
     if (rig.flight) flew = true; else if (flew) { flew = false; quality.moved(); }
     if (frames % 10 === 0) { const td = camera.position.distanceTo(TABLE); table.detail.visible = td < 7.2; for (const [o, r] of small) !rooms.frontVisible || td * .0042 > r ? o.layers.disable(0) : o.layers.enable(0); }   // издали из сада ягоды, ложки, пенсне и лепестки меньше точки экрана
     if (frames % 6 === 0) ui.tick(samovar, c, lamp, director.current.zone === 'samovar' && !rig.flight); audio.update(dt, { camera, wind, samovar, cup: c, samPos, pourPos, mix: stage.mix, area: rooms.area, clock: { at: CLOCK_AT, t: G.uTime.value }, stove: rooms.stove }); if (rig.stride > .72) { rig.stride = 0; camera.position.z > HOUSE.front - 1.4 ? audio.wood(rooms.inside) : audio.grassStep(); }
-    if (rooms.outdoors) stand.see(camera); pipeline.render(scene, camera, atmosphere.sun); frames++; void focusV;
+    if (rooms.outdoors) stand.see(camera); pipeline.render(scene, camera, atmosphere.sun, inFlight); frames++; void focusV;
   };
   await step(.81, 'ждём ветра');
   releaseGeometry(scene);

@@ -288,11 +288,13 @@ export class Pipeline {
     // точку из координат текущего глаза прямо в предыдущий кадр.
     this.prevVP = new THREE.Matrix4();
     this.prevEye = new THREE.Vector3();
+    this.prevRotation = new THREE.Quaternion();
+    this.prevFov = 0;
     const history = { tPrev: { value: null }, uPrev: { value: new THREE.Matrix4() },
-      uHistory: { value: 0 }, uTravel: { value: 0 } };
+      uHistory: { value: 0 }, uTravel: { value: 0 }, uFlight: { value: 0 } };
     this.mFinal = pass(/* glsl */`
       varying vec2 vUv; uniform sampler2D tCol, tBloom, tDof, tAir; uniform float uBloom, uDof, uSat, uContrast, uVig, uFade, uAspect, uHasAir, uRoll, uGrain; uniform vec3 uShT, uLiT; uniform vec2 uAirPx, uPx;
-      uniform sampler2D tPrev; uniform mat4 uPrev; uniform float uHistory, uTravel;
+      uniform sampler2D tPrev; uniform mat4 uPrev; uniform float uHistory, uTravel, uFlight;
       #include <common>
       #include <tonemapping_pars_fragment>
       ${DEPTH} ${AIR} ${HOUSE}
@@ -302,7 +304,10 @@ export class Pipeline {
         vec3 src = hdr(F(tCol, vUv).rgb);
         float rangeY = 0.;
         if (uHistory >= 0.) {
-          vec2 ex = vec2(uPx.x, 0.), ey = vec2(0., uPx.y);
+          // На перелёте плавно поворачиваем те же четыре пробы на диагонали.
+          // Полпикселя билинейной интерполяции дают ядро [1 2 1] по обеим осям.
+          vec2 ex = uPx * mix(vec2(1., 0.), vec2(.5, .5), uFlight);
+          vec2 ey = uPx * mix(vec2(0., 1.), vec2(-.5, .5), uFlight);
           vec3 l0 = hdr(F(tCol, vUv-ex).rgb), r0 = hdr(F(tCol, vUv+ex).rgb);
           vec3 d0 = hdr(F(tCol, vUv-ey).rgb), t0 = hdr(F(tCol, vUv+ey).rgb);
           vec3 lo = min(src, min(min(l0,r0), min(d0,t0))), hi = max(src, max(max(l0,r0), max(d0,t0)));
@@ -312,7 +317,8 @@ export class Pipeline {
           vec3 xx = .5*(l0+r0), yy = .5*(d0+t0);
           float wx = .018 + length(l0-r0), wy = .018 + length(t0-d0);
           vec3 local = (wy*xx + wx*yy)/(wx+wy);
-          src = mix(src, local, .22*smoothstep(.045,.22,rangeY));
+          float weight = .22*smoothstep(.045,.22,rangeY);
+          src = mix(src, mix(local, .5*(xx+yy), uFlight), mix(weight, 1., uFlight));
         }
         vec3 c = wide(src);
         if (uHasAir > .5) {
@@ -362,7 +368,10 @@ export class Pipeline {
             // При обходе сбрасываем историю вновь открывшегося фона.
             float parallax = smoothstep(.0002, .004, uTravel/max(z,.1));
             float reject = parallax*smoothstep(.005, .023, abs(old.a-depthCode(prev.w)));
-            float w = mix(.28, .72, smoothstep(.02, .85, motion)) * (1. - reject) * (1. - smoothstep(50.,96.,motion));
+            // При чистом повороте уже полпикселя меняют покрытие тонкого
+            // металла. Поднимаем вес раньше, сохраняя предел и отсечку следа.
+            float pan = smoothstep(.02, mix(.40, .85, parallax), motion);
+            float w = uHistory * mix(.28, .72, pan) * (1. - reject) * (1. - smoothstep(50.,96.,motion));
             // Ограничиваем след от ветра, движущихся предметов и смены света
             // локальным контрастом, сохраняя оттенок предыдущего отсчёта.
             vec3 diff = old.rgb - c;
@@ -455,7 +464,7 @@ export class Pipeline {
 
   _draw(material, target) { this.quad.material = material; this.r.setRenderTarget(target); this.r.render(this.qs, this.qc); }
 
-  render(scene, camera, sun) {
+  render(scene, camera, sun, inFlight = false) {
     const r = this.r, L = this.look, o = this.opts, { x: w, y: h } = this.size, S = this.shared, hw = this.half.viewport.z, hh = this.half.viewport.w;
     r.setRenderTarget(this.main); G.uSqueeze.value = SQUEEZE; try { r.render(scene, camera); } finally { G.uSqueeze.value = 0; }
     const auto = r.shadowMap.autoUpdate, clear = r.autoClear; r.shadowMap.autoUpdate = false; r.autoClear = false;   // каждый проход закрашивает всё: очищать нечего
@@ -506,16 +515,26 @@ export class Pipeline {
     f.tBloom.value = o.bloom ? this.up[0].texture : this.main.texture;
     f.tDof.value = dof ? this.soft.texture : this.main.texture;
     f.uBloom.value = o.bloom ? L.bloom : 0; f.uDof.value = dof ? 1 : 0; f.uSat.value = L.sat; f.uContrast.value = L.contrast; f.uVig.value = L.vignette; f.uFade.value = L.fade; f.uRoll.value = L.roll; f.uAspect.value = w / h;
-    const stable = !L.inside;
     f.tPrev.value = this.previous.texture;
     f.uPrev.value.multiplyMatrices(this.prevVP, camera.matrixWorld);
     f.uTravel.value = this.prevEye.distanceTo(camera.position);
-    // -1 пропускает обе ступени в интерьере, 0 — первый кадр после смены вида.
-    f.uHistory.value = !stable ? -1 : this.hasHistory && f.uTravel.value < .35 ? 1 : 0;
-    this.hasHistory = stable;
+    // Кружево и стекло не пишут глубину: на перелёте их цвет ехал вслед за фоном.
+    // 0 оставляет пространственный фильтр, -1 в интерьере пропускает обе ступени.
+    // setShare сбрасывает hasHistory при любом изменении окна отрисовки.
+    const keep = !L.inside && !inFlight;
+    // При ручном движении гасим вес плавно, вплоть до полного сброса
+    // за 4 см, ~1° поворота или 0.35° изменения угла обзора за кадр.
+    const motion = Math.max(f.uTravel.value / .04, this.prevRotation.angleTo(camera.quaternion) / .018,
+      Math.abs(camera.fov - this.prevFov) / .35);
+    f.uHistory.value = L.inside ? -1 : keep && this.hasHistory ? 1 - smooth(.25, 1, motion) : 0;
+    f.uFlight.value = inFlight && !L.inside ? smooth(.01, .15, motion) : 0;
+    this.hasHistory = keep;
     this.prevVP.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     this.prevEye.copy(camera.position);
-    if (!stable && w === this.canvas[0] && h === this.canvas[1]) {
+    this.prevRotation.copy(camera.quaternion);
+    this.prevFov = camera.fov;
+    // Когда следующий кадр не воспользуется этим, можно сразу рисовать на холст.
+    if (!keep && w === this.canvas[0] && h === this.canvas[1]) {
       f.uGrain.value = GRAIN; this._draw(this.mFinal, null);
     } else {
       // Дизеринг до округления в RGBA8 сохраняет градиенты неба.

@@ -4,9 +4,9 @@ import * as THREE from 'three';
 import { rng, V, merge, put, beam, lathe, latheHard, tube, sheet, mesh, smooth, clamp, lerp, damp, tint, TAU } from '../core/util.js';
 import { TABLE as T, SAMOVAR } from './layout.js';
 import { std, phys, enliven, shadowTwin, G } from '../render/shading.js';
-import { M, specAA } from './materials.js';
+import { M, satinSilver, specAA } from './materials.js';
 import { ASSETS } from './assets.js';
-import { laceEdge, damaskCloth, applyRep, bookPage, letterPage, lemon } from './textures.js';
+import { canvas, tex, laceEdge, damaskCloth, applyRep, bookPage, letterPage, lemon } from './textures.js';
 import { petalTex } from './flora-textures.js';
 import { cards, cardMaterial } from './trees.js';
 import { Steam } from './steam.js';
@@ -36,21 +36,67 @@ function clothGeometry() {
   const S = axis(W, 82), Z = axis(D, 36), wt = [], out = [], put_ = (s, t) => { const [p, k, d] = drape(s, t); wt.push(k); out.push(d.x, d.z); return p; };
   const g = sheet(S.length - 1, Z.length - 1, (u, v, i, j) => put_(S[i], Z[j]), { uv: (u, v) => [S[Math.round(u * (S.length - 1))], Z[Math.round(v * (Z.length - 1))]], up: true });
   g.setAttribute('aW', new THREE.Float32BufferAttribute(wt, 1)); g.setAttribute('aO', new THREE.Float32BufferAttribute(out, 2));
-  // кружевная кайма по периметру
-  const loop = [], A = W + HANG, B = D + HANG, step = .024; for (let s = -A; s < A; s += step) loop.push([s, B, 0, 1]); for (let t = B; t > -B; t -= step) loop.push([A, t, 1, 0]); for (let s = A; s > -A; s -= step) loop.push([s, -B, 0, -1]); for (let t = -B; t < B; t += step) loop.push([-A, t, -1, 0]); loop.push(loop[0]);
-  const per = (loop.length - 1) * step, reps = Math.round(per / .37), lw = [], lo = []; const e = sheet(loop.length - 1, 3, (u, v, i, j) => { const [s, t, ds, dt] = loop[i], near = 1 - Math.min(1, (A - Math.abs(s)) / .03), near2 = 1 - Math.min(1, (B - Math.abs(t)) / .03), q = v * LACE; const [p, k, d] = drape(s + Math.sign(s) * q * (ds ? 1 : near), t + Math.sign(t) * q * (dt ? 1 : near2)); lw.push(k); lo.push(d.x, d.z); return p; }, { uv: (u, v) => [u * reps, 1 - v] }); e.setAttribute('aW', new THREE.Float32BufferAttribute(lw, 1)); e.setAttribute('aO', new THREE.Float32BufferAttribute(lo, 2)); return [g, e];
+  // Кайму пришиваем к тем же вершинам с теми же aW/aO. Отдельная сетка
+  // с равным шагом срезала складки, оставляя просветы вдоль шва при ветре.
+  const loop = [], A = W + HANG, B = D + HANG;
+  const edge = (s, t) => {
+    const prev = loop.at(-1);
+    const length = prev ? prev[2] + Math.hypot(s - prev[0], t - prev[1]) : 0;
+    loop.push([s, t, length]);
+  };
+  for (const s of S) edge(s, B);
+  for (let j = Z.length - 2; j >= 0; j--) edge(A, Z[j]);
+  for (let i = S.length - 2; i >= 0; i--) edge(S[i], -B);
+  for (let j = 1; j < Z.length; j++) edge(-A, Z[j]);
+
+  // Длина раппорта постоянна и на неравномерных шагах у углов.
+  const n = loop.length - 1, per = loop[n][2], reps = Math.round(per / .37), lw = [], lo = [];
+  const extend = (x, half, q) => x + Math.sign(x) * q * clamp(1 - (half - Math.abs(x)) / .03);
+  const e = sheet(n, 3, (u, v, i) => {
+    const [s, t] = loop[i], q = v * LACE;
+    const [p, k, d] = drape(extend(s, A, q), extend(t, B, q));
+    lw.push(k); lo.push(d.x, d.z); return p;
+  }, { uv: (u, v) => [loop[Math.round(u * n)][2] * reps / per, 1 - v] });
+  e.setAttribute('aW', new THREE.Float32BufferAttribute(lw, 1));
+  e.setAttribute('aO', new THREE.Float32BufferAttribute(lo, 2));
+  return [g, e];
 }
 function cloth() {
   const move = { vPars: 'attribute float aW; attribute vec2 aO; varying float vHang;', vMain: /* glsl */`{ vec3 wp = (modelMatrix*vec4(position,1.)).xyz; float s = swayAt(wp.xz), k = aW*aW; float w = s*.055*(.6 + .4*sin(uTime*1.9 + wp.x*3.1 + wp.z*4.3)) + uWind.z*.012*sin(uTime*3.7 + wp.x*8. - wp.z*6.); transformed.xz += (aO*w + uWind.xy*s*.035)*k; transformed.y += abs(w)*k*.22; vHang = aW; }` };
-  // Камчатная костромская скатерть тон-в-тон: благородное шёлковое сияние тканого дамаста, тёплая палитра топлёного льна (Матюшин, табл. 27)
-  // и одна мягкая продольная глаженая складка вместо жёсткой «клетчатой» сетки заломов!
+  // Камчатная костромская скатерть, тёплая палитра топлёного льна (Матюшин, табл. 27).
   const d = applyRep(damaskCloth()), [g, e] = clothGeometry();
   const clothTone = new THREE.Color(.975, .952, .912);
-  const mat = std({ map: d.map, normalMap: d.normalMap, roughnessMap: d.roughnessMap, normalScale: new THREE.Vector2(.36, .36), roughness: 1.0, color: clothTone, side: THREE.DoubleSide }, { shade: false, taps: [9, 18], ...move, glow: { back: .32, fwd: .26, pow: 3 }, fPars: 'varying float vHang;',
-    fNormal: /* glsl */`{ vec2 q = vMapUv / 2.2; float fold = -q.y / .0085 * exp(-q.y * q.y / (2. * .0085 * .0085)) * .075; float wv = sin(q.x * 9.5 + 1.4 * sin(q.y * 5.2)) * .010 + sin(q.y * 12. + 1.2 * sin(q.x * 4.5)) * .010; normal = normalize(normal + (1. - min(1., vHang * 4.)) * ((viewMatrix * vec4(1., 0., 0., 0.)).xyz * wv + (viewMatrix * vec4(0., 0., 1., 0.)).xyz * (fold + wv))); }` });
+  const mat = specAA(std({
+    map: d.map, normalMap: d.normalMap, roughnessMap: d.roughnessMap, normalScale: new THREE.Vector2(.36, .36),
+    roughness: 1, color: clothTone, side: THREE.DoubleSide,
+  }, {
+    shade: false, ...move, glow: { back: .32, fwd: .26, pow: 3 }, fPars: 'varying float vHang;',
+    fNormal: /* glsl */`{
+      // Мелкий рельеф льна затухает, когда пиксель захватывает несколько нитей.
+      vec2 q = vMapUv / 2.2;
+      float texels = 1024. * max(length(dFdx(vMapUv)), length(dFdy(vMapUv)));
+      normal = mix(normal, nonPerturbedNormal, smoothstep(1.5, 8., texels));
+      // Глаженая складка — производная гауссианы. Усредняем поперёк
+      // пикселя в метрах полотна, чтобы не терять её под острым углом.
+      float sigma = .0085, width = fwidth(q.y);
+      float variance = sigma * sigma + width * width / 12.;
+      float y = q.y * inversesqrt(variance);
+      float fold = -.075 * y * exp(-.5 * y * y) * (sigma * sigma / variance);
+      float wave = .010 * (sin(q.x * 9.5 + 1.4 * sin(q.y * 5.2)) + sin(q.y * 12. + 1.2 * sin(q.x * 4.5)));
+      normal = normalize(normal + (1. - min(1., vHang * 4.)) * mat3(viewMatrix) * vec3(wave, 0., fold + wave));
+    }`,
+  }), { scale: 1.25, maxVar: .22, minR: .60 });
   const m = mesh(g, mat, { name: 'скатерть' }); m.customDepthMaterial = shadowTwin(mat);
-  const lace = std({ map: laceEdge(), transparent: true, alphaTest: .03, depthWrite: false, roughness: .9, color: new THREE.Color(.985, .964, .926), side: THREE.DoubleSide }, { shade: false, ...move, glow: { back: .42, fwd: .34, pow: 3 }, fPars: 'varying float vHang;' });
-  const n = mesh(e, lace, { name: 'кружево' }); n.renderOrder = 3; n.customDepthMaterial = shadowTwin(lace, { map: laceEdge(), alphaTest: .28 }); return [m, n];
+  // У сетки важна непрерывная доля покрытия в мипах. Жёсткую отсечку
+  // оставляем только в карте теней, фон виден сквозь настоящие петли.
+  const lace = std({
+    map: laceEdge(), transparent: true, alphaTest: 1 / 255, depthWrite: false, roughness: .9,
+    color: new THREE.Color(.985, .964, .926), side: THREE.DoubleSide,
+  }, { shade: false, ...move, glow: { back: .42, fwd: .34, pow: 3 }, fPars: 'varying float vHang;' });
+  const n = mesh(e, lace, { name: 'кружево' });
+  n.renderOrder = 3;
+  n.customDepthMaterial = shadowTwin(lace, { map: lace.map, alphaTest: .28 });
+  return [m, n];
 }
 
 // ── Посуда ──────────────────────────────────────────────────────────────────
@@ -149,8 +195,197 @@ export class Cup {
     }
   }
 }
+
+// Резцовая гравировка вишнёвой ветки. Одна карта для обоих щитков,
+// серый фон — нетронутый металл, вдоль тёмной борозды светлый срез.
+function cherryEngraving() {
+  const [c, ctx] = canvas(200, 260);
+  ctx.fillStyle = '#808080'; ctx.fillRect(0, 0, c.width, c.height);
+  ctx.setTransform(10, 0, 0, 10, 100, 130);
+  ctx.lineCap = ctx.lineJoin = 'round';
+  const cut = (path, width = .19) => {
+    ctx.lineWidth = width;
+    ctx.save(); ctx.translate(.075, .135); ctx.strokeStyle = '#d1d1d1'; ctx.stroke(path); ctx.restore();
+    ctx.strokeStyle = '#181818'; ctx.stroke(path);
+  };
+  const oval = (x, y, w, h, width) => {
+    const p = new Path2D(); p.ellipse(x, y, w, h, 0, 0, TAU); cut(p, width);
+  };
+  oval(0, 0, 8.2, 11.6, .24);
+  ctx.setLineDash([.04, .48]); oval(0, 0, 7.6, 10.9, .18); ctx.setLineDash([]);
+  // Черенок, два листа, нераскрывшийся бутон.
+  cut(new Path2D('M-2 9 Q.7 7 .5 3 Q.4 1 -.7 .2 M.4 3 Q3.6 -.6 3.7 -4.3'), .30);
+  cut(new Path2D('M.2 6 Q1.5 1 6 -.3 Q6 4.4 .2 6 M.2 7 Q-.2 3.1 -5 2.3 Q-4.5 6.6 .2 7'));
+  cut(new Path2D('M.2 6 Q3 4 5.1 1 M2.3 4.1 L2.8 2.3 M3.5 2.8 L4.8 2.3 M.2 7 L-4 3.3 M-2 5 L-3.3 4.8'), .13);
+  cut(new Path2D('M3.6 -4 C1 -5 2.7 -7 4.1 -7.8 Q6.2 -5.4 3.6 -4 M3.6 -4 Q4.4 -5.3 4.1 -7.8'));
+  ctx.translate(-1.8, -2.7); ctx.rotate(-.24);
+  for (let i = 0; i < 5; i++) {
+    cut(new Path2D('M-.52 -1 C-2.6 -3.1 -1.6 -5.4 0 -4.1 C1.7 -5 2.2 -2.7 .46 -.94'), .24);
+    cut(new Path2D('M0 -.52 L.28 -2.1 M-.3 -.57 L-.68 -1.55'), .12);
+    oval(.28, -2.1, .09, .09, .14);
+    ctx.rotate(TAU / 5);
+  }
+  oval(0, 0, .66, .66, .23);
+  return tex(c, { srgb: false, wrap: false });
+}
+
+// Мельхиор. Развёртка в миллиметрах, начало у ручки (+Z), картуш на противоположной стойке.
+function holderGeometry() {
+  const pos = [], nor = [], idx = [], row = (n, f) => Array.from({ length: n }, (_, i) => f(i));
+  const vertex = (x, y, z, nx, ny, nz) => {
+    pos.push(x * .001, y * .001, z * .001);
+    if (nx != null) nor.push(nx, ny, nz);
+    return pos.length / 3 - 1;
+  };
+  const at = (x, y, r, nr = 1, nx = 0, ny = 0) => {
+    const a = x / 32, s = Math.sin(a), c = Math.cos(a);
+    return vertex(r * s, y, r * c, nr * s + nx * c, ny, nr * c - nx * s);
+  };
+  const stitch = (a, b, reverse = false, loop = false) => {
+    if (reverse) [a, b] = [b, a];
+    for (let i = 0; i < a.length - (loop ? 0 : 1); i++) {
+      const j = (i + 1) % a.length;
+      if (a[i] !== a[j] && a[i] !== b[i]) idx.push(a[i], a[j], b[i]);
+      if (b[i] !== b[j] && a[j] !== b[j]) idx.push(b[i], a[j], b[j]);
+    }
+  };
+  // Точёная юбка, площадка под стакан и подогнутый венчик. Последнее число — наклон нормали.
+  const step = TAU * 32 / 52;
+  function turn(profile) {
+    let prev;
+    for (const [r, y, angle] of profile) {
+      const a = angle * Math.PI / 180;
+      const next = r ? row(52, i => at(i * step, y, r, Math.cos(a), 0, Math.sin(a))) : Array(52).fill(at(0, y, 0, 0, 0, Math.sign(a)));
+      if (prev) stitch(prev, next, false, true);
+      prev = next;
+    }
+  }
+  turn([[0,1,-90], [33,0,-90], [36.3,0,-90], [37.4,.7,-30], [37.6,1.7,8], [37,2.5,53],
+    [34.6,3.4,58], [32,5.6,33], [31.1,7.8,0], [31.5,9.4,-25], [33.8,11.2,-33], [34,12.2,15], [32.8,14,0]]);
+  turn([[29.5,14,180], [29.5,8,180], [28.4,7,90], [0,7,90]]);
+  turn([[32.8,56.5,0], [33.9,57.8,-26], [34.1,59,13], [33.3,60.2,55], [31.9,60.6,90], [30.3,60.2,124], [29.5,59,164], [29.5,56.5,180]]);
+
+  // По две половины соседних окон на одну стойку. Передние проёмы огибают овал, боковые имеют килевидный свод.
+  const ellipse = (w, h, y, a) => [w * Math.sin(a), y + h * Math.cos(a)];
+  const seat = (top, a) => ellipse(5.1, 3.1, top ? 52.7 : 17.8, a);
+  const oval = (a, inset = 0) => ellipse(11 - inset, 14.5 - inset, 35.5, a);
+  const P = (x, y) => new THREE.Vector2(x, y);
+  function arch(front) {
+    const w = step * (front ? 6 : 4);
+    // Пять кубических дуг с общей касательной. Узел задаёт координаты и плечо касательной.
+    const knots = front ? [
+      [w,17.4,-5,0], [11.65,24.1,0,3.95], [14.4,35.5,0,4.05], [11.55,46.5,0,3.05], [18,51.1,2,.65], [w,53.7,1.8,0]
+    ] : [
+      [w,17.4,-4.8,0], [4.65,23.7,-2.15,4], [2.2,37.8,0,5.2], [7.45,48.45,3.1,1.65], [12.6,51.45,1.25,1.25], [w,53.7,1.4,0]
+    ];
+    const edge = [[w, 17.4, 0, 1]];
+    [8,6,7,4,3].forEach((steps, j) => {
+      const [x, y, u, v] = knots[j], [p, q, a, b] = knots[j+1];
+      const arc = new THREE.CubicBezierCurve(P(x, y), P(x+u, y+v), P(p-a, q-b), P(p, q));
+      for (let k = 1; k <= steps; k++) {
+        const t = k/steps, pt = arc.getPoint(t), dir = arc.getTangent(t);
+        edge.push([pt.x, pt.y, dir.y, -dir.x]);
+      }
+    });
+    edge[edge.length-1] = [w, 53.7, 0, -1];
+    return edge;
+  }
+  const sideArch = arch(false), frontArch = arch(true);
+  for (const [i, centre] of [0, 8, 16, 26, 36, 44].entries()) for (const side of [-1, 1]) {
+    const front = i === 3, edge = front ? frontArch : sideArch;
+    const X = x => centre * step + side * x;
+    // Откос и обе фаски обходят проём по нормали к его контуру.
+    let prev;
+    for (const [d, r, nr, nw] of [[1.1,32.8,1,0], [.34,32.94,.85,.53], [0,32.2,0,1], [0,30.05,0,1], [.55,29.5,-1,0]]) {
+      const line = edge.map(([x, y, u, v]) => [x - d*u, y - d*v]);
+      const next = line.map(([x, y], j) => at(X(x), y, r, nr, side*nw*edge[j][2], nw*edge[j][3]));
+      if (prev) stitch(prev, next, side > 0);
+      prev = next;
+      if (nw) continue;
+      // На лицевой стороне — посадочные места щитка и двух пяток ручки.
+      const plaque = front && nr > 0, handle = i === 0 && nr > 0;
+      const inset = front && !plaque ? 2 : 0, n = plaque ? 6 : 4;
+      const border = row(n+1, j => [(inset+n-j)*step, 14]);
+      if (plaque) border.push(...row(29, j => oval(Math.PI * (1-j/28))));
+      else if (handle) for (const top of [false, true]) border.push(...row(9, j => seat(top, Math.PI * (1-j/8))));
+      else border.push(...[20,25,31,36,41,46].map(y => [inset*step, y]));
+      border.push(...row(n+1, j => [(inset+j)*step, 56.5]));
+      const ids = border.map(([x, y]) => at(X(x), y, r, nr)), reverse = side*nr > 0;
+      // Ещё две полосы на изнанке картуша сохраняют зазор до стакана.
+      if (inset) {
+        const strip = j => [14,56.5].map(y => at(X(j*step), y, r, nr));
+        const mid = strip(1);
+        stitch(strip(0), mid, reverse);
+        stitch(row(8, j => mid[j < 4 ? 0 : 1]), ids.slice(4,12), reverse);
+      }
+      // Диагонали между вырезом и кантом дробят широкие поля на короткие хорды.
+      const cuts = plaque
+        ? [[2,3], [3,5], [4,7], [12,8], [16,10], [17,11], [21,14], [27,17], [29,21], [31,22], [38,22], [40,25], [42,28]]
+        : handle ? [[2,4], [9,4], [11,7], [13,10], [14,18], [25,21], [25,22], [26,23], [26,24], [26,26], [27,28]]
+        : [[2,4], [4,7], [6,11], [7,12], [10,18], [12,21], [13,22], [13,23], [14,24], [14,26], [15,28]];
+      let u = 0, v = 0;
+      for (const [j, k] of cuts) {
+        const points = border.slice(u, j+1).concat(line.slice(v, k+1).reverse()).map(([x, y]) => P(x, y));
+        const t = ids.slice(u, j+1).concat(next.slice(v, k+1).reverse());
+        for (const [a, b, c] of THREE.ShapeUtils.triangulateShape(points, [])) idx.push(t[a], t[reverse ? b : c], t[reverse ? c : b]);
+        u = j; v = k;
+      }
+    }
+  }
+
+  // Выколотая овальная рамка. Поле для резца лежит на том же цилиндре, без накладок.
+  let last;
+  for (const [d, r, slope] of [[0,32.8,0], [.5,33.95,50], [1,34.25,0], [1.5,34.08,-45], [2,33.5,0]]) {
+    const ring = row(56, j => {
+      const a = TAU * j / 56, [x, y] = oval(a, d), b = slope*Math.PI/180;
+      return at(Math.PI * 32 + x, y, r, Math.cos(b), Math.sin(b) * Math.sin(a), Math.sin(b) * Math.cos(a));
+    });
+    if (last) stitch(last, ring, true, true);
+    last = ring;
+  }
+  const upper = row(29, j => last[(j+42)%56]), lower = row(29, j => last[42-j]);
+  stitch(lower, upper);
+
+  // Упор-лист с выпуклой жилкой переходит в выгнутую ленту и нижний завиток.
+  // Сечения от верхней пятки: z, высота, полуширина, полутолщина, рельеф спинки.
+  const grip = [
+    [32.8,52.7,5.1,3.1], [34.2,52.7,4.9,2.95], [36,53.3,4.3,2.7], [37.7,54.7,3.7,2.45],
+    [39.6,57.6,3.35,2.3,.3], [41.3,61.3,4,2.05,.9], [43.7,65.3,5.8,1.95,1.25],
+    [46.6,68,7.5,1.95,1.45], [50.1,69.4,8.2,2.05,1.5], [54,69.4,7.8,2.15,1.4],
+    [58.2,68.2,6.2,2.25,1.15], [61.5,66.4,4.6,2.4,.75], [64.5,63.6,3.9,2.45,.35],
+    [66.6,60.1,3.75,2.45], [67.9,56,3.8,2.5], [68.1,51.5,3.9,2.55], [67.1,46.4,4,2.65],
+    [64.8,41.1,4.15,2.7], [61.5,35.2,4.3,2.75], [58.4,29.9,4.25,2.7], [56.4,25.2,4.1,2.65],
+    [55,20.8,3.8,2.6], [53.3,17.4,3.6,2.55], [50.9,15.1,3.4,2.45], [47.9,14.2,3.4,2.35],
+    [44.9,14.5,3.5,2.3], [41.3,15.9,3.65,2.25], [38.1,17.1,4.1,2.45], [35.1,17.8,4.7,2.85], [32.8,17.8,5.1,3.1]
+  ];
+  const path = new THREE.SplineCurve(grip.map(([z, y]) => P(z, y)));
+  const size = new THREE.CatmullRomCurve3(grip.map(([, , w, h, k=0]) => new THREE.Vector3(w, h, k)), false, 'catmullrom');
+  last = null;
+  for (let j = 0; j <= 46; j++) {
+    const t = j/46, { x:z, y } = path.getPoint(t), tangent = path.getTangent(t);
+    const { x:w, y:h, z:k } = size.getPoint(t);
+    const ring = row(16, i => {
+      const a = TAU * i / 16, c = Math.cos(a), lift = h*c + k*Math.max(0, c)**12;
+      if (!j || j === 46) {
+        const [u, v] = seat(!j, j ? Math.PI - a : a);
+        return vertex(z*Math.sin(u/32), v, z*Math.cos(u/32));
+      }
+      return vertex(w*Math.sin(a), y + lift*tangent.x, z - lift*tangent.y);
+    });
+    if (last) stitch(last, ring, true, true);
+    last = ring;
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(idx); g.computeVertexNormals();
+  // У ручки нормали по сетке, у точёных и чеканных поверхностей — по профилю.
+  g.attributes.normal.array.set(nor);
+  g.normalizeNormals();
+  return g;
+}
+
 function spoon(len = .128) {
-  // Изящная старинная серебряная ложечка с тонким плоским черенком и мягкими гранями (0 ряби благодаря Kaplanyan AA на M.silver)
+  // Серебряная ложечка с плоским черенком и мягкими гранями.
   const bowl = put(new THREE.SphereGeometry(.0128, 18, 12), [0, .0036, -len * .5 + .020], [0, 0, 0], [.96, .25, 1.50]);
   return merge([bowl, tube([[0, .0045, -len * .5 + .036], [0, .0078, -len * .5 + .052], [0, .0070, 0], [0, .0056, len * .35], [0, .0062, len * .5]], t => .0019 + .0021 * smooth(.56, .92, t) * (1 - .38 * smooth(.92, 1, t)), 12, { steps: 20, flat: 1.65 })]);
 }
@@ -323,97 +558,81 @@ export async function buildTable(breathe) {
   add(jam, jamM, null, 0, { cast: true, name: 'варенье' }); add(glassSmall, M.glass({ min: .04, max: .50, pow: 2.5, env: 1.0 }), null, 0, { cast: false, name: 'розетки' });
   // Ложечка к варенью: ручка лежит на свободной скатерти, черпачок опирается прямо на край вазочки (отвёрнута от молочника)
   const js = mesh(spoonG, M.silver, { cast: false }); js.position.set(.347, Y + .0365, .259); js.rotation.set(.565, .42, 0, 'YXZ'); detail.add(js);
-  // ── Стаканы в старинных ажурных русских подстаканниках начала XX века (мельхиор/серебро с прорезными арками, фигурной ручкой модерн и честным Kaplanyan AA — 0 ряби!) ──
-  const holderSilverM = specAA(std({ color: new THREE.Color(.92, .90, .86), metalness: .88, roughness: .27, envMapIntensity: 1.04 }, {
-    shade: false,
-    vPars: 'varying vec3 vLoc; varying vec3 vObjN;',
+  // Два стакана в резных мельхиоровых подстаканниках. Ручка обращена по +Z.
+  const holderG = holderGeometry();
+  const holderSilverM = satinSilver(new THREE.Color(.91, .89, .835), {
+    uniforms: { tEngraving: { value: cherryEngraving() } },
+    vPars: 'varying vec3 vLoc, vObjN;',
     vMain: 'vLoc = position; vObjN = normal;',
-    fPars: 'varying vec3 vLoc; varying vec3 vObjN;',
+    fPars: 'varying vec3 vLoc, vObjN; uniform sampler2D tEngraving;',
     fColor: /* glsl */`{
-      // Деликатное старинное чернение (патина в углублениях ножки и у арок) с мягким fwidth-сглаживанием
-      float basePat = smoothstep(.018, .005, vLoc.y) * .18 + smoothstep(.054, .061, vLoc.y) * .08;
-      float inward = clamp(-dot(normalize(vec2(vLoc.x, vLoc.z) + vec2(1e-5)), normalize(vec2(vObjN.x, vObjN.z) + vec2(1e-5))), 0., 1.);
-      float ang = atan(vLoc.x, vLoc.z);
-      float cartouche = smoothstep(.32, .12, abs(abs(ang) - 3.14159)) * smoothstep(.022, .029, vLoc.y) * smoothstep(.049, .042, vLoc.y);
-      float ring = abs(length(vec2((abs(ang) - 3.14159) * .036, vLoc.y - .0355) * vec2(1.25, .90)) - .0062);
-      float fw = max(.0008, fwidth(ring) * 1.8);
-      float engrave = (1. - smoothstep(.0009, .0009 + fw, ring)) * cartouche * smoothstep(.004, .0012, fw);
-      diffuseColor.rgb *= (1. - basePat - inward * .18) * mix(1., .52, engrave * .65);
+      // Патина остаётся в загибах. Мелкие детали теряют контраст
+      // по размеру следа пикселя на металле, в миллиметрах.
+      vec3 p = vLoc * 1000.;
+      float px = max(.05, max(length(dFdx(p)), length(dFdy(p))));
+      float inside = saturate(-dot(p.xz, vObjN.xz) / max(length(p.xz), 1.));
+      float patina = .13 * (1. - smoothstep(6., 16., p.y)) + .06 * smoothstep(54., 60., p.y);
+      patina += .21 * inside * (1. - smoothstep(.7, 5., px));
+      vec2 uv = vec2(-.96 * p.x, p.y - 35.5) / vec2(20., 26.) + .5;
+      float cut = texture2D(tEngraving, uv).r - .502;
+      float face = (1. - smoothstep(-32., -31., p.z)) * (1. - smoothstep(.25, 1.35, px));
+      diffuseColor.rgb *= (1. - patina) * (1. + 1.32 * cut * face);
     }`,
-  }), { scale: 2.35, maxVar: .58 });
+  });
+  const glassG = lathe([
+    [.0272, .007], [.0278, .025], [.0286, .062], [.0296, .1055],
+    [.0299, .1071], [.0296, .1079], [.0289, .1081], [.0283, .1076], [.0281, .1068],
+  ], 48);
+  const glassM = specAA(std({
+    color: 0xf4f6f4, roughness: .145, envMapIntensity: 1.10, transparent: true, depthWrite: false,
+  }, {
+    glass: { min: .09, max: .48, pow: 2.1, spec: .64 },
+    vPars: 'centroid varying float vHeight;', vMain: 'vHeight = position.y;',
+    fPars: 'centroid varying float vHeight; uniform vec3 uAmbSky, uAmbGnd;',
+    fEnd: /* glsl */`{
+      // Мягкое отражение на утолщённом устье хрусталя. На расстоянии
+      // оптическая толщина края убывает вместе с его экранной шириной.
+      float px = length(dFdx(vViewPosition.xy / vViewPosition.z)) * vViewPosition.z;
+      float lip = smoothstep(.1045, .1076, vHeight) * (1. - smoothstep(.0005, .0022, px));
+      float up = inverseTransformDirection(normal, viewMatrix).y;
+      vec3 reflection = mix(.25 * uAmbGnd, 1.22 * uAmbSky, smoothstep(.20, .85, up));
+      outgoingLight = mix(outgoingLight, reflection, .82 * lip);
+      diffuseColor.a = mix(diffuseColor.a, max(.56, diffuseColor.a), lip);
+    }`,
+  }), { scale: 2.8, maxVar: .56, minR: .145, grazing: .38, centroid: true });
+  const amber = specAA(phys({
+    color: 0xffffff, roughness: .16, clearcoat: .42, clearcoatRoughness: .19, transparent: true, depthWrite: false,
+  }, {
+    shade: false, glow: { back: .24, fwd: .44, pow: 3.4 }, glowTint: [.42, .085, .007],
+    vPars: 'varying vec3 vTeaP; varying vec3 vTeaN;',
+    vMain: 'vTeaP = position; vTeaN = normal;',
+    fPars: 'varying vec3 vTeaP; varying vec3 vTeaN;',
+    fColor: /* glsl */`{
+      float rr = clamp(length(vTeaP.xz) / .0268, 0., 1.);
+      float isTop = smoothstep(.65, .92, vTeaN.y);
+      vec3 deep = vec3(.076, .013, .0016), edge = vec3(.29, .064, .0065);
+      vec3 sideCol = mix(deep * .84, edge * .92, smoothstep(.012, .072, vTeaP.y));
+      vec3 topCol = mix(deep * .92, edge * 1.05, smoothstep(.44, .98, rr));
+      float op = mix(.90, mix(.95, .84, smoothstep(.58, .98, rr)), isTop);
+      diffuseColor = vec4(mix(sideCol, topCol, isTop), op);
+    }`,
+  }), { scale: 2.6, ccScale: 2.8, maxVar: .54, minR: .16, grazing: .37, centroid: true });
   const teaGlass = (x, z, ry, fill) => {
     const g = new THREE.Group(); g.position.set(x, Y, z); g.rotation.y = ry;
     const hTea = .008 + .082 * fill;
-    // Тёплый, благородный рубиново-коньячный русский чай — мягко просвечивает сквозь прорезные арки подстаканника (без неонового оранжевого свечения!)
-    const amber = specAA(phys({ color: 0xffffff, roughness: .035, clearcoat: .92, clearcoatRoughness: .025, envMapIntensity: 1.15, transparent: true, depthWrite: false, side: THREE.FrontSide }, {
-      shade: false, glow: { back: .24, fwd: .44, pow: 3.4 }, glowTint: [.42, .085, .007],
-      vPars: 'varying vec3 vTeaP; varying vec3 vTeaN;',
-      vMain: 'vTeaP = position; vTeaN = normal;',
-      fPars: 'varying vec3 vTeaP; varying vec3 vTeaN;',
-      fColor: /* glsl */`{
-        float rr = clamp(length(vTeaP.xz) / .0255, 0., 1.);
-        float isTop = smoothstep(.65, .92, vTeaN.y);
-        vec3 deep = vec3(.076, .013, .0016), edge = vec3(.29, .064, .0065);
-        vec3 sideCol = mix(deep * .84, edge * .92, smoothstep(.012, .072, vTeaP.y));
-        vec3 topCol = mix(deep * .92, edge * 1.05, smoothstep(.44, .98, rr));
-        float op = mix(.90, mix(.95, .84, smoothstep(.58, .98, rr)), isTop);
-        diffuseColor = vec4(mix(sideCol, topCol, isTop), op);
-      }`,
-    }), { scale: 1.6, ccScale: 1.8, maxVar: .42 });
-    const teaM = mesh(latheHard([[0, .0085], [.0232, .0085], [.0242, .012], [.0254, hTea - .0010, 1], [.0254, hTea + .0010, 1], [.0238, hTea + .0002], [.016, hTea], [0, hTea]], 40), amber, { cast: false, receive: false });
-    teaM.renderOrder = 3; teaM.userData.live = true; g.add(teaM);
-
-    // Ажурный старинный мельхиоровый корпус подстаканника: точёная профилированная ножка, 6 прорезных арок с пилястрами и передним овальным картушем, верхний венчик и фигурная ручка модерн
-    const holder = [
-      // Профилированная точёная ножка-юбка и донце (гладкая 48-гранная токарная форма)
-      lathe([[0, .001], [.0360, .001], [.0376, .0032], [.0364, .0068], [.0334, .0102], [.0324, .0132], [.0346, .0156], [.0330, .0168], [.0310, .0145], [.0305, .0065], [0, .0065]], 48),
-      // Верхний профилированный отогнутый ободок-венчик
-      lathe([[.0330, .0545], [.0348, .0552], [.0374, .0582], [.0364, .0616], [.0338, .0602], [.0326, .0570], [.0330, .0545]], 48),
-      put(new THREE.TorusGeometry(.0342, .0023, 12, 48), [0, .0154, 0], [Math.PI / 2, 0, 0]),
-      put(new THREE.TorusGeometry(.0354, .0023, 12, 48), [0, .0586, 0], [Math.PI / 2, 0, 0]),
-    ];
-    // 6 выразительных прорезных арок модерн вокруг стакана (толщина дуг 4.4–6.5 мм — ювелирно и без субпиксельной ряби!)
-    const BAYS = 6, R0 = .0340;
-    for (let i = 0; i < BAYS; i++) {
-      const a0 = i * TAU / BAYS, a1 = (i + 1) * TAU / BAYS, am = (a0 + a1) * .5;
-      // Фигурная балясинка-пилястра между окнами
-      holder.push(tube(
-        [[Math.sin(a0) * R0, .015, Math.cos(a0) * R0], [Math.sin(a0) * (R0 + .0008), .026, Math.cos(a0) * (R0 + .0008)], [Math.sin(a0) * (R0 + .0004), .036, Math.cos(a0) * (R0 + .0004)], [Math.sin(a0) * (R0 + .0009), .046, Math.cos(a0) * (R0 + .0009)], [Math.sin(a0) * R0, .056, Math.cos(a0) * R0]],
-        t => .0024 + .0009 * Math.cos(t * TAU) ** 2, 10, { steps: 14 }
-      ));
-      // Верхняя сводчатая полукруглая арка пролёта (открывает большое тёплое окно в янтарный чай!)
-      const archPts = [];
-      for (let k = 0; k <= 12; k++) {
-        const u = k / 12, ang = lerp(a0 + .06, a1 - .06, u), sy = Math.sin(u * Math.PI);
-        const rr = R0 + .0007 * sy;
-        archPts.push([Math.sin(ang) * rr, .037 + .0185 * sy, Math.cos(ang) * rr]);
-      }
-      holder.push(tube(archPts, t => .0022 + .0005 * Math.sin(t * Math.PI), 10, { steps: 16 }));
-      // Нижняя мягкая дужка-гирлянда, охватывающая окно снизу
-      const lowPts = [];
-      for (let k = 0; k <= 8; k++) {
-        const u = k / 8, ang = lerp(a0 + .08, a1 - .08, u), sy = Math.sin(u * Math.PI);
-        lowPts.push([Math.sin(ang) * (R0 + .0005), .0235 - .0075 * sy, Math.cos(ang) * (R0 + .0005)]);
-      }
-      holder.push(tube(lowPts, .0019, 8, { steps: 10 }));
-      // Маленький серебряный медальон-жемчужинка в замке свода каждой арки
-      holder.push(put(new THREE.SphereGeometry(.0027, 10, 8), [Math.sin(am) * (R0 + .0010), .0552, Math.cos(am) * (R0 + .0010)]));
-    }
-    // Передний овальный чеканный щиток-картуш (напротив ручки, a = PI) с тонкой гравировкой
-    holder.push(put(new THREE.SphereGeometry(.0088, 16, 12), [0, .0355, -(R0 + .0005)], [0, 0, 0], [1.05, 1.38, .28]));
-    // Фигурная ручка модерн с плавным S-изгибом, нижним завитком-волютой и чеканным упором-листочком для большого пальца
-    holder.push(
-      tube([[0, .0565, .0345], [0, .0685, .0485], [0, .0625, .0640], [0, .0450, .0680], [0, .0275, .0575], [0, .0165, .0425], [0, .0158, .0345]], t => .0027 + .0012 * Math.sin(t * Math.PI) + .0006 * smooth(.08, .24, t) * smooth(.40, .24, t), 12, { steps: 28, flat: 1.68 }),
-      // Изящный нижний завиток у основания ручки
-      tube([[0, .0235, .0475], [0, .0285, .0445], [0, .0260, .0392], [0, .0200, .0400]], .0019, 8, { steps: 10 }),
-      // Чеканный упор-листок на гребне ручки
-      put(new THREE.SphereGeometry(.0052, 12, 10), [0, .0695, .0485], [-.35, 0, 0], [1.35, .48, 1.05]),
-    );
-    g.add(mesh(merge(holder), holderSilverM, { name: 'подстаканник' }));
-    // Тонкостенный хрустальный стакан с userData.live = true (fuse.js не вваривает его в depthWrite:true стекло — 0 сортировочной ряби!)
-    const gl = mesh(lathe([[.0272, .007], [.0278, .025], [.0286, .062], [.0296, .1055], [.0300, .1072], [.0292, .1082], [.0284, .1070]], 48), M.glass({ min: .07, max: .54, pow: 2.15, env: 1.25, spec: 1.05, depth: false, side: THREE.FrontSide }), { cast: false, receive: false });
-    gl.renderOrder = 4; gl.userData.live = true; g.add(gl);
-    const sp = mesh(spoonG, M.silver, { cast: false, receive: false }); sp.position.set(.010, .078, -.004); sp.rotation.set(-1.30, .8, 0, 'YXZ'); g.add(sp); root.add(g); return g;
+    // Вращаем мениск со скруглённым переходом от стенки к поверхности.
+    const teaM = mesh(lathe([
+      [0, .0085], [.0244, .0085], [.0258, .012], [.0268, hTea - .001],
+      [.0268, hTea + .0004], [.0263, hTea + .0008], [.0242, hTea + .0002], [.016, hTea], [0, hTea],
+    ], 40), amber, { cast: false, receive: false });
+    teaM.renderOrder = 3; teaM.userData.live = true;
+    // Прозрачные слои остаются вне общей сетки стекла с записью глубины.
+    const gl = mesh(glassG, glassM, { cast: false, receive: false });
+    gl.renderOrder = 4; gl.userData.live = true;
+    const sp = mesh(spoonG, M.silver, { cast: false, receive: false });
+    sp.position.set(.010, .078, -.004); sp.rotation.set(-1.30, .8, 0, 'YXZ');
+    g.add(mesh(holderG, holderSilverM, { name: 'подстаканник' }), teaM, gl, sp);
+    root.add(g);
   };
   teaGlass(-.13, -.345, .9, .74); teaGlass(-1.08, .06, 2.2, .52);
   // Тяжёлый старинный хрустальный графин вишнёвой наливки (выразительное толстое стекло, кольцевые грани на горлышке, хрустальная пробка) и две рюмки

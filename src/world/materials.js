@@ -9,15 +9,19 @@ const memo = {}; const once = (k, f) => memo[k] ??= f();
 /**
  * Честный экранный Kaplanyan/Toksvig-фильтр шероховатости (r' = (r⁴ + c·σ_n²)^(1/4)) для основного блеска И лака clearcoat.
  * Вставляется строго ПОСЛЕ `#include <lights_physical_fragment>` (когда Three.js уже инициализировал `material.clearcoatRoughness`):
- * сохраняет звонкий глянец на гладких участках и полностью убирает субпиксельную HDR-рябь на тонких кромках, ложках самовара,
- * ажурных подстаканниках, ложечках и ободках фарфора.
+ * сохраняет глянец на гладких участках и смягчает блики на тонких кромках металла и фарфора.
  */
-export function specAA(mat, { scale = 1.9, ccScale = 2.3, maxVar = .55, minR = 0, grazing = 0 } = {}) {
+export function specAA(mat, { scale = 1.9, ccScale = 2.3, maxVar = .55, minR = 0, grazing = 0, centroid = false } = {}) {
   const prev = mat.onBeforeCompile;
   const prevKey = mat.customProgramCacheKey;
   const params = new THREE.Vector4(scale, ccScale, maxVar, minR);
   mat.onBeforeCompile = (shader, renderer) => {
     prev?.call(mat, shader, renderer);
+    // На тонком краю MSAA центр пикселя может быть за гранью. Берём
+    // нормаль внутри покрытой части, чтобы не экстраполировать блик.
+    if (centroid) for (const stage of ['vertexShader', 'fragmentShader']) {
+      shader[stage] = shader[stage].replace('varying vec3 vNormal;', 'centroid varying vec3 vNormal;');
+    }
     shader.uniforms.uSpecAA = { value: params };
     shader.uniforms.uGrazing = { value: grazing };
     shader.fragmentShader = 'uniform vec4 uSpecAA; uniform float uGrazing;\n' + shader.fragmentShader;
@@ -29,17 +33,18 @@ export function specAA(mat, { scale = 1.9, ccScale = 2.3, maxVar = .55, minR = 0
         vec3 _gnx = dFdx( nonPerturbedNormal ), _gny = dFdy( nonPerturbedNormal );
         float _gv = dot( _gnx, _gnx ) + dot( _gny, _gny );
         float _var = min( max( _v, _gv ) * uSpecAA.x, uSpecAA.z );
-        float _r = max( material.roughness, uSpecAA.w );
         // Плоская фаска имеет нулевую дисперсию внутри треугольника.
         // На скользящем угле учитываем вытянутый след пикселя и на ней.
         float _nv = abs(dot(nonPerturbedNormal, normalize(vViewPosition)));
-        _r = max(_r, mix(uGrazing, 0., smoothstep(.04, .46, _nv)));
+        float _floorR = max(uSpecAA.w, mix(uGrazing, 0., smoothstep(.04, .46, _nv)));
+        float _r = max(material.roughness, _floorR);
         float _a2 = _r * _r;
         material.roughness = clamp( pow( _a2 * _a2 + _var, 0.25 ), 0.0525, 1.0 );
         #ifdef USE_CLEARCOAT
           vec3 _cnx = dFdx( clearcoatNormal ), _cny = dFdy( clearcoatNormal );
           float _cv = min( max( dot( _cnx, _cnx ) + dot( _cny, _cny ), _gv ) * uSpecAA.y, uSpecAA.z );
-          float _ca2 = material.clearcoatRoughness * material.clearcoatRoughness;
+          float _cr = max(material.clearcoatRoughness, _floorR);
+          float _ca2 = _cr * _cr;
           material.clearcoatRoughness = clamp( pow( _ca2 * _ca2 + _cv, 0.25 ), 0.0525, 1.0 );
         #endif
       }`;
@@ -51,9 +56,42 @@ export function specAA(mat, { scale = 1.9, ccScale = 2.3, maxVar = .55, minR = 0
       shader.fragmentShader = shader.fragmentShader.replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>\n${aa}`);
     }
   };
-  mat.customProgramCacheKey = () => prevKey.call(mat) + '|specAA';
+  mat.customProgramCacheKey = () => prevKey.call(mat) + (centroid ? '|specAA-centroid' : '|specAA');
   mat.userData.plain = false;
   return mat;
+}
+
+// Одинаковая сатиновая полировка на ложках и подстаканниках. При ширине
+// пикселя в несколько мм расширяем блик даже на плоской части чеканки.
+export function satinSilver(color, finish = {}) {
+  return specAA(std({ color, metalness: .82, roughness: .33, envMapIntensity: .96 }, {
+    shade: false, ...finish,
+    fPars: 'uniform vec3 uAmbSky, uAmbGnd;\n' + (finish.fPars ?? ''),
+    fRough: /* glsl */`
+      float pxSilver = length(dFdx(vViewPosition.xy / vViewPosition.z)) * vViewPosition.z;
+      float satin = smoothstep(.00035, .00155, pxSilver);
+      roughnessFactor += .14 * satin;
+    `,
+    fEnd: /* glsl */`{
+      // Издалека в пиксель попадает целая дуга металла. В её среднем
+      // отражении важны также прямой свет солнца и тёплый свет лампы.
+      float distant = smoothstep(.0006, .0032, pxSilver);
+      vec3 incident = vec3(0.);
+      #if NUM_DIR_LIGHTS > 0
+        incident = directLight.color;
+      #endif
+      #if NUM_POINT_LIGHTS > 0
+        if (uLampCount > 0.) {
+          IncidentLight lamp;
+          getPointLightInfo(pointLights[0], geometryPosition, lamp);
+          incident += lamp.color;
+        }
+      #endif
+      vec3 ambient = (mix(uAmbGnd, uAmbSky, .34) + .055 * distant * incident) * diffuseColor.rgb;
+      float spread = .20 + .40 * smoothstep(.38, .86, material.roughness);
+      outgoingLight = mix(outgoingLight, ambient, satin * mix(spread, .76, distant));
+    }`,
+  }), { scale: 2.8, maxVar: .64, minR: .20, grazing: .42, centroid: true });
 }
 /** Старая краска поверх сосны: wear — насколько стёрта, tone — цвет слоя. Единый шейдер для всех крашеных досок дома (uTraffic через uniform). */
 export function painted(tone, { wear = .3, rough = .62, bare = [1, 1, 1], traffic = false, env = 1, dew = null, nScale = .55 } = {}) {
@@ -141,7 +179,7 @@ export const M = {
   get handle() { return once('handle', () => phys({ color: 0x24110a, roughness: .38, clearcoat: .7, clearcoatRoughness: .2 }, { shade: false })); },
   get brass() { return once('brass', () => { const b = brass(); return specAA(std({ map: b.map, roughnessMap: b.roughnessMap, normalMap: b.normalMap, normalScale: new THREE.Vector2(.07, .07), color: new THREE.Color(.84, .59, .24), metalness: 1, roughness: 1.08 }, { shade: false }), { scale: 2.8, maxVar: .66, minR: .15, grazing: .39 }); }); },
   get brassDull() { return once('brassDull', () => { const b = brass(); return specAA(std({ map: b.map, roughnessMap: b.roughnessMap, normalMap: b.normalMap, normalScale: new THREE.Vector2(.06, .06), color: new THREE.Color(.62, .42, .18), metalness: 1, roughness: 1.42 }, { shade: false }), { scale: 2.2, maxVar: .58, minR: .18, grazing: .40 }); }); },
-  get silver() { return once('silver', () => specAA(std({ color: new THREE.Color(.93, .92, .89), metalness: .88, roughness: .28, envMapIntensity: 1.04 }, { shade: false }), { scale: 2.6, maxVar: .64, minR: .14 })); },
+  get silver() { return once('silver', () => satinSilver(new THREE.Color(.93, .92, .89))); },
   get iron() { return once('iron', () => std({ color: 0x1c1a19, metalness: .6, roughness: .62 }, { shade: false })); },
   // Твёрдый глазурованный кузнецовский костяной фарфор: звонкий глянец на гладких стенках + честный Kaplanyan-фильтр clearcoat против ряби кромок тарелок
   china(kind) { return once('china' + kind, () => china(porcelain(kind))); },

@@ -1,22 +1,69 @@
-// Фактуры сеней. У всех пар карт одинаковая раскладка и одна программа освещения.
+// У карт каждой поверхности одна развёртка. Цвет хранится в sRGB, рельеф и шероховатость линейные.
 import * as THREE from 'three';
 import { std } from '../render/shading.js';
 import { ANISO } from '../world/textures.js';
 
+function texture(name, suffix = '', tile = true) {
+  const t = new THREE.TextureLoader().load(new URL(`../../assets/seni-${name}${suffix}.webp`, import.meta.url).href);
+  t.colorSpace = suffix ? THREE.NoColorSpace : THREE.SRGBColorSpace;
+  if (tile) t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.minFilter = THREE.LinearMipmapLinearFilter;
+  t.magFilter = THREE.LinearFilter;
+  t.anisotropy = ANISO;
+  return t;
+}
+
 function surface(name, roughness, strength, tile = true) {
-  const load = normal => {
-    const url = new URL(`../../assets/seni-${name}${normal ? '-n' : ''}.webp`, import.meta.url);
-    const t = new THREE.TextureLoader().load(url.href);
-    t.colorSpace = normal ? THREE.NoColorSpace : THREE.SRGBColorSpace;
-    if (tile) t.wrapS = t.wrapT = THREE.RepeatWrapping;
-    t.minFilter = THREE.LinearMipmapLinearFilter;
-    t.anisotropy = ANISO;
-    return t;
-  };
   return std({
-    map: load(false), normalMap: load(true), normalScale: new THREE.Vector2(...strength),
+    map: texture(name, '', tile), normalMap: texture(name, '-n', tile), normalScale: new THREE.Vector2(...strength),
     roughness, vertexColors: true, side: THREE.DoubleSide,
   }, { room: true });
+}
+
+// Одна программа для вощёного ореха, старого дуба и крашеной сосны.
+// Окна дают мягкий блик непосредственно на старой отделке.
+function timber(name, relief, filter = .83) {
+  const material = std({
+    map: texture(name), normalMap: texture(name, '-n'), roughnessMap: texture(name, '-r'),
+    normalScale: new THREE.Vector2(relief, relief), vertexColors: true, side: THREE.DoubleSide,
+  }, {
+    room: true, gloss: true, uniforms: { uGrainFilter: { value: filter } },
+    fPars: /* glsl */`
+      uniform float uGrainFilter;
+      // Добавляем дисперсию наклонов волокон к квадрату ширины лепестка GGX.
+      float specAA(float r, vec2 slope) {
+        vec2 x = dFdx(slope), y = dFdy(slope);
+        float variance = min(.06, .32 * (dot(x, x) + dot(y, y)));
+        return sqrt(sqrt(r*r*r*r + variance));
+      }`,
+  });
+  // До frame.adopt() три выборки получают один эллипс фильтрации.
+  // На скользящем луче учитываем и площадь, и длину вытянутого отпечатка.
+  const compile = material.onBeforeCompile;
+  material.onBeforeCompile = shader => {
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <map_fragment>', /* glsl */`
+        vec2 dx = dFdx(vMapUv), dy = dFdy(vMapUv);
+        vec2 size = vec2(textureSize(map, 0));
+        float area = abs(dx.x * dy.y - dx.y * dy.x) * size.x * size.y;
+        float major = max(length(dx * size), length(dy * size));
+        float low = max(smoothstep(.85, 4.5, area), smoothstep(3., 13., major));
+        float radius = 1. + uGrainFilter * low;
+        vec2 sx = dx * radius, sy = dy * radius;
+        diffuseColor *= textureGrad(map, vMapUv, sx, sy);
+      `)
+      .replace('#include <roughnessmap_fragment>', /* glsl */`
+        float roughnessFactor = roughness * textureGrad(roughnessMap, vRoughnessMapUv, sx, sy).g;
+      `)
+      .replace('#include <normal_fragment_maps>', /* glsl */`{
+        vec3 grain = textureGrad(normalMap, vNormalMapUv, sx, sy).xyz * 2. - 1.;
+        grain.xy *= normalScale * (1. - .48 * low);
+        normal = normalize(tbn * grain);
+        roughnessFactor = specAA(max(.32, roughnessFactor), grain.xy);
+      }`);
+    compile(shader);
+  };
+  return material;
 }
 
 // Фильтруем отражённый HDR в сжатом диапазоне. Два повёрнутых кольца
@@ -64,9 +111,18 @@ function ovalMirror(tMirror, uMirrorM) {
 export function createSeniMaterials(tex, matrix) {
   return {
     seniMirror: ovalMirror(tex, matrix),
-    seniPanel: surface('panel', .62, [.53, .53]),
+    // У сосны плотнее волокна поперёк доски. Расширяем фильтр только
+    // при уменьшении, чтобы вблизи сохранялся след кисти.
+    seniPanel: timber('panel', .70, 1.75),
+    seniWood: timber('wood', .50),
+    seniOak: timber('oak', .65),
     seniLinen: surface('linen', .92, [.65, .65]),
+    seniFringe: std({
+      map: texture('fringe', '', false), vertexColors: true, roughness: .94,
+      transparent: true, depthWrite: false, alphaTest: .015, side: THREE.DoubleSide, forceSinglePass: true,
+    }, { room: true, glow: { back: .34, fwd: .28, pow: 2.8 } }),
     seniHide: surface('hide', .49, [.5, .5]),
+    seniWicker: surface('wicker', .76, [.84, .84]),
     seniStraw: surface('straw', .80, [.5, .8]),
     seniMat: surface('mat', .93, [.85, .85], false),
   };

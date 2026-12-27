@@ -46,6 +46,19 @@ const paper = (map, size, o = {}) => std({ map: clone(map, 1 / size, 1 / size), 
     if (uGhost.z > 0. && vWPos.z > 9.) { vec2 d = abs(vWPos.xy - uGhost.xy) - uGhost.zw; float e = max(d.x, d.y), in1 = (1. - smoothstep(-.018, .018, e)); diffuseColor.rgb = mix(diffuseColor.rgb*.92, diffuseColor.rgb*vec3(1.24,1.23,1.18), in1); diffuseColor.rgb *= 1. - .22*(1. - smoothstep(.0, .022, abs(e)))*(.6 + .4*rn(vWPos.xy*9.)); } }` });
 const lit = (u, col, y) => ({ uniforms: { uLit: u, uLitCol: { value: v3(...col) }, uLitY: { value: v2(...y) } }, fPars: 'uniform float uLit; uniform vec3 uLitCol; uniform vec2 uLitY; varying float vHy;', vPars: 'varying float vHy;', vMain: 'vHy = position.y;', fEmissive: `{ float rim = .50 + .50*abs(dot(normalize(vViewPosition), normal)), low = clamp((uLitY.x - vHy)/uLitY.y, 0., 1.); totalEmissiveRadiance += uLitCol*rim*uLit*(.34 + 1.5*low*low); }` });
 
+// Цвет вершин задаёт морилку каждой вещи. Делим альбедо на его среднее
+// в линейном RGB один раз на стороне JS. Волокна, поры и воск совпадают
+// по UV и в скользящем свете, и на дальних уровнях mipmap.
+function furnitureWood(species, [r, g, b], relief, coat, satin) {
+  const file = 'wood-' + species + '-fine';
+  return phys({
+    color: new THREE.Color(1 / r, 1 / g, 1 / b), vertexColors: true,
+    map: diningMap(file + '.webp'), normalMap: diningMap(file + '-n.webp', false),
+    roughnessMap: diningMap(file + '-r.webp', false), normalScale: v2(relief, relief),
+    roughness: 1, clearcoat: coat, clearcoatRoughness: satin, envMapIntensity: .90,
+  }, { room: true, gloss: true });
+}
+
 // Вспомогательная сборка антикварной древесины (орех/дуб) из фото-текстур:
 // яркостное нормирование без выбеленной дымки и цианового сдвига в светлых лучах + мягкий вощёный сатин (clearcoat) и тактильная шероховатость в порах
 function antiqueWood(asset, { taps = null, nScale = .18, roughBase = .42, clearcoat = .26, clearcoatRoughness = .37, midTone = [.1257, .0435, .0162] } = {}) {
@@ -162,11 +175,11 @@ export const R = {
       }`,
     }));
   },
-  // благородная мебель: антикварный вощёный орех (стулья, шкафы, бюро, часы) и спокойный четвертной старый дуб без шумной ряби рельефа
-  get wood() { return once('wood', () => antiqueWood(ASSETS.walnut, { taps: [10, 24], nScale: .17, roughBase: .42, clearcoat: .28, clearcoatRoughness: .36, midTone: [.1257, .0435, .0162] })); },
-  get oak() { return once('oak', () => antiqueWood(ASSETS.oak, { nScale: .18, roughBase: .41, clearcoat: .26, clearcoatRoughness: .38, midTone: [.2888, .1125, .0330] })); },
-  // Нижняя часть буфета в столовой: четвертной старый дуб в том же спокойном сатиновом рельефе + 24-точечная фильтрация полутени
-  get buffetWood() { return once('buffetWood', () => antiqueWood(ASSETS.oak, { taps: [10, 24], nScale: .18, roughBase: .41, clearcoat: .26, clearcoatRoughness: .38, midTone: [.2888, .1125, .0330] })); },
+  // Вощёный орех гарнитура и прямослойный четвертной дуб. Обе половины
+  // буфета используют один материал и одни и те же три карты.
+  get wood() { return once('wood', () => furnitureWood('walnut', [.2411, .1299, .0678], .245, .24, .35)); },
+  get oak() { return once('oak', () => furnitureWood('oak', [.1869, .1026, .0575], .26, .22, .38)); },
+  get buffetWood() { return R.oak; },
   // Жаккард I 19 / I 30-2. Шаг рисунка совпадает с исходным рельефом нитей.
   get upholstery() {
     return once('upholstery', () => {
@@ -409,7 +422,19 @@ export const R = {
   get cloth() { return once('cloth', () => { const l = linen(); return std({ map: l.map, normalMap: l.normalMap, normalScale: v2(.44, .44), roughness: .95, side: THREE.DoubleSide, vertexColors: true }, { room: true, glow: { back: .16, fwd: .14, pow: 3 }, fColor: 'diffuseColor.rgb *= 1.18;' }); }); },
   get portrait() { return once('portrait', () => std({ map: tex(paintPortrait(), { wrap: false }), color: new THREE.Color(1.42, 1.50, 1.62), roughness: .52, vertexColors: true }, { room: true, gloss: true })); },
   get estateArt() { return once('estateArt', () => std({ map: ASSETS.estateArt ?? sheet_(), roughness: .82, vertexColors: false }, { room: true })); },
-  get rugDining() { return once('rugDining', () => { const l = linen(); return std({ map: ASSETS.rugDining ?? weave(), normalMap: l.normalMap, normalScale: v2(.26, .26), roughness: .96, side: THREE.DoubleSide, vertexColors: true }, { room: true, fColor: '{ if (vWPos.y < .03) diffuseColor.rgb *= mix(.42, 1., floorAO(vWPos.xz)); }' }); }); },
+  get rugDining() { return once('rugDining', () => {
+    const map = ASSETS.rugDining ?? diningMap('rug-dining.webp');
+    const normalMap = diningMap('rug-dining-n.webp', false);
+    map.wrapS = map.wrapT = normalMap.wrapS = normalMap.wrapT = THREE.ClampToEdgeWrapping;
+    // На общем плане читаются узлы, на близком — пряжа. Для её мелких
+    // бликов берём внутреннюю часть той же карты, без утолщения у каймы.
+    return std({ map, normalMap, normalScale: v2(.82, .82), roughness: .96,
+      side: THREE.DoubleSide, vertexColors: true }, { room: true, fColor: /* glsl */`{
+        vec2 tuft = abs(fract(vMapUv * 3.21 + .13) * 2. - 1.);
+        vec2 nap = texture2D(normalMap, .06 + .88 * tuft).rg - .5;
+        diffuseColor.rgb *= (1. + dot(nap, vec2(.84, .61))) * mix(.42, 1., floorAO(vWPos.xz));
+      }` });
+  }); },
   get rugStudy() { return once('rugStudy', () => { const l = linen(); return std({ map: ASSETS.rugStudy ?? weave(), normalMap: l.normalMap, normalScale: v2(.30, .30), roughness: .96, side: THREE.DoubleSide, vertexColors: true }, { room: true, fColor: '{ if (vWPos.y < .03) diffuseColor.rgb *= mix(.42, 1., floorAO(vWPos.xz)); }' }); }); },
   get rugNursery() { return once('rugNursery', () => { const l = linen(); return std({ map: ASSETS.rugNursery ?? weave(), normalMap: l.normalMap, normalScale: v2(.34, .34), roughness: .96, transparent: true, alphaTest: .04, side: THREE.DoubleSide, vertexColors: false }, { room: true, fColor: '{ if (vWPos.y < .03) diffuseColor.rgb *= mix(.42, 1., floorAO(vWPos.xz)); }' }); }); },
   // Дворянская дорожка из камчатного дамастового льна с мережкой и ажурным коклюшечным кружевом по краям (столовая)

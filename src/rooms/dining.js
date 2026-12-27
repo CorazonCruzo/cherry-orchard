@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { occupy, room, opening } from './plan.js';
 import { C, bar, run, frame, fielded, plane, onSheet, leg, V, put, tube, sheet, sawn, TAU, Kit, merge, mesh } from './kit.js';
 import { AT, CLOTH_AT } from './textures.js';
-import { lathe, MAHOGANY, GILT, BRASS, TARNISH, COPPER, ball, diningChair, plainChair, table, tableRunner, picture, plate, plateStack, ovalPlatter, cup, teapot, decanter, glassware, jar, jug, blossomBranch, naturalCurtain, manorPortiere, manorRod, chain, flameGeo, rug } from './furnish.js';
+import { lathe, joinery, turnedWood, GILT, BRASS, TARNISH, COPPER, ball, diningChair, plainChair, table, tableRunner, picture, plate, plateStack, ovalPlatter, cup, teapot, decanter, glassware, jar, jug, blossomBranch, wildflowerBouquet, pottedMint, naturalCurtain, manorPortiere, manorRod, chain, flameGeo, rug } from './furnish.js';
 import { rng, damp, smooth, tint } from '../core/util.js';
 
 const PI = Math.PI, r = rng(811);
@@ -13,7 +13,7 @@ export const FIREWOOD_AT = [4.37, .28, 6.935];
 
 function buffet(kit, x, z) { // старый четвертной дуб, строгий архитектурный карниз, заглублённая тёмная витрина, тонкие переплёты
   occupy(x, z - .26, 1.52, .54, { y1: 2.4 }); kit.at([x, 0, z], PI, () => {
-    const g = [], lo = [], inner = [], w = 1.46, D = .50, d = .35, H = 2.28, hb = .93, tone = C('#7d583a'), deep = C('#472f1e');
+    const g = [], lo = [], inner = [], w = 1.46, D = .50, d = .35, H = 2.28, hb = .93, tone = C('#7a5b44'), deep = C('#503a2d');
     // Профилированные боковины, нижние филёнчатые стойки и стройные каннелированные пилястры (без «мультяшных» толстых балясин)
     for (const s of [-1, 1]) {
       lo.push(bar(.032, hb, D, [s * (w / 2 - .016), hb / 2, D / 2], [0, 0, 0], .004));
@@ -42,7 +42,11 @@ function buffet(kit, x, z) { // старый четвертной дуб, стр
       bar(w - .08, .020, .026, [0, hb - .162, D + .004], [0, 0, 0], .004), // планка между ящиками и дверцами
       bar(.042, .60, .020, [0, .44, D + .006], [0, 0, 0], .004),          // центральный средник
     );
-    for (const s of [-1, 1]) for (const q of fielded(w / 2 - .12, .52, s * (w / 4 - .014), .44, D + .002)) lo.push(q);
+    // У створок волокно идёт вверх, у выдвижных ящиков — вдоль фасада.
+    for (const s of [-1, 1]) {
+      const [rim, bevel, panel] = fielded(w / 2 - .12, .52, s * (w / 4 - .014), .44, D + .002);
+      lo.push(rim, bevel, turnedWood(panel, s * .19));
+    }
     for (const s of [-1, 1]) for (const q of fielded(w / 2 - .13, .102, s * (w / 4 - .014), hb - .090, D + .005, .45)) lo.push(q);
     // Стеклянные дверцы витрины с тонкой благородной раскладкой (10 мм) и чистым стеклом
     for (const s of [-1, 1]) {
@@ -69,8 +73,8 @@ function buffet(kit, x, z) { // старый четвертной дуб, стр
     const ped = new THREE.Shape();
     ped.moveTo(-.58, 0); ped.lineTo(-.54, .036); ped.lineTo(-.16, .052); ped.quadraticCurveTo(0, .105, .16, .052); ped.lineTo(.54, .036); ped.lineTo(.58, 0); ped.closePath();
     g.push(put(sawn(ped, .024, 12, .004), [0, H + .085, d + .012]));
-    kit.add('buffetWood', lo, tone);
-    kit.add('oak', g, tone);
+    joinery(kit, 'buffetWood', lo, tone, 93);
+    joinery(kit, 'oak', g, tone, 94);
     kit.add('oak', inner, deep);
     // Латунные ключевины-личинки и откидные ручки-скобы на ящиках
     kit.add('metal', [
@@ -174,7 +178,7 @@ function stove(kit, x, z, w, d, ceilH) {
 
 // Ось полена — Z. Соседние грани и торцы делят один неровный контур,
 // но имеют собственные нормали. V всегда идёт вдоль волокон.
-function splitLog(radius, length, arc, seed) {
+function splitLog(radius, length, arc, seed, taper = 0) {
   const rand = rng(seed), n = Math.ceil(arc * 3.6), du = rand(), dv = rand();
   const offset = radius * (arc > 2.5 ? .44 : .59);
   const profile = Array.from({ length: n + 1 }, (_, i) => {
@@ -182,9 +186,10 @@ function splitLog(radius, length, arc, seed) {
     return [Math.cos(a) * r, Math.sin(a) * r, rand.range(-.002, .002)];
   });
   const rows = [0, .34, .69, 1].map(v => {
+    const width = 1 - taper * v;
     const line = ([x, y, chip]) => V(
-      x * (1 - .04 * v) + .002 * Math.sin(v * 5 + seed),
-      y * (1 + .036 * v) - offset + rand.range(-.0009, .0009),
+      (x * (1 - .04 * v) + .002 * Math.sin(v * 5 + seed)) * width,
+      (y * (1 + .036 * v) - offset + rand.range(-.0009, .0009)) * width,
       length * (.5 - v) + chip + x * .052
     );
     return { heart: line([.001, .001, 0]), edge: profile.map(line) };
@@ -411,16 +416,19 @@ function firebox(root, R, uFire) {
       [rand(), rand(), rand()], [1.08, rand.range(.52, .85), 1.18]);
     hot.push(tint(coal, rand.range(.45, 1.45), 0, 0));
   }
-  for (const [x, y, z, span, roll, yaw] of [
-    [-.046, -.057, -.14, .237, .43, .31], [.044, -.058, -.14, .244, -.41, -.28],
-    [.006, -.025, -.155, .213, .92, 1.32]
+  // Подгоревшие плахи лежат поперёк колосника, краями в углях.
+  for (const [x, y, z, span, pitch, yaw, roll] of [
+    [-.004, -.059, -.057, .244, -.025, 1.54, .21],
+    [ .005, -.062, -.145, .238,  .018, 1.60, -.32],
+    [-.001, -.056, -.231, .247,  .031, 1.52, .08]
   ]) {
     const log = splitLog(.038, span, 2.9, rand.int(1, 1000));
-    hot.push(tint(put(log.bark, [x, y, z], [.06, yaw, roll]), .61, 1, 0),
-      tint(put(log.split, [x, y, z], [.06, yaw, roll]), .87, 1, 0));
+    const p = [x, y, z], angles = [pitch, yaw, roll];
+    hot.push(tint(put(log.bark, p, angles), .61, 1, 0),
+      tint(put(log.split, p, angles), .87, 1, 0));
     // Узкая яркая кайма в месте, где тлеющая кора отходит от древесины.
     hot.push(tint(put(tube([[-.036, -.012, -span * .49], [-.035, -.011, 0], [-.035, -.012, span * .48]], .0022, 4),
-      [x, y, z], [.06, yaw, roll]), 1.72, 0, 0));
+      p, angles), 1.72, 0, 0));
   }
   root.add(mesh(merge(hot), R.stoveEmber(uFire), { name: 'угли печи', cast: false }));
 
@@ -468,11 +476,42 @@ function hearthLight() {
   return glow;
 }
 
-/** Полено поднимается над щипцами, обходит угол печи и входит торцом в устье. */
-function movingLog(R) {
-  const log = splitLog(.045, .232, 2.26, 139), kit = new Kit();
-  kit.add('birchBark', log.bark); kit.add('birchSplit', log.split);
-  return kit.build('берёзовое полено', R, { quiet: ['birchBark', 'birchSplit'] });
+// Для каждого скола — его собственная посадка на поверхности дров (углы YXZ).
+// 1 на двух поперечинах, 2 на первой берёзе и ближней поперечине,
+// 3 мостиком между ними, 4 у левой щёчки на ближней и средней поперечинах.
+const LOG_STACK = [
+  [[.039, .227, 2.22, 139], [ .013, -.018281, -.141], [ .003445, -.325,  .43515]],
+  [[.038, .209, 2.30,  10], [ .054,  .008488, -.139], [ .166476,  .156, -.76226]],
+  [[.034, .203, 2.58,  17], [ .004,  .029150, -.132], [-.027803,  .040, 1.07000]],
+  [[.035, .193, 2.14,   3], [-.093, -.021149, -.118], [ .007609, -.008, -.46842]],
+];
+
+function stoveLog(R, start, [shape, point, angles], i) {
+  // В топку вперёд идёт более узкий торец.
+  const { bark, split } = splitLog(...shape, .14);
+  const kit = new Kit();
+  kit.add('birchBark', bark); kit.add('birchSplit', split);
+  const log = kit.build(`берёзовое полено ${i + 1}`, R, { quiet: ['birchBark', 'birchSplit'] });
+  const ember = log.clone(), rest = V(...point);
+  ember.position.copy(rest);
+  ember.rotation.set(...angles, 'YXZ');
+  log.visible = ember.visible = false;
+  // У каждого полена свой возраст. Геометрия, карты и программы общие с летящим.
+  for (const m of ember.children) {
+    const source = m.material;
+    m.material = source.clone();
+    m.material.onBeforeCompile = source.onBeforeCompile;
+    m.material.customProgramCacheKey = source.customProgramCacheKey;
+  }
+  const axis = V(0, 0, shape[1]).applyQuaternion(ember.quaternion);
+  const along = k => rest.clone().addScaledVector(axis, k);
+  // Сначала поверх щипцов, затем разворот между консолью и печью.
+  // Справа оставляем место для открывающейся навстречу чугунной дверцы.
+  const approach = along(1.37);
+  approach.x = Math.min(.052, approach.x);
+  const path = new THREE.CatmullRomCurve3([start, V(-.725, .079, -.057), V(-.50, .195, .225),
+    V(-.215, .182, .266), V(approach.x * .56, .069, .235), approach, along(1), along(.65), rest]);
+  return { log, ember, rest, axis, angles, path, age: 0 };
 }
 
 export function diningStoveLive(R) {
@@ -484,23 +523,12 @@ export function diningStoveLive(R) {
   spill.set(front + .04, .57, sz, 0);
   const uFire = { value: .22 }, hearth = hearthLight(), inside = new THREE.Group();
   firebox(inside, R, uFire);
-  const log = movingLog(R), fresh = log.clone();
-  // У полена в топке свои коэффициенты материала. Карты и программы общие со стопкой.
-  for (const m of fresh.children) {
-    const source = m.material;
-    m.material = source.clone();
-    m.material.onBeforeCompile = source.onBeforeCompile;
-    m.material.customProgramCacheKey = source.customProgramCacheKey;
-  }
   const start = V(FIREWOOD_AT[2] - sz + .014, -.220, front - FIREWOOD_AT[0] + .046);
-  // В топке полено опирается на поперечное и на ближний конец нижнего.
-  const rest = V(0, .032, -.144), pitch = .42;
-  const path = new THREE.CatmullRomCurve3([start, V(-.725, .079, -.057), V(-.50, .195, .225),
-    V(-.20, .174, .31), V(-.015, .063, .203), V(.002, .043, .044), rest]);
+  const logs = LOG_STACK.map((spec, i) => stoveLog(R, start, spec, i));
+  for (const { log, ember } of logs) { root.add(log); inside.add(ember); }
   const flightTime = 1.19, burnTime = 13;
-  log.position.copy(start); log.rotation.z = -.22;
-  fresh.position.copy(rest); fresh.visible = false;
-  inside.add(fresh); root.add(inside, hearth, log);
+  let next = 0;
+  root.add(inside, hearth);
   inside.visible = hearth.visible = false;
   let open = false, door = 0, bolt = 0, flight = 0, heat = 0;
   return {
@@ -514,6 +542,7 @@ export function diningStoveLive(R) {
       if (flight) return false;
       open = true;
       flight = flightTime;
+      const { log } = logs[next];
       log.position.copy(start);
       log.rotation.set(0, 0, -.22);
       log.visible = true;
@@ -527,14 +556,26 @@ export function diningStoveLive(R) {
       heat = Math.max(0, heat - dt);
       if (flight) {
         flight = Math.max(0, flight - dt);
-        const k = 1 - flight / flightTime;
-        path.getPoint(smooth(0, 1, k), log.position);
-        const swing = Math.sin(k * TAU), tilt = pitch * smooth(.79, 1, k);
-        log.rotation.set(.27 * swing + tilt, .38 * swing + .14 * k, -.22 + 2.30 * k, 'YXZ');
+        const slot = logs[next], { log, ember, path, angles, rest, axis } = slot;
+        const k = smooth(0, 1, 1 - flight / flightTime);
+        path.getPoint(k, log.position);
+        const turn = smooth(.06, .70, k), swing = Math.sin(k * TAU) * (1 - turn);
+        log.rotation.set(.29 * swing + angles[0] * turn, .42 * swing + angles[1] * turn,
+          -.22 + (angles[2] + .22) * turn, 'YXZ');
+        // При новом круге старый уголёк убывает от устья вглубь по мере
+        // продвижения свежей берёзы. Остальные поленья сохраняют опору.
+        if (ember.visible && k > .75) {
+          const left = Math.min(1, (log.position.z - rest.z) / axis.z);
+          ember.scale.z = left;
+          ember.position.copy(rest).addScaledVector(axis, (left - 1) * .5);
+        }
         if (!flight) {
           log.visible = false;
-          fresh.visible = true;
-          fresh.rotation.copy(log.rotation);
+          ember.visible = true;
+          ember.scale.z = 1;
+          ember.position.copy(rest);
+          slot.age = 0;
+          next = (next + 1) % logs.length;
           heat = burnTime;
           this.onLogLand?.();
         }
@@ -542,12 +583,11 @@ export function diningStoveLive(R) {
       const draft = smooth(0, burnTime - .85, heat);
       const level = open ? 1 + .72 * draft : .22;
       uFire.value = damp(uFire.value, level, heat > burnTime - .45 ? 12 : 2.9, dt);
-      if (fresh.visible) {
-        const char = 1 - smooth(.12, burnTime, heat);
-        fresh.scale.set(1 - .20 * char, 1 - .20 * char, 1);
-        fresh.rotation.x = pitch - .02 * char;
-        fresh.position.y = rest.y - .007 * char;
-        for (const m of fresh.children) {
+      for (const slot of logs) {
+        if (!slot.ember.visible) continue;
+        slot.age += dt;
+        const char = smooth(.12, burnTime, slot.age);
+        for (const m of slot.ember.children) {
           m.material.color.setScalar(.06 + .94 * (1 - char) ** 2);
           m.material.emissive.setRGB(.087, .019, .002).multiplyScalar(uFire.value * (1 - .66 * char));
         }
@@ -565,8 +605,10 @@ export function buildDining(kit) {
   rug(kit, 2.56, 5.05, 3.0, 2.16, null, { mat: 'rugDining', ry: .012 });
   buffet(kit, .30, R.z1 - .045);
   stove(kit, STOVE_AT[0], STOVE_AT[1], .76, .76, R.h);
-  // стол: четвертной старый дуб, дворянская дорожка из камчатного дамастового льна с мережкой и кружевом, ваза с вишнёвой веткой, чашка, письмо
-  occupy(tx, tz, 1.56, 1.0, { y0: .64, y1: .77 }); table(kit, tx, tz, 1.56, 1.0, { tone: C('#7e5533'), bin: 'oak' }); kit.at([tx, 0, tz], 0, () => {
+  // Орех гарнитура чуть светлее на натёртой столешнице, темнее на резных спинках.
+  occupy(tx, tz, 1.56, 1.0, { y0: .64, y1: .77 });
+  table(kit, tx, tz, 1.56, 1.0, { bin: 'wood', tone: C('#8b674b') });
+  kit.at([tx, 0, tz], 0, () => {
     kit.add('tableRunner', tableRunner(1.56, .54, .26, .766, .02, { raw: true }));
     // Деликатная льняная бахрома-кисточки по нижним свисающим торцам дорожки
     const fr = [];
@@ -576,7 +618,7 @@ export function buildDining(kit) {
       fr.push(sheet(1, 1, (u, v) => V(x0 + s * .002 * v, y0 - v * .026, fz + (u - .5) * .0045), { up: false }));
     }
     kit.add('cloth', fr, C('#dfd6c0'));
-    kit.at([.02, .772, .01], 0, () => {
+    kit.at([.02, .769, .01], 0, () => {
       // Сизая глазурь, слегка отогнутый венчик и узкая золотая отводка.
       kit.add('china', lathe([[0, 0], [.042, 0], [.044, .004], [.043, .010], [.055, .030],
         [.066, .066], [.065, .102], [.058, .130], [.039, .156], [.034, .172], [.036, .190],
@@ -584,11 +626,11 @@ export function buildDining(kit) {
         36, { smoothPts: 24 }), C('#829fae'));
       kit.add('metal', lathe([[.0476, .200], [.0486, .202], [.0482, .204]], 36), GILT);
       kit.add('china', put(new THREE.CircleGeometry(.034, 24), [0, .159, 0], [-PI / 2, 0, 0]), C('#394d50'));
-      blossomBranch(kit, [0, .14, 0], 41, { h: .50, n: 5, petalLight: 1.18 });
+      wildflowerBouquet(kit, [0, .205, 0], 41);
     });
     cup(kit, [-.46, .772, .10], { tea: 1, spoon: true }); kit.tilt([.36, .7745, -.12], [0, .5, 0], () => kit.add('print', onSheet(put(plane(.20, .145, 0, 0, 0, false), [0, 0, 0], [-PI / 2, 0, 0]), AT.letter))); kit.add('china', [[.12, .05], [.20, -.06], [-.10, .09], [.16, .13]].map(([x, z], i) => put(sheet(3, 3, (u, v) => V((u - .5) * .016 * Math.sin(v * 2.6 + .3), .002 * (u - .5) ** 2, (v - .5) * .018), { up: true }), [x, .7735, z], [0, i * 1.7, 0])), C('#f2e8e4')); });
   for (const [x, z, a] of [[-.42, -.80, .10], [.46, -.74, -.08], [.30, .86, PI + .12], [-1.13, .02, PI / 2 + .34]]) { diningChair(kit, tx + x, tz + z, a); occupy(tx + x, tz + z, .44, .46, { ry: a, y0: .36, y1: .48, walk: false }); } diningChair(kit, 4.38, 6.26, -PI / 2 + .05); occupy(4.38, 6.26, .46, .44, { y0: .36, y1: .48, walk: false });
-  // зеркало и устойчивый 4-ногий ампирный консольный столик красного дерева (свободный зазор до голландской печи!)
+  // Ореховая консоль под зеркалом, с местом для распахнутой дверцы печи.
   kit.at([3.22, 0, R.z1 - .048], PI, () => {
     const g = [], W = .88, D = .36, h = .785, rC = .048;
     // Столешница с мягко скруглёнными передними углами и профилированной кромкой
@@ -608,7 +650,7 @@ export function buildDining(kit) {
     // Четыре устойчивые точёные ножки по всем 4 углам (передние и задние строго до пола y = 0)
     const lx = W / 2 - .072, zBack = .052, zFront = D - .056;
     for (const sx of [-1, 1]) for (const sz of [zBack, zFront]) {
-      g.push(put(leg(h - .028, .024, 10), [sx * lx, 0, sz]));
+      g.push(put(turnedWood(leg(h - .028, .024, 12), sx * .32 + sz), [sx * lx, 0, sz]));
     }
     // Нижняя проножка-полка, крепко врезанная между всеми 4 ножками (полная физическая устойчивость)
     g.push(
@@ -616,15 +658,15 @@ export function buildDining(kit) {
       bar(lx * 2 - .02, .024, .022, [0, .168, zFront], [0, 0, 0], .003),
       bar(lx * 2 - .02, .024, .022, [0, .168, zBack], [0, 0, 0], .003),
     );
-    kit.add('wood', g, MAHOGANY);
+    joinery(kit, 'wood', g, C('#806047'), 191);
     // Латунная ручка-кольцо ящика и подсвечник на консоли
     kit.add('metal', [
       put(new THREE.TorusGeometry(.016, .0032, 4, 12), [0, h - .078, ad + .018]),
       ball(.0075, [0, h - .064, ad + .012], 6),
-      lathe([[0, 0], [.050, 0], [.054, .008], [.024, .018], [.013, .036], [.018, .080], [.012, .13], [.014, .20], [.028, .214], [.028, .220], [.012, .222]], 14).translate(-.26, h + .014, .18),
+      lathe([[0, 0], [.050, 0], [.054, .008], [.024, .018], [.013, .036], [.018, .080], [.012, .13], [.014, .20], [.028, .214], [.028, .220], [.012, .222]], 14).translate(-.26, h, .18),
     ], BRASS);
-    kit.add('china', lathe([[.0105, 0], [.0105, .11], [.007, .12], [0, .12]], 12).translate(-.26, h + .224, .18), C('#e4d9bd'));
-    jug(kit, [.24, h + .014, .18], .62, '#56707c', 2.2);
+    kit.add('china', lathe([[.0105, 0], [.0105, .11], [.007, .12], [0, .12]], 12).translate(-.26, h + .218, .18), C('#e4d9bd'));
+    jug(kit, [.24, h, .18], .62, '#56707c', 2.2);
   }); occupy(3.22, R.z1 - .24, .88, .40, { y0: .66, y1: .80 });
   kit.tilt([3.22, 1.66, R.z1 - .030], [.045, PI, 0], () => { const w = .74, h = 1.20, g = [frame([[0, .010], [0, .020], [.014, .026], [.024, .018], [.060, .044], [.080, .050], [.094, .040], [.104, .046], [.112, .028], [.114, 0]], w, h, {})]; for (let i = -5; i <= 5; i++) g.push(put(lathe([[.004, 0], [.020, .026], [.014, .082], [0, .102]], 6), [i * .012, h / 2 + .075, .036], [0, 0, -i * .27], [1, 1, .5])); for (const s of [-1, 1]) g.push(put(new THREE.TorusGeometry(.046, .013, 5, 15, 5.2), [s * .125, h / 2 + .115, .034], [0, 0, s > 0 ? 2.6 : -.6]), tube([[s * .17, h / 2 + .10, .034], [s * .26, h / 2 + .13, .034], [s * .34, h / 2 + .075, .034], [s * .40, h / 2 + .09, .034]], t => .013 - .008 * t, 5, { steps: 10 })); kit.add('metal', g, GILT); kit.add('mirror', plane(w, h, 0, 0, .014, false)); });
   // натюрморт у печи, акварель нашей усадьбы у окна
@@ -656,15 +698,12 @@ export function buildDining(kit) {
     });
   }
 }
-/** Горелка обеих ламп. За ноль взят стык резервуара и галереи, огонь на 5 см выше. */
-function lampBurner(kit, kitchen) {
+/** Горелка столовой лампы. За ноль взят стык резервуара и галереи, огонь на 5 см выше. */
+function lampBurner(kit) {
   const brass = [], gold = C('#d5ab61');
-  // У кухонной лампы гладкий бачок, у столовой чеканные дольки и нижняя шишечка.
-  brass.push(kitchen
-    ? lathe([[0, -.124], [.019, -.119], [.027, -.106], [.066, -.095], [.080, -.079], [.084, -.062], [.082, -.042], [.072, -.030], [.040, -.022], [.033, -.011]], 28)
-    : lathe([[0, -.157], [.012, -.149], [.016, -.138], [.013, -.127], [.027, -.120], [.032, -.110], [.058, -.100], [.080, -.085], [.088, -.068], [.089, -.053], [.082, -.038], [.065, -.029], [.042, -.023], [.033, -.011]], 48,
+  brass.push(lathe([[0, -.157], [.012, -.149], [.016, -.138], [.013, -.127], [.027, -.120], [.032, -.110], [.058, -.100], [.080, -.085], [.088, -.068], [.089, -.053], [.082, -.038], [.065, -.029], [.042, -.023], [.033, -.011]], 48,
       { shape: (a, t, p) => 1 + .048 * Math.cos(12 * a) * Math.max(0, 1 - ((p.y + .092) / .031) ** 2) }));
-  const belt = kitchen ? .084 : .089;
+  const belt = .089;
   kit.add('metal', lathe([[belt - .003, -.069], [belt + .003, -.066], [belt + .003, -.055], [belt - .003, -.052]], 32), TARNISH);
   brass.push(
     lathe([[belt + .002, -.065], [belt + .005, -.063], [belt + .005, -.059], [belt + .002, -.057]], 32),
@@ -677,7 +716,7 @@ function lampBurner(kit, kitchen) {
   kit.add('metal', brass, BRASS);
   kit.add('metal', lathe([[.009, .021], [.008, .028], [0, .028]], 10), C('#36261e'));
   // Рифлёная головка на оси регулятора фитиля.
-  kit.at([0, -.006, 0], kitchen ? 4.51 : 2.98, () => {
+  kit.at([0, -.006, 0], 2.98, () => {
     kit.add('metal', tube([[0, 0, .030], [0, 0, .097]], .0034, 6), TARNISH);
     kit.add('metal', [
       put(lathe([[0, -.009], [.007, -.007], [.015, -.003], [.016, .001], [.014, .004], [.006, .002], [0, .002]], 24, { shape: a => 1 + .065 * Math.cos(12 * a) }), [0, 0, .096], [PI / 2, 0, 0]),
@@ -705,22 +744,21 @@ function lampChimney(h, sides) {
   ], sides);
 }
 
-// Два сужающихся отблеска окна. Полоски блестят вместе с полированными деталями
-// и видны только с лицевой стороны стекла.
-function glassGlints(kit, h, angle, kitchen = false) {
+// Сужающиеся отблески окна на ближней стороне лампового стекла.
+function glassGlints(kit, h, angle) {
   const glint = (points, width, offset = 0) => {
     const colors = [];
     const g = sheet(2, points.length - 1, (u, v, i, j) => {
       const [radius, y, turn] = points[j], k = Math.sin(PI * v);
       const a = angle + turn + offset + (.5 - u) * width * (.06 + .94 * k) / radius;
-      const light = (.70 + k * (i === 1 ? 1.25 : .18)) * (kitchen ? 8 : 1);
+      const light = .70 + k * (i === 1 ? 1.25 : .18);
       colors.push(.86 * light, .97 * light, 1.12 * light);
       return V(Math.sin(a) * (radius + .0003), y, Math.cos(a) * (radius + .0003));
     });
     return g.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
   };
-  kit.add(kitchen ? 'china' : 'metal', [
-    glint([[.047, .033, .08], [.052, .043, .03], [.056, .059, -.04], [.056, .074, -.08], [.052, .092, -.09], [.044, .111, -.06], [.036, .132, 0]], kitchen ? .0028 : .0058),
+  kit.add('metal', [
+    glint([[.047, .033, .08], [.052, .043, .03], [.056, .059, -.04], [.056, .074, -.08], [.052, .092, -.09], [.044, .111, -.06], [.036, .132, 0]], .0058),
     glint([[.0286, h - .072, .01], [.0288, h - .050, -.01], [.029, h - .023, -.02], [.031, h - .007, -.06], [.033, h - .003, -.14]], .0045),
     glint([[.0288, h - .042, 0], [.029, h - .023, -.02], [.031, h - .007, -.06]], .0016, .19),
   ]);
@@ -730,7 +768,7 @@ function glassGlints(kit, h, angle, kitchen = false) {
 export function diningLamp(kit, glow) {
   const [x, y, z] = LAMP_AT, top = room('dining').h - .056 - y;
   kit.at(LAMP_AT, 0, () => {
-    lampBurner(kit, false);
+    lampBurner(kit);
     glassGlints(kit, .381, -2.95);
     kit.add('metal', [
       // Глубокий обод с завальцованным краем и латунная корона у горловины.
@@ -760,45 +798,82 @@ export function diningLamp(kit, glow) {
   glow.flame.push(flameGeo([x, y + .026, z], 1.15));
 }
 
-// Центр пламени над передним краем скоблёного стола, в створе двери из столовой.
-export const KITCHEN_LAMP_AT = [3.00, 2.13, 10.34];
-
-function kitchenLamp(kit) {
-  const [x, fy, z] = KITCHEN_LAMP_AT, y = fy - .05, top = room('kitchen').h - y;
-  kit.at([x, y, z], 0, () => {
-    lampBurner(kit, true);
-    glassGlints(kit, .326, -1.65, true);
-    kit.add('metal', [
-      lathe([[0, top - .064], [.016, top - .057], [.016, top - .043], [.042, top - .026], [.068, top - .018], [.071, top - .008], [.066, top], [0, top]], 24),
-      lathe([[0, .365], [.033, .361], [.060, .345], [.063, .350], [.043, .373], [.018, .383], [.012, .400], [0, .403]], 24),
-      lathe([[.040, .220], [.054, .223], [.055, .230], [.048, .233], [.046, .244], [.039, .245], [.039, .220]], 24),
-      ...[.413, top - .073].map(h => put(new THREE.TorusGeometry(.016, .004, 5, 12), [0, h, 0])),
-    ], BRASS);
-    kit.add('metal', lampChain(V(0, .420, 0), V(0, top - .080, 0)), TARNISH);
-    // Две кованые дужки охватывают плафон по бокам, оставляя вид на огонь из двери.
-    for (const a of [2.05, 2.05 + PI]) kit.at([0, 0, 0], a, () => {
-      kit.add('iron', tube([[0, -.061, .082], [0, -.055, .146], [0, -.012, .204], [0, .102, .232], [0, .206, .201], [0, .315, .125], [0, .362, .042]], .0058, 6, { steps: 20, caps: false }));
-      kit.add('metal', ball(.011, [0, .102, .230], 8), BRASS);
-    });
-    // Тёмно-синяя кромка белой эмали.
-    kit.add('china', lathe([[.217, .107], [.217, .098], [.221, .095], [.227, .096], [.229, .101], [.226, .106], [.221, .107]], 48), C('#25464a'));
-  });
+// main.js ещё запрашивает группу и коэффициент кухонного света при сборке.
+// Оставляем слот выключенным, без мешей, стекла и огня.
+export const KITCHEN_LAMP_AT = [0, 2, 0];
+export function kitchenGlow(_R) {
+  const group = new THREE.Group();
+  group.userData.lit = { value: 0 };
+  return group;
 }
 
-/** Светящиеся детали кухни можно прикрутить одним регулятором. */
-export function kitchenGlow(R) {
-  const [x, fy, z] = KITCHEN_LAMP_AT, y = fy - .05;
-  const group = new THREE.Group(), lit = { value: .55 };
-  group.name = 'кухонная лампа';
-  group.userData.lit = lit;
-  const shade = lathe([[.223, .100], [.221, .113], [.212, .124], [.182, .139], [.112, .177], [.072, .203], [.057, .219], [.050, .230]], 48).translate(x, y, z);
-  const pane = lampChimney(.326, 24).translate(x, y, z);
-  const glass = mesh(pane, R.pane(lit, [y + .326, .312]), { name: 'ламповое стекло', cast: false });
-  const fire = mesh(flameGeo([x, y + .026, z], 1.12), R.flame(lit), { name: 'огонёк', cast: false, receive: false });
-  glass.renderOrder = 6;
-  fire.renderOrder = 7;
-  group.add(mesh(shade, R.milk(lit, [y + .230, .130]), { name: 'кухонный абажур', cast: false }), glass, fire);
-  return group;
+// Узкая полутень у донышка. Используем уже имеющийся материал с мягким краем.
+function footShadow(kit, x, y, z, radius) {
+  kit.add('rugShadow', sheet(20, 1, (u, v) => {
+    const r = radius * (.80 + .84 * v);
+    return V(x + r * Math.sin(u * TAU), y + .0004, z + r * Math.cos(u * TAU));
+  }, { up: true, uv: (u, v) => [u, .18 + .82 * v] }));
+}
+
+// Низкая занавеска-кафе в глубине откоса. Над штангой остаётся верх
+// окна, между свободными кромками — просвет за мятой.
+function kitchenWindow(kit) {
+  const o = opening('kitchen'), sill = o.y0 + .050;
+  kit.at([o.c, 0, room('kitchen').z1], PI, () => {
+    const y = o.y0 + .565, z = -.067, half = o.w / 2 + .045;
+    kit.add('metal', [
+      tube([[-half, y, z], [half, y, z]], .0055, 8, { caps: false }),
+      ...[-1, 1].map(s => put(lathe([[.008, 0], [.011, .012], [.017, .015], [.017, .021]], 12),
+        [s * half, y, z], [0, 0, -s * PI / 2])),
+    ], TARNISH);
+    const flax = C('#fff1d9', 1.62), madder = C('#b56d55');
+    for (const s of [-1, 1]) {
+      const folds = 5, n = folds * 8;
+      // Верх стянут в сборки на полотняных петлях. У низа меняются
+      // шаг складок и длина фалд, один край чуть больше отведён вбок.
+      const point = (u, v) => {
+        const a = TAU * folds * u, fall = 1 - v;
+        const phase = a + fall * (.72 * Math.sin(4 * u + s) + .24 * Math.sin(a * .53));
+        const x = .446 - u * (.39 - (.091 + .02 * s) * fall * fall)
+          + .004 * Math.sin(phase) * fall;
+        const drop = .410 + .010 * s - .032 * u ** 3 + .005 * Math.sin(a + .4);
+        const billow = .017 * fall + .006 * Math.sin(5 * u + 2 * v + s);
+        return V(s * x, y - .015 - fall * drop, z + billow + (.010 + .008 * fall) * Math.sin(phase));
+      };
+      const strip = (bin, lo, hi, rows, tone, repeats) => kit.add(bin,
+        sheet(n, rows, (u, v) => point(u, lo + v * (hi - lo)),
+          { uv: (u, v) => [u * (repeats ?? .44), repeats ? v : v * .41 * (hi - lo)] }), tone);
+      strip('cloth', .934, 1, 1, flax);
+      strip('cloth', .208, .934, 7, C('#fff7e8', 2.25));
+      strip('cloth', .197, .208, 1, madder);
+      strip('cloth', .167, .197, 1, flax);
+      strip('cloth', .161, .167, 1, madder);
+      strip('cloth', .148, .161, 1, flax);
+      strip('pillowLace', 0, .148, 2, flax, 1.5);
+      for (let i = 0; i <= folds; i++) {
+        const p = point(i / folds, 1);
+        kit.add('cloth', sheet(1, 8, (u, v) => {
+          const a = PI * (v - .5), foot = (2 * v - 1) ** 6;
+          return V(p.x + (u - .5) * .013, y + .009 * Math.cos(a) - .019 * foot,
+            z + .009 * Math.sin(a) * (1 - foot) + (p.z - z) * foot);
+        }, { uv: (u, v) => [u * .013, v * .055] }), flax);
+      }
+    }
+    // Накладная доска опирается на старый крашеный подоконник.
+    kit.add('wood', bar(o.w + .19, .029, .205, [0, sill - .0145, .026], [0, 0, 0], .005), C('#aa835c'));
+    footShadow(kit, .084, sill, .025, .054);
+    pottedMint(kit, [.084, sill, .025], 83);
+    // Толстое дно, плечики и завёрнутый венчик выдувной баночки.
+    kit.at([-.103, sill, .047], 0, () => {
+      footShadow(kit, 0, 0, 0, .032);
+      kit.add('glass', lathe([[0, .003], [.027, .002], [.032, 0], [.037, .003], [.039, .010],
+        [.039, .083], [.038, .092], [.036, .097], [.031, .103], [.030, .108], [.030, .112],
+        [.034, .114], [.034, .118], [.032, .120], [.028, .119], [.027, .116], [.027, .104],
+        [.035, .092], [.036, .013], [.031, .008], [0, .008]], 28,
+        { shape: (a, t) => 1 + .009 * Math.sin(5 * a + 3 * t) + .005 * Math.sin(8 * a) }));
+      kit.add('glass', lathe([[.0355, .010], [.0355, .052], [.032, .050], [0, .050]], 24));
+    });
+  });
 }
 
 /** Деревянные поварские ложки на кованых крючках. Лицевая сторона обращена в кухню. */
@@ -834,12 +909,23 @@ function spoonRack(kit, wall) {
 }
 
 export function buildKitchen(kit) {
-  kitchenLamp(kit);
+  kitchenWindow(kit);
   const R = room('kitchen'); // печной угол: плита, козырёк, заслонка
   { const x0 = 3.84, z0 = 9.78, X = R.x1, Z = R.z1; occupy((x0 + X) / 2, (z0 + Z) / 2, X - x0, Z - z0, { y1: 2.9 }); const w = X - x0, d = Z - z0, cx = (x0 + X) / 2, cz = (z0 + Z) / 2; kit.add('plaster', [bar(w, .80, d, [cx, .40, cz], [0, 0, 0], .025), bar(w * .50, 1.30, d - .30, [X - w * .25, 1.47, cz + .15], [0, 0, 0], .03), bar(w + .04, .16, d + .04, [cx - .01, 2.10, cz - .01], [0, 0, 0], .03), bar(w - .06, .80, d - .06, [cx + .02, 2.56, cz + .02], [0, 0, 0], .03)], C('#ece8dc')); kit.add('iron', [bar(w + .02, .030, d + .02, [cx - .01, .812, cz - .01], [0, 0, 0], .006), bar(.014, .24, .30, [x0 - .004, .42, z0 + .36]), bar(.02, .02, .12, [x0 - .022, .44, z0 + .36])]); for (const q of [z0 + .32, z0 + .82]) kit.add('iron', lathe([[0, 0], [.12, 0], [.125, .004], [.10, .006], [.098, .003], [0, .004]], 20).translate(x0 + .20, .828, q)); kit.add('china', [...Array(4)].flatMap((_, i) => [bar(w + .006, .004, .006, [cx, .2 * i + .1, z0 - .001])]), C('#cfc9b8'));
     // таз для варенья и медная кастрюля
     const basin = lathe([[0, .004], [.135, .004], [.160, .018], [.190, .095], [.196, .100], [.205, .104], [.205, .108], [.193, .106], [.184, .098], [.156, .022], [.13, .010], [0, .010]], 32); kit.add('metal', put(basin, [x0 + .22, .846, z0 + .84]), COPPER); kit.add('metal', [put(tube([[-.05, .10, .198], [-.05, .135, .216], [.05, .135, .216], [.05, .10, .198]], .006, 5, { steps: 8 }), [x0 + .22, .846, z0 + .84], [0, -PI / 2, 0]), tube([[x0 + .20, .90, z0 + .66], [x0 + .10, .99, z0 + .46], [x0 + .02, 1.03, z0 + .30]], .0055, 7)], BRASS); kit.add('china', lathe([[0, 0], [.180, 0]], 36).translate(x0 + .22, .912, z0 + .84), C('#4a0a10'));
-    kit.tilt([x0 - .02, 1.62, Z - .035], [0, PI, 0], () => { kit.add('metal', [put(lathe([[0, 0], [.104, 0], [.112, .006], [.116, .085], [.122, .090], [.118, .092], [.110, .086], [.106, .010], [0, .006]], 24), [0, 0, 0], [PI / 2, 0, 0]), bar(.026, .22, .006, [0, .215, .030], [0, 0, 0], .002)], COPPER); kit.add('iron', bar(.012, .03, .06, [0, .31, .01])); }); }
+    // Ковш висит за ушко на крюке под козырьком, в стороне от занавески.
+    kit.at([x0 + .229, 1.64, Z - .205], PI - .19, () => {
+      kit.add('metal', [
+        put(lathe([[0, 0], [.104, 0], [.112, .006], [.116, .085], [.122, .090],
+          [.118, .092], [.110, .086], [.106, .010], [0, .006]], 32), [0, 0, 0], [PI / 2, 0, 0]),
+        bar(.022, .207, .006, [0, .208, .030], [0, 0, 0], .002),
+        put(new THREE.TorusGeometry(.013, .004, 5, 12), [0, .321, .030]),
+      ], COPPER);
+      kit.add('iron', tube([[0, .383, .007], [0, .346, .007], [0, .331, .017],
+        [0, .330, .032], [0, .337, .044], [0, .348, .045]], .0035, 6, { steps: 10 }));
+    });
+  }
   // полка: банки, глиняный кувшин
   { const y = 2.26, x0 = 2.86, x1 = 4.06; kit.add('raw', [bar(x1 - x0, .026, .21, [(x0 + x1) / 2, y, R.z1 - .105], [0, 0, 0], .004), ...[x0 + .16, x1 - .16].map(x => bar(.024, .16, .15, [x, y - .09, R.z1 - .08], [0, 0, 0], .005))], C('#9a7a54')); jar(kit, [3.02, y + .013, R.z1 - .11], .19, .055, .72, { c: C('#5a1018'), top: '#d8cdb0' }); jar(kit, [3.17, y + .013, R.z1 - .10], .16, .048, .66, { c: C('#8a4a14'), top: '#c9c2ac' }); jar(kit, [3.31, y + .013, R.z1 - .12], .21, .057, .76, { c: C('#4a0c14'), top: '#d8cdb0' }); jug(kit, [3.62, y + .013, R.z1 - .11], .92, '#8a5232', 2.6); jar(kit, [3.86, y + .013, R.z1 - .11], .15, .050, .3, { c: C('#cdbd94'), top: '#bfae88' }); }
   // скоблёный стол у окошка, полотенце, хлеб, миска вишни
