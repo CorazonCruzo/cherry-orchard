@@ -36,6 +36,8 @@ export const zh = {
     keysBtn: '按键',
     keysTitle: '键盘操作提示',
     keyHint: n => `按键 ${n}`,
+    author: '作者主页',
+    authorTitle: 'Anastasiia Chestnykh — chestnykh.net',
   },
   keys: {
     strollTitle: '漫步庄园',

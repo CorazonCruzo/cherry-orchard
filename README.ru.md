@@ -1,6 +1,6 @@
 # Вишнёвый сад
 
-**[Открыть в браузере](https://cherry-orchard.chestnykh.net/)** · [English version](README.md)
+**[Открыть в браузере](https://cherry-orchard.chestnykh.net/)** · [Анастасия Честных](https://chestnykh.net/?lang=ru) · [English version](README.md)
 
 Интерактивная 3D-усадьба конца XIX века по мотивам пьесы А. П. Чехова: резная деревянная веранда, накрытый стол с поющим тульским самоваром, цветущий вишнёвый сад и пять жилых комнат старого дома, по которым можно свободно ходить. Сцена построена на Three.js r170 (нативные ES-модули, без сборщика) с полностью синтезируемым звуком на Web Audio API.
 
@@ -58,7 +58,7 @@ node tools/check-garden.mjs
 
 ## Лицензия и источники
 
-Copyright © 2026 Anastasiia Chestnykh. Это проект с открытым исходным кодом для **некоммерческого использования**:
+Copyright © 2026 [Анастасия Честных](https://chestnykh.net/?lang=ru). Это проект с открытым исходным кодом для **некоммерческого использования**:
 
 - **Исходный код** распространяется под лицензией [PolyForm Noncommercial License 1.0.0](LICENSE).
 - **Авторские 3D-модели, текстуры и медиа** в `assets/` и `docs/` распространяются под лицензией [Creative Commons Attribution-NonCommercial-ShareAlike 4.0 International (CC BY-NC-SA 4.0)](LICENSE-ASSETS).
@@ -70,4 +70,5 @@ Copyright © 2026 Anastasiia Chestnykh. Это проект с открытым 
 - **Three.js r170** (`vendor/three/`): лицензия MIT ([vendor/three/LICENSE](vendor/three/LICENSE)).
 - **Литография Московского Кремля 1846–1847 гг.** (`assets/seni-engraving.webp`): на основе литографии Луи Бишебуа (Общественное достояние, Wikimedia Commons, `File:Kreml_19vek.jpg`).
 - **Ботанические листы XIX века** (`assets/seni-wall-cherry.webp`, `assets/seni-wall-raspberry.webp`): на основе атласа *Köhler’s Medizinal-Pflanzen* (1887), табл. 36 и 43 (Общественное достояние, Biodiversity Heritage Library / Wikimedia Commons).
+- **Портрет и автограф А. П. Чехова (1902)** (`assets/loader-chekhov.webp`): фотография Ф. Опица (Москва, 1902) и автограф из приложения к журналу «Нива» изд. А. Ф. Маркса (Общественное достояние, Wikimedia Commons), объединённые с авторской ботанической акварелью и тушью.
 - Цветовые сочетания комнат и текстиля выверены по «Справочнику по цвету» М. В. Матюшина (1932) с помощью [ЗОРВЕД.LAB](https://github.com/CorazonCruzo/zorved-lab).

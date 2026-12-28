@@ -171,7 +171,10 @@ export class Interface {
 
     this.remark = el('p', 'remark'); this.remark.setAttribute('aria-live', 'polite');
     this.fragment = el('article', 'fragment slip');
-    root.append(head, moods, keysCard, rite, horseCard, this.remark, this.fragment, bar, show);
+    const colophon = this.colophon = el('a', 'colophon');
+    colophon.target = '_blank';
+    colophon.rel = 'noopener author';
+    root.append(head, moods, keysCard, rite, horseCard, this.remark, this.fragment, bar, colophon, show);
 
     // Закрытие списка языков по клику снаружи или по Esc
     addEventListener('pointerdown', e => {
@@ -233,6 +236,10 @@ export class Interface {
     this.hideBtn.setAttribute('aria-label', t.ui.hide);
     this.showBtn.textContent = t.ui.restore;
     this.showBtn.title = t.ui.restoreTitle;
+    this.colophon.textContent = t.ui.author;
+    this.colophon.href = i18n.lang === 'en' ? 'https://chestnykh.net/' : `https://chestnykh.net/?lang=${i18n.lang}`;
+    this.colophon.title = t.ui.authorTitle;
+    this.colophon.setAttribute('aria-label', t.ui.authorTitle);
     this.rite.setAttribute('aria-label', t.rite.aria);
     this.hcTitle.textContent = t.horseCard.title;
     this.bHorseRock.textContent = t.horseCard.rock;

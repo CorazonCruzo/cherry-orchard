@@ -36,6 +36,8 @@ export const el = {
     keysBtn: 'Πλήκτρα',
     keysTitle: 'Οδηγός πλήκτρων',
     keyHint: n => `Πλήκτρο ${n}`,
+    author: 'Ιστότοπος δημιουργού',
+    authorTitle: 'Anastasiia Chestnykh — chestnykh.net',
   },
   keys: {
     strollTitle: 'Περίπατος στο κτήμα',

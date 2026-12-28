@@ -36,6 +36,8 @@ export const fr = {
     keysBtn: 'Touches',
     keysTitle: 'Guide des touches du clavier',
     keyHint: n => `Touche ${n}`,
+    author: 'Site de l’autrice',
+    authorTitle: 'Anastasiia Chestnykh — chestnykh.net',
   },
   keys: {
     strollTitle: 'Promenade au domaine',

@@ -36,6 +36,8 @@ export const en = {
     keysBtn: 'Keys',
     keysTitle: 'Keyboard controls guide',
     keyHint: n => `Key ${n}`,
+    author: 'Creator’s site',
+    authorTitle: 'Anastasiia Chestnykh — chestnykh.net',
   },
   keys: {
     strollTitle: 'Walking the estate',

@@ -1,6 +1,6 @@
 # Cherry Orchard
 
-**[Explore online](https://cherry-orchard.chestnykh.net/)** · [Русская версия](README.ru.md)
+**[Explore online](https://cherry-orchard.chestnykh.net/)** · [Anastasiia Chestnykh](https://chestnykh.net/) · [Русская версия](README.ru.md)
 
 An interactive 3D turn-of-the-century Russian country estate inspired by Anton Chekhov’s *The Cherry Orchard*: a carved wooden veranda set for tea with a singing Tula samovar, a windswept meadow and blossoming orchard, and five sunlit rooms you can walk through freely. Built on Three.js r170 with native ES modules, no build step, and a fully synthesized Web Audio soundscape.
 
@@ -49,7 +49,7 @@ Requires a modern browser with WebGL 2.
 ## Project Structure
 
 ```text
-index.html          entry point, La Belle Époque blossom loader
+index.html          entry point, Chekhov ink-watercolor preloader
 src/main.js         scene assembly and adaptive render loop
 src/core/           9-locale i18n, adaptive quality, GPU resource release
 src/world/          manor exterior, veranda, tea table, samovar, orchard, meadow, sky
@@ -74,7 +74,7 @@ Runs headless Chromium across all 11 zones, 5 moods, mirror reflections, samovar
 
 ## License & Attribution
 
-Copyright © 2026 Anastasiia Chestnykh. This is a **source-available, noncommercial** project:
+Copyright © 2026 [Anastasiia Chestnykh](https://chestnykh.net/). This is a **source-available, noncommercial** project:
 
 - **Original source code** is licensed under the [PolyForm Noncommercial License 1.0.0](LICENSE).
 - **Original 3D models, textures, and visual media** in `assets/` and `docs/` are licensed under [Creative Commons Attribution-NonCommercial-ShareAlike 4.0 International (CC BY-NC-SA 4.0)](LICENSE-ASSETS).
@@ -86,4 +86,5 @@ Commercial use requires separate permission from the rights holder.
 - **Three.js r170** (`vendor/three/`): MIT License ([vendor/three/LICENSE](vendor/three/LICENSE)).
 - **1846–1847 Moscow Kremlin lithograph** (`assets/seni-engraving.webp`): based on *View of the Moscow Kremlin from the Moskva River* by Louis Bichebois (Public Domain, Wikimedia Commons, `File:Kreml_19vek.jpg`).
 - **19th-century botanical plates** (`assets/seni-wall-cherry.webp`, `assets/seni-wall-raspberry.webp`): based on *Köhler’s Medizinal-Pflanzen* (1887), Plates 36 & 43 (Public Domain, Biodiversity Heritage Library / Wikimedia Commons).
+- **1902 Anton Chekhov portrait & autograph** (`assets/loader-chekhov.webp`): incorporates the 1902 Moscow portrait photograph by F. Opitz and Chekhov’s autograph from the A. F. Marks *Niva* supplement (Public Domain, Wikimedia Commons), combined with original botanical ink-and-watercolor artwork.
 - Interior color harmonies draw on Mikhail Matyushin’s *Handbook of Color* (1932) via [Zorved Lab](https://github.com/CorazonCruzo/zorved-lab).

@@ -36,6 +36,8 @@ export const ru = {
     keysBtn: 'Клавиши',
     keysTitle: 'Подсказка управления с клавиатуры',
     keyHint: n => `Клавиша ${n}`,
+    author: 'Сайт автора',
+    authorTitle: 'Анастасия Честных — chestnykh.net',
   },
   keys: {
     strollTitle: 'Прогулка по усадьбе',

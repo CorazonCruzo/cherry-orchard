@@ -36,6 +36,8 @@ export const de = {
     keysBtn: 'Tasten',
     keysTitle: 'Tastatursteuerung anzeigen',
     keyHint: n => `Taste ${n}`,
+    author: 'Seite der Autorin',
+    authorTitle: 'Anastasiia Chestnykh — chestnykh.net',
   },
   keys: {
     strollTitle: 'Spaziergang im Gutshof',

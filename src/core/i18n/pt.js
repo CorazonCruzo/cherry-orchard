@@ -36,6 +36,8 @@ export const pt = {
     keysBtn: 'Teclas',
     keysTitle: 'Guia de atalhos de teclado',
     keyHint: n => `Tecla ${n}`,
+    author: 'Site da autora',
+    authorTitle: 'Anastasiia Chestnykh — chestnykh.net',
   },
   keys: {
     strollTitle: 'Passeio pela casa',

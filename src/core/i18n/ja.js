@@ -36,6 +36,8 @@ export const ja = {
     keysBtn: '操作キー',
     keysTitle: 'キーボード操作ガイド',
     keyHint: n => `キー ${n}`,
+    author: '制作者のサイト',
+    authorTitle: 'Anastasiia Chestnykh — chestnykh.net',
   },
   keys: {
     strollTitle: '屋敷の散策',
