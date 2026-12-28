@@ -28,6 +28,7 @@ export const ja = {
     navMoods: '光と天気',
     sound: '音',
     soundTitle: '音（Mキー）',
+    soundPrompt: '画面に触れると庭の音が聞こえます',
     hide: '隠す',
     hideTitle: 'メニューを隠す（Hキー）',
     restore: 'メニューを表示',

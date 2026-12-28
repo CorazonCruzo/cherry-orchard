@@ -28,6 +28,7 @@ export const pt = {
     navMoods: 'Luz e clima',
     sound: 'Som',
     soundTitle: 'Som (tecla M)',
+    soundPrompt: 'toque na tela para ouvir o jardim',
     hide: 'Ocultar',
     hideTitle: 'Ocultar menu (tecla H)',
     restore: 'Mostrar menu',

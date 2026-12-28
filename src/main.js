@@ -96,6 +96,19 @@ function prepareGPU(renderer, scene, camera) {
 }
 
 async function open() {
+  const audio = new Soundscape();
+  // Ловим первый жест ещё во время лоадера, чтобы при открытии веранды звук сразу заиграл без задержки.
+  const unlockEarly = () => {
+    if (query.get('ui') === '0') return;
+    audio.start();
+    if (audio.ctx?.state === 'running') removeEarlyUnlock();
+  };
+  const removeEarlyUnlock = () => {
+    for (const ev of ['pointerdown', 'keydown', 'touchstart', 'click']) removeEventListener(ev, unlockEarly, true);
+  };
+  if (query.get('ui') !== '0') {
+    for (const ev of ['pointerdown', 'keydown', 'touchstart', 'click']) addEventListener(ev, unlockEarly, { capture: true, passive: true });
+  }
   const canvas = document.getElementById('scene'), reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
   // холст непрозрачен: что бы ни случилось, бумага страницы сквозь него не просветит
   const context = canvas.getContext('webgl2', { alpha: false, depth: false, stencil: false, antialias: false, powerPreference: 'high-performance' }); if (!context) throw new Error('Нужен WebGL 2');
@@ -150,7 +163,7 @@ async function open() {
   rooms.prepareMirror(scene, sky.mesh, [grass, fallen, petals, shower, motes, bench, blanket]);
 
   // ── Сцена как целое ──
-  const rig = new CameraRig(camera, canvas, { reduced }), audio = new Soundscape(), cups = table.cups, touch = { petals: .5, petalsGoal: .5, petalBurst: 0, motes: 1, motesGoal: 1 };
+  const rig = new CameraRig(camera, canvas, { reduced }), cups = table.cups, touch = { petals: .5, petalsGoal: .5, petalBurst: 0, motes: 1, motesGoal: 1 };
   const stage = { renderer, scene, camera, pipeline, wind, atmosphere, registry, rig, rooms, samovar, lamp, cups, audio, quality, book: table.book, ui: null, mix: { birds: 1, crickets: 0, thunder: 0 }, hint: { tap: 0, door: 0, lamp: 0 } }, director = new SceneDirector(stage); stage.windTouched = query.has('wind');
   stage.applyMoodSide = (id, sec) => { const m = MOODS[id]; stage.mix = m; if (!stage.windTouched) director.setWind(m.wind); touch.petalsGoal = m.petals; touch.motesGoal = m.motes; lamp.set(m.lamp); rooms.moodLamps(m.lamp, !sec); for (const k of ['mist', 'dew']) director.transform(k, m[k], { seconds: sec }); if (!sec) { touch.petals = m.petals; touch.motes = m.motes; lamp.level = m.lamp; wind.level = wind.target; } };
   stage.touchTeapot = () => {
@@ -275,8 +288,21 @@ async function open() {
     registry.item({ id, at, size: o.axis === 'x' ? [.35, 1.4, o.w] : [o.w, 1.4, .35], reach: 7.5, enabled: inRoom(rm), label: () => wind.target < .5 ? i18n.t.items.winOpen : i18n.t.items.winCalm, act: toggleBreeze });
   }
 
-  let soundOn = false, userMuted = false;
-  const syncSoundUI = () => ui.setSound(soundOn && (!audio.ctx || audio.ctx.state === 'running'));
+  removeEarlyUnlock();
+  let soundOn = false, userMuted = false, soundHintActive = false;
+  const clearSoundHint = () => {
+    if (!soundHintActive) return;
+    soundHintActive = false;
+    stage.hintUntil = 0;
+    ui.hint('');
+  };
+  const isSoundRunning = () => soundOn && !!audio.ctx && audio.ctx.state === 'running';
+  const syncSoundUI = () => {
+    const running = isSoundRunning();
+    const pending = soundOn && !userMuted && !running;
+    ui.setSound(running, pending);
+    if (running || userMuted) clearSoundHint();
+  };
   const bindAudioState = () => {
     if (!audio.ctx || audio.ctx._boundState) return;
     audio.ctx._boundState = true;
@@ -293,7 +319,7 @@ async function open() {
     syncSoundUI();
   };
   const ui = stage.ui = new Interface(document.getElementById('ui'), director, {
-    zones: ZONES, onSound: () => setSound(!(soundOn && (!audio.ctx || audio.ctx.state === 'running')), { manual: true }),
+    zones: ZONES, onSound: () => setSound(!isSoundRunning(), { manual: true }),
     onRockHorse: rockHorse, onMountHorse: mountHorse, onDismountHorse: () => dismountHorse(false),
     off: query.get('ui') === '0',
   });
@@ -309,7 +335,7 @@ async function open() {
   const removeAudioUnlock = () => {
     for (const ev of ['pointerdown', 'keydown', 'touchstart', 'click']) removeEventListener(ev, unlockSound, true);
   };
-  if (query.get('ui') !== '0') {
+  if (query.get('ui') !== '0' && audio.ctx?.state !== 'running') {
     for (const ev of ['pointerdown', 'keydown', 'touchstart', 'click']) addEventListener(ev, unlockSound, { capture: true, passive: true });
   }
   ui.wind.addEventListener('pointerdown', () => stage.windTouched = true); ui.wind.addEventListener('keydown', () => stage.windTouched = true);
@@ -441,7 +467,7 @@ async function open() {
     touch.petals = damp(touch.petals, touch.petalsGoal + (inGrass ? .35 : 0), .45, dt); touch.motes = damp(touch.motes, touch.motesGoal, .5, dt); petals.userData.amount.value = clamp((touch.petals * .62 + touch.petalBurst * .38) * (touch.petalsK ?? 1) * (.55 + .9 * wind.level)); motes.userData.u.uAmount.value = touch.motes; if (atmosphere.warm) { motes.userData.u.tShadow.value = G.tSunWide.value; motes.userData.u.uShadowM.value.copy(atmosphere.sun.shadow.matrix); if (stage.dustArea === 'dining' && ROOM.uLowOn.value) { motes.userData.u.tShadow.value = ROOM.tLow.value; motes.userData.u.uShadowM.value.copy(ROOM.uLowM.value); } } motes.visible = !!atmosphere.warm && touch.motes > .02;
     dustIn(looksOut() ? null : rooms.area); rooms.reflect(renderer, scene, camera, dt, !!rig.flight);
     const k = pipeline.look; k.inside = rooms.inside; k.focus = rig.lens.focus; k.aperture = rig.lens.aperture; k.beam = !!rooms.shown.study; k.house = rooms.inside || camera.position.z > -4.5;
-    if (mouse.in && frames % 3 === 0) { const it = rig.busy ? null : hit(); if (registry.setHot(it)) canvas.classList.toggle('can-touch', !!it); if (it) ui.hint(it.label()); else if (!(stage.hintUntil > now)) ui.hint(''); } else if (!mouse.in && stage.hintUntil && stage.hintUntil < now) { ui.hint(''); stage.hintUntil = 0; }
+    if (mouse.in && frames % 3 === 0) { const it = rig.busy ? null : hit(); if (registry.setHot(it)) canvas.classList.toggle('can-touch', !!it); if (it) { soundHintActive = false; ui.hint(it.label()); } else if (!(stage.hintUntil > now)) { soundHintActive = false; ui.hint(''); } } else if (!mouse.in && stage.hintUntil && stage.hintUntil < now) { soundHintActive = false; ui.hint(''); stage.hintUntil = 0; }
     if (rig.flight) flew = true; else if (flew) { flew = false; quality.moved(); }
     if (frames % 10 === 0) { const td = camera.position.distanceTo(TABLE); table.detail.visible = td < 7.2; for (const [o, r] of small) !rooms.frontVisible || td * .0042 > r ? o.layers.disable(0) : o.layers.enable(0); }   // издали из сада ягоды, ложки, пенсне и лепестки меньше точки экрана
     if (frames % 6 === 0) ui.tick(samovar, c, lamp, director.current.zone === 'samovar' && !rig.flight); audio.update(dt, { camera, wind, samovar, cup: c, samPos, pourPos, mix: stage.mix, area: rooms.area, clock: { at: CLOCK_AT, t: G.uTime.value }, stove: rooms.stove }); if (rig.stride > .72) { rig.stride = 0; camera.position.z > HOUSE.front - 1.4 ? audio.wood(rooms.inside) : audio.grassStep(); }
@@ -460,10 +486,19 @@ async function open() {
   tick(performance.now(), .016); await paintFrame(); tick(performance.now(), .016); await paintFrame(); await step(.98, 'ждём ветра');
   await pipeline.warmAsync(paintFrame); await step(1);
   const loop = t => { if (resized) { fit(); quality.at = -1e9; } if (quality.due(t)) tick(t); }; window.estateDirector = director; director.debug = { stage, tick, loop, G }; await quality.learn(); last = performance.now(); renderer.setAnimationLoop(loop); veil.hide(query.get('ui') === '0');
-  // Если браузер разрешает автозапуск (повторный визит / localhost), сразу оживляем сад; если ждёт жеста — буферы уже готовы и включатся с первого клика/клавиши за <15 мс.
+  // Если браузер разрешает автозапуск (повторный визит / localhost), сразу оживляем сад; если ждёт жеста — мягко подсветим динамик и покажем тихую ремарку до первого касания.
   if (query.get('ui') !== '0' && !userMuted) {
     setSound(true);
     audio.ctx?.resume?.().then(() => { if (audio.ctx?.state === 'running') removeAudioUnlock(); syncSoundUI(); }).catch(() => syncSoundUI());
+    setTimeout(() => {
+      if (!soundOn || userMuted || audio.ctx?.state === 'running' || ui.off) return;
+      syncSoundUI();
+      if (!stage.hintUntil) {
+        soundHintActive = true;
+        ui.hint(i18n.t.ui.soundPrompt);
+        stage.hintUntil = performance.now() + 4500;
+      }
+    }, 550);
   }
   window.__ready = true; dispatchEvent(new CustomEvent('estate:ready', { detail: director }));
 }

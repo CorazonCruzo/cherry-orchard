@@ -15,6 +15,7 @@ export class Interface {
     this.currentMood = 'golden';
     this.windVal = .34;
     this.soundState = false;
+    this.soundPending = false;
     this.horseCardVisible = false;
     this.ridingHorse = false;
     this.keysDrawerOpen = false;
@@ -223,7 +224,7 @@ export class Interface {
     this.zones.setAttribute('aria-label', t.ui.navPlaces);
     this.wind.setAttribute('aria-label', t.wind.aria);
     this.windName.textContent = windWord(this.windVal, t);
-    this.sound.title = t.ui.soundTitle;
+    this.sound.title = this.soundPending ? t.ui.soundPrompt : t.ui.soundTitle;
     this.sound.setAttribute('aria-label', t.ui.sound);
     this.keysBtn.title = t.ui.keysTitle;
     this.keysBtn.setAttribute('aria-label', t.ui.keysBtn);
@@ -327,9 +328,12 @@ export class Interface {
     });
   }
   setWind(v) { this.windVal = v; this.wind.value = v; this.windName.textContent = windWord(v, i18n.t); }
-  setSound(on) {
+  setSound(on, pending = false) {
     this.soundState = !!on;
+    this.soundPending = !this.soundState && !!pending;
     this.sound.setAttribute('aria-pressed', String(this.soundState));
+    this.sound.classList.toggle('sound-pending', this.soundPending);
+    this.sound.title = this.soundPending ? i18n.t.ui.soundPrompt : i18n.t.ui.soundTitle;
     this.soundIcon.innerHTML = this.soundState ? TOOL_GLYPHS.soundOn : TOOL_GLYPHS.soundOff;
   }
   /** Открыть / закрыть выпадающий список 9 языков. */

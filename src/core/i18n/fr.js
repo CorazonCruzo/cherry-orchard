@@ -28,6 +28,7 @@ export const fr = {
     navMoods: 'Lumière et météo',
     sound: 'Son',
     soundTitle: 'Son (touche M)',
+    soundPrompt: 'touchez l’écran pour entendre le jardin',
     hide: 'Masquer',
     hideTitle: 'Masquer le menu (touche H)',
     restore: 'Afficher le menu',

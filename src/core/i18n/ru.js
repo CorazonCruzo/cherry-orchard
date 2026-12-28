@@ -28,6 +28,7 @@ export const ru = {
     navMoods: 'Время и погода',
     sound: 'Звук',
     soundTitle: 'Звук (клавиша M)',
+    soundPrompt: 'коснитесь экрана, чтобы включить звук сада',
     hide: 'Скрыть',
     hideTitle: 'Скрыть меню (клавиша H)',
     restore: 'Показать меню',

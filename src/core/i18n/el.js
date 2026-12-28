@@ -28,6 +28,7 @@ export const el = {
     navMoods: 'Φως και καιρός',
     sound: 'Ήχος',
     soundTitle: 'Ήχος (πλήκτρο M)',
+    soundPrompt: 'αγγίξτε την οθόνη για να ακούσετε τον κήπο',
     hide: 'Απόκρυψη',
     hideTitle: 'Απόκρυψη μενού (πλήκτρο H)',
     restore: 'Εμφάνιση μενού',

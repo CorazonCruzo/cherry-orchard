@@ -28,6 +28,7 @@ export const de = {
     navMoods: 'Licht und Wetter',
     sound: 'Klang',
     soundTitle: 'Klang (Taste M)',
+    soundPrompt: 'tippe irgendwo, um den Garten zu hören',
     hide: 'Ausblenden',
     hideTitle: 'Menü ausblenden (Taste H)',
     restore: 'Menü zeigen',

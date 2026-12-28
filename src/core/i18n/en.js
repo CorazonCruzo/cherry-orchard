@@ -28,6 +28,7 @@ export const en = {
     navMoods: 'Light and weather',
     sound: 'Sound',
     soundTitle: 'Sound (key M)',
+    soundPrompt: 'touch anywhere to hear the orchard',
     hide: 'Hide',
     hideTitle: 'Hide controls (key H)',
     restore: 'Show controls',

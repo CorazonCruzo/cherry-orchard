@@ -28,6 +28,7 @@ export const zh = {
     navMoods: '天色与天气',
     sound: '声音',
     soundTitle: '声音（M 键）',
+    soundPrompt: '轻触屏幕，聆听果园之声',
     hide: '隐藏',
     hideTitle: '隐藏菜单（H 键）',
     restore: '显示菜单',

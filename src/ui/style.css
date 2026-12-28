@@ -93,6 +93,11 @@ button:focus-visible, input:focus-visible, a:focus-visible { outline: 1.5px soli
 .zone-pick .glyph { width: 16px; height: 16px; }
 .icon-btn { padding: .30rem .28rem; border-radius: 3px; }
 .icon-btn::after { bottom: -.04rem; }
+@keyframes sound-breath {
+  0%, 100% { color: var(--accent); background: rgba(122, 26, 38, .08); box-shadow: 0 0 0 0 rgba(122, 26, 38, .28); }
+  50% { color: var(--accent); background: rgba(122, 26, 38, .17); box-shadow: 0 0 0 5px rgba(122, 26, 38, 0); }
+}
+.icon-btn.sound-pending { color: var(--accent); background: rgba(122, 26, 38, .10); animation: sound-breath 2.6s ease-in-out infinite; }
 .lang-wrap { position: relative; display: inline-flex; align-items: center; }
 .lang-btn { display: inline-flex; align-items: center; gap: .26rem; font-size: .78rem; letter-spacing: .07em; padding: .22rem .40rem; border: 1px solid rgba(56, 41, 31, .22); border-radius: 3px; color: var(--ink); opacity: .82; transition: opacity .25s, border-color .25s, background .25s; }
 .lang-btn::after { display: none; }
@@ -184,4 +189,4 @@ input[type=range]::-moz-range-thumb { width: 10px; height: 10px; border: 0; bord
   .rite.on ~ .remark { bottom: 17.4rem; }
 }
 @media (max-height: 520px) { .moods { flex-direction: row; gap: .6rem; } .mood-pick .m-label { display: none; } .retro-keys { top: 4.2rem; } .bar { bottom: 1.45rem; } .colophon { bottom: .22rem; font-size: .68rem; } .group { padding: .4rem .8rem; } .rite, .horse-card { bottom: 4.8rem; } }
-@media (prefers-reduced-motion: reduce) { * { transition-duration: .01s !important; } }
+@media (prefers-reduced-motion: reduce) { * { transition-duration: .01s !important; } .icon-btn.sound-pending { animation: none; } }
