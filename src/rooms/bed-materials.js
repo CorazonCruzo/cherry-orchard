@@ -1,11 +1,41 @@
-// Карты цвета и рельефа используют одну развёртку. Размер раппорта батиста
-// и одеяла задан в метрах, у пледа весь путь от кромки до кромки занимает V=0…1.
+// Развёртка в метрах по ткани. На шёлке рельеф нитей совпадает с цветным узором.
 import * as THREE from 'three';
 import { rng, TAU } from '../core/util.js';
 import { phys, std } from '../render/shading.js';
 import { ANISO, canvas, tex } from '../world/textures.js';
 import { R } from './materials.js';
 import { AT, sheet_ } from './textures.js';
+
+const LINEN_REPEAT = .414;
+const linenMap = { file: 'bed-linen', repeat: [1 / LINEN_REPEAT, 1 / LINEN_REPEAT] };
+// Workbench читает первую UV-развёртку без нод Mapping. Экспортёр
+// применяет к ней ту же матрицу, что Texture.updateMatrix в Three.
+export const BED_MAPS = {
+  wood_bed: { file: 'wood-nursery-bed', repeat: [1, 2] },
+  toy_mohair: { file: 'toy-mohair', repeat: [1 / .124, 1 / .124] },
+  toy_linen: { file: 'toy-linen', repeat: [1 / .061, 1 / .061] },
+  cloth_bed: linenMap,
+  cloth_sprig: {
+    ...linenMap, sprig: 'bed-sprig', scale: [LINEN_REPEAT / .281, -LINEN_REPEAT / .187],
+    offset: [.59, .43], ground: '#b3c9c3', tint: '#a8b9a0',
+  },
+  cloth_quilt: {
+    file: 'bed-quilt', repeat: [1 / .335, 1 / .214], rotation: .52, origin: [.53, .08],
+  },
+  // Оттиск того же Canvas для Workbench.
+  book_bed: { file: 'bed-book', repeat: [1, 1] },
+};
+
+function bedMap(spec, suffix = '') {
+  const url = new URL('../../assets/' + spec.file + suffix + '.webp', import.meta.url);
+  const t = texture(url, suffix ? THREE.NoColorSpace : THREE.SRGBColorSpace,
+    spec.repeat);
+  if (spec.origin) {
+    t.rotation = spec.rotation;
+    t.offset.fromArray(spec.origin);
+  }
+  return t;
+}
 
 function texture(url, colorSpace, repeat, wrap = THREE.RepeatWrapping) {
   const t = new THREE.TextureLoader().load(url.href);
@@ -115,9 +145,9 @@ export function createBedMaterials() {
   // Метровый срез шириной полметра. У древесины и пор одна и та же
   // развёртка, в том числе на парных листах шпона и на точёных стойках.
   const wood = phys({
-    map: texture(new URL('../../assets/wood-nursery-bed.webp', import.meta.url), THREE.SRGBColorSpace, [1, 2]),
-    normalMap: texture(new URL('../../assets/wood-nursery-bed-n.webp', import.meta.url), THREE.NoColorSpace, [1, 2]),
-    roughnessMap: texture(new URL('../../assets/wood-nursery-bed-r.webp', import.meta.url), THREE.NoColorSpace, [1, 2]),
+    map: bedMap(BED_MAPS.wood_bed),
+    normalMap: bedMap(BED_MAPS.wood_bed, '-n'),
+    roughnessMap: bedMap(BED_MAPS.wood_bed, '-r'),
     normalScale: new THREE.Vector2(.34, .34), roughness: .95,
     clearcoat: .22, clearcoatRoughness: .34, vertexColors: true,
     // Нормируем на средний линейный цвет среза. Оттенок каждой детали
@@ -138,46 +168,49 @@ export function createBedMaterials() {
       outgoingLight += roomE(n) * RECIPROCAL_PI * mix(diffuseColor.rgb, vec3(.98, .84, .62), .35) * wax;
     }`,
   });
-  const mohair = [
-    texture(new URL('../../assets/toy-mohair.webp', import.meta.url), THREE.SRGBColorSpace, 1 / .124),
-    texture(new URL('../../assets/toy-mohair-n.webp', import.meta.url), THREE.NoColorSpace, 1 / .124),
-  ];
-  const flax = [
-    texture(new URL('../../assets/toy-linen.webp', import.meta.url), THREE.SRGBColorSpace, 1 / .061),
-    texture(new URL('../../assets/toy-linen-n.webp', import.meta.url), THREE.NoColorSpace, 1 / .061),
-  ];
-  const linen = [
-    texture(new URL('../../assets/bed-linen.webp', import.meta.url), THREE.SRGBColorSpace, 2),
-    texture(new URL('../../assets/bed-linen-n.webp', import.meta.url), THREE.NoColorSpace, 2),
-  ];
-  const quilt = [
-    texture(new URL('../../assets/bed-quilt.webp', import.meta.url), THREE.SRGBColorSpace, 1 / .58),
-    texture(new URL('../../assets/bed-quilt-n.webp', import.meta.url), THREE.NoColorSpace, 1 / .58),
-  ];
-  const wool = [
-    texture(new URL('../../assets/bed-throw.webp', import.meta.url), THREE.SRGBColorSpace, 1, THREE.ClampToEdgeWrapping),
-    texture(new URL('../../assets/bed-throw-n.webp', import.meta.url), THREE.NoColorSpace, 1, THREE.ClampToEdgeWrapping),
-  ];
-  const sprig = texture(new URL('../../assets/bed-sprig.webp', import.meta.url), THREE.SRGBColorSpace, 1, THREE.ClampToEdgeWrapping);
+  const pair = spec => [bedMap(spec), bedMap(spec, '-n')];
+  const mohair = pair(BED_MAPS.toy_mohair);
+  const flax = pair(BED_MAPS.toy_linen);
+  const linen = pair(BED_MAPS.cloth_bed);
+  const quilt = pair(BED_MAPS.cloth_quilt);
+  const sprigSpec = BED_MAPS.cloth_sprig;
+  const sprig = texture(new URL('../../assets/' + sprigSpec.sprig + '.webp', import.meta.url), THREE.SRGBColorSpace, 1, THREE.ClampToEdgeWrapping);
   const birds = texture(new URL('../../assets/nursery-art.webp', import.meta.url), THREE.SRGBColorSpace, 1, THREE.ClampToEdgeWrapping);
   const dolls = texture(new URL('../../assets/matryoshka.webp', import.meta.url), THREE.SRGBColorSpace, 1, THREE.ClampToEdgeWrapping);
 
-  // Одна программа для всех тканей. Вышивка остаётся в координатах
-  // наволочки, поверх её цвета и складок. Свет на ворсе берём из комнаты.
+  // На штофе уток букета отражает свет поперёк основы. Маску получаем
+  // из доли зелёного в отфильтрованном цвете до затенения вершинами.
+  const satin = /* glsl */`
+    // Верхний рассеянный свет окна даёт широкий отсвет на куполе.
+    vec3 windowLight = sun / max(length(sun), .0001);
+    vec3 h = geometryViewDir + mat3(viewMatrix) * normalize(windowLight + vec3(0., 1.35, 0.));
+    h /= max(length(h), .0001);
+    vec3 across = h - normal * dot(h, normal);
+    float warp = dot(across, tbn[0]), weft = dot(across, tbn[1]);
+    float stretch = mix(weft * weft, warp * warp, brocade);
+    // Длинные протяжки атласа дают более узкий блик, чем уток цветка.
+    float lobe = pow(saturate(dot(normal, h)), 7.) * exp(-mix(23., 14., brocade) * stretch);
+    vec3 tint = mix(diffuseColor.rgb, mix(vec3(1., .60, .33), vec3(1., .89, .67), brocade) * diffuseColor.r, .30 + .47 * brocade);
+    float sheen = (.08 + .46 * rim * rim + (1.32 - .38 * brocade) * lobe) * smoothstep(-.63, .46, facing);
+    outgoingLight += sky * tint * sheen * (1. - .65 * normalAA);
+  `;
+
   function fabric([map, normalMap], relief, gain, nap, embroidered = false) {
+    const silk = map === quilt[0];
     const material = std({
       map, normalMap, normalScale: new THREE.Vector2(relief, relief),
-      vertexColors: true, roughness: .9, side: THREE.DoubleSide,
+      vertexColors: true, roughness: silk ? .53 : .9, side: THREE.DoubleSide,
     }, {
       room: true, glow: { back: .28, fwd: .18, pow: 2.7 },
       uniforms: {
         uSprig: { value: embroidered }, tThread: { value: sprig },
-        uGround: { value: new THREE.Color('#91b0b0') },
+        // Фон оттиска вышивки отделяем от окрашенного льна наволочки.
+        uGround: { value: new THREE.Color(sprigSpec.ground) },
+        uSprigScale: { value: new THREE.Vector2(...sprigSpec.scale) },
+        uSprigOffset: { value: new THREE.Vector2(...sprigSpec.offset) },
         uClothGain: { value: gain }, uNap: { value: nap },
-        // Для тонкой саржи сдвигаем пороги фильтрации на один уровень mip.
-        uFilterArea: { value: map === wool[0] ? 4 : 1 },
       },
-      fPars: 'uniform bool uSprig; uniform sampler2D tThread; uniform vec3 uGround; uniform float uClothGain, uNap, uFilterArea;',
+      fPars: 'uniform bool uSprig; uniform sampler2D tThread; uniform vec3 uGround; uniform vec2 uSprigScale, uSprigOffset; uniform float uClothGain, uNap;',
       fEnd: /* glsl */`{
         vec3 sun = gR.yzw + gG.yzw + gB.yzw;
         float facing = dot(inverseTransformDirection(normal, viewMatrix), sun) / max(length(sun), .0001);
@@ -185,6 +218,7 @@ export function createBedMaterials() {
         vec3 sky = roomE(vec3(0.)) * RECIPROCAL_PI;
         outgoingLight += sky * diffuseColor.rgb * (vec3(.03, .08, .16)
           + .52 * smoothstep(-.36, .96, facing) + uNap * rim * rim);
+        ${silk ? satin : ''}
       }`,
     });
     // При уменьшении ткани расширяем область фильтрации цвета и нормали
@@ -195,20 +229,31 @@ export function createBedMaterials() {
         vec2 dx = dFdx(vMapUv), dy = dFdy(vMapUv);
         vec2 size = vec2(textureSize(map, 0));
         float area = abs(dx.x * dy.y - dx.y * dy.x) * size.x * size.y;
-        float footprint = 1. + .77 * smoothstep(1.55, 6., area * uFilterArea);
-        vec2 sx = dx * footprint, sy = dy * footprint;
-        diffuseColor *= textureGrad(map, vMapUv, sx, sy);
+        float footprint = 1. + .54 * smoothstep(1.55, 8., area);
+        vec4 cloth = textureGrad(map, vMapUv, dx * footprint, dy * footprint);
+        ${silk ? 'float brocade = smoothstep(.19, .69, cloth.g / max(.01, cloth.r));' : ''}
+        diffuseColor *= cloth;
         diffuseColor.rgb *= uClothGain;
+        ${silk ? 'diffuseColor.rgb *= mix(vec3(1., 1.03, .88), vec3(.91, .94, .98), brocade);' : ''}
         if (uSprig) {
-          vec2 p = vec2(.65, .39) + vMapUv * .5 * vec2(4.55, -6.825);
-          vec4 thread = texture2D(tThread, p);
+          vec2 scale = uSprigScale;
+          vec2 p = uSprigOffset + vMapUv * scale;
+          vec4 thread = textureGrad(tThread, p, dx * scale, dy * scale);
           diffuseColor.rgb *= mix(vec3(1.), thread.rgb / uGround, thread.a);
         }
       `;
-      const normal = /* glsl */`{
-        vec3 yarn = textureGrad(normalMap, vNormalMapUv, sx, sy).xyz * 2. - 1.;
+      // При уменьшении длина средней нормали падает. В таких местах
+      // смягчаем и блик, и рельеф. Второй порог страхует дальние ракурсы.
+      const normal = /* glsl */`
+        vec3 yarn = textureGrad(normalMap, vNormalMapUv, dx * footprint, dy * footprint).xyz * 2. - 1.;
+        float variance = max(0., 1. - dot(yarn, yarn));
+        float normalAA = max(smoothstep(.022, .22, variance), smoothstep(24., 370., area));
+        yarn.xy *= 1. - .62 * normalAA;
+        ${silk ? /* glsl */`
+          roughnessFactor += .28 * normalAA + mix(-.045, .08, brocade);
+        ` : ''}
         normal = normalize(tbn * vec3(yarn.xy * normalScale, yarn.z));
-      }`;
+      `;
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <map_fragment>', color)
         .replace('#include <normal_fragment_maps>', normal);
@@ -226,12 +271,9 @@ export function createBedMaterials() {
     toy_mohair: fabric(mohair, .65, 1.09, .83),
     toy_linen: fabric(flax, .65, 1.16, .31),
     book_bed: std({ map: fairyTaleSpread(), roughness: .81 }, { room: true }),
-    cloth_bed: fabric(linen, .88, 1.22, .22),
-    cloth_sprig: fabric(linen, .88, 1.22, .22, true),
-    cloth_quilt: fabric(quilt, .84, 1.16, .25),
-    bedThrow: fabric(wool, .92, 1.03, .42),
-    // Тот же ажур есть в сенях. Оттенок детского кружева задают вершины.
-    pillowLace: R.pillowLace,
+    cloth_bed: fabric(linen, .88, 1.24, .29),
+    cloth_sprig: fabric(linen, .88, 1.24, .29, true),
+    cloth_quilt: fabric(quilt, .93, .99, .19),
   };
 }
 

@@ -16,6 +16,7 @@ const CATALOG = [
   { id: 'Rocking_Horse',         label: 'Лошадка-качалка',     az: 0.72,  el: 0.22, motion: 'horse', note: 'Качается и подруливает (можно и стрелками ↑↓←→)' },
   { id: 'Cupboard',              label: 'Книжный шкаф',        az: 0.35,  el: 0.14, motion: null },
   { id: 'Bed',                   label: 'Резная кровать',      az: 2.35,  el: 0.30, motion: null },
+  { id: 'Bed_Quilt',             label: 'Пуховое одеяло',      az: 1.78,  el: 0.49, motion: null },
   { id: 'Bed_Toys',              label: 'Мишка, зайчик и сказки', az: 2.25, el: 0.34, motion: null },
   { id: 'Pillows',               label: 'Подушки',             az: 2.30,  el: 0.34, motion: null },
   { id: 'Chest_Of_Drawers',      label: 'Комод',               az: 1.15,  el: 0.22, motion: null },

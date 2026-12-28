@@ -1,18 +1,18 @@
 """
-Стабильная сборка сцены осмотра детской комнаты «Вишнёвого сада» в Blender 5.3 (Vulkan Asahi):
-- все 11 художественных текстур (книги sheet.png, лоскутное одеяло weave.png, кружево подушек и штор,
-  орех, дуб, лён, шёлковая грива, обои, ковёр, акварель усадьбы),
-- чистые ноды без nt.nodes.clear() и без перегрузки теневого пула Vulkan (0 утечек памяти, 0 вылетов!),
-- комната в центре (0, 0, 0), передние стены и потолок скрыты в 02_Room_Shell (открываются в 1 клик),
-- все 20 моделей видимы в 01_Furniture_and_Toys, включены стрелки перемещения.
+Осмотр детской комнаты «Вишнёвого сада» в Blender 5.3, Workbench Solid + Texture.
+Сохранённая камера смотрит на кровать. Панель nursery-viewer-panel.py
+применяет этот же ракурс к вьюпорту после запуска графического интерфейса.
 
 Использование:
+    node tools/export-nursery-blender.mjs
     ~/.local/bin/blender --background --python tools/open-nursery-blender.py
 """
 import os
 import sys
+import json
 import bpy
 import bmesh
+import numpy as np
 from mathutils import Vector
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -42,11 +42,16 @@ for col in list(bpy.data.collections):
 
 scene.unit_settings.system = 'METRIC'
 scene.unit_settings.scale_length = 1.0
-scene.view_settings.view_transform = (
-    'AgX' if 'AgX' in [i.identifier for i in scene.view_settings.bl_rna.properties['view_transform'].enum_items]
-    else 'Filmic'
-)
-scene.view_settings.exposure = -0.15
+scene.view_settings.view_transform = 'Standard'
+scene.render.engine = 'BLENDER_WORKBENCH'
+scene.display.shading.light = 'STUDIO'
+scene.display.shading.color_type = 'TEXTURE'
+scene.display.shading.show_cavity = False
+scene.display.shading.studio_light = 'studio.sl'
+scene.display.shading.show_specular_highlight = True
+scene.display.render_aa = '16'
+scene.render.resolution_x, scene.render.resolution_y = 1920, 1200
+scene.render.resolution_percentage = 100
 
 # Лёгкий пул теней EEVEE — защита от переполнения vk_texture_pool на Vulkan Asahi
 if hasattr(scene.eevee, 'shadow_pool_size'):
@@ -150,7 +155,9 @@ def split_walls_into_sides(walls_obj):
         shell_col.objects.link(new_obj)
         recenter_and_set_origin(new_obj, Vector((0, 0, 0)), center_z=False)
         new_obj.hide_select = True
-        if "Cutaway" in side_name:
+        # За изголовьем в рабочем ракурсе нужна южная стена. В общем
+        # виде панель снова убирает обе стены со стороны наблюдателя.
+        if side_name == "Wall_East_Cutaway":
             new_obj.hide_viewport = True
             new_obj.hide_render = True
         created.append(new_obj)
@@ -159,7 +166,7 @@ def split_walls_into_sides(walls_obj):
     return created
 
 
-CENTER_ORIGIN_NAMES = {"Nursery_Ceiling", "Wall_Pictures", "Curtains", "Nursery_Walls"}
+CENTER_ORIGIN_NAMES = {"Nursery_Ceiling", "Wall_Pictures", "Curtains", "Nursery_Walls", "Bed_Quilt"}
 SHELL_NAMES = {"Nursery_Floor", "Nursery_Ceiling", "Nursery_Walls"}
 
 walls_to_split = None
@@ -238,7 +245,11 @@ if os.path.exists(HORSE_GLB_PATH):
                 m.metallic = float(bsdf.inputs['Metallic'].default_value)
         print(f"=== Скульптурная лошадка GLB встроена в сцену ({len(horse_obj.data.polygons)} полигонов, {len(GLB_HORSE_MATS)} материалов) ===")
 
-# 4. Материалы: подключаем все 11 цветовых текстур БЕЗ nt.nodes.clear() (0 утечек памяти и 0 падений Vulkan!)
+# 4. Материалы. Масштаб и поворот цветных текстур кровати уже в UV файла OBJ.
+with open(os.path.join(OBJ_DIR, 'manifest.json'), encoding='utf-8') as f:
+    manifest = json.load(f)
+    BED_MAPS = manifest['bedMaps']
+
 img_cache = {}
 
 
@@ -298,6 +309,114 @@ def mul_tex_with_color(nt, tex_sock, base_col, factor=1.0, gain=1.0):
     return mix.outputs[2]
 
 
+# Байтовые изображения в Image.pixels хранят sRGB. Умножение
+# в шейдере Three выполняется в линейных значениях.
+def decode(v):
+    return np.where(v > .04045, ((v + .055) / 1.055)**2.4, v / 12.92)
+
+
+def linear_rgb(hex_color):
+    return decode(np.array(list(bytes.fromhex(hex_color.lstrip('#')))) / 255)
+
+
+def pixels(img):
+    w, h = img.size
+    data = np.empty(w * h * 4, dtype=np.float32)
+    img.pixels.foreach_get(data)
+    return data.reshape(h, w, 4)
+
+
+def linen_preview(linen, tint, sprig=None, spec=None):
+    """Workbench видит только одну активную карту, без цвета вершин.
+    Сводим слои в той же развёртке, с началом в центре думочки."""
+
+    def sample(axis):
+        n = linen.size[axis]
+        uv = (np.arange(n) + .5) / n
+        coord = spec['offset'][axis] + (uv - np.round(uv)) * spec['scale'][axis]
+        size = sprig.size[axis]
+        return np.clip(coord * size, 0, size - 1).astype(int)
+
+    name = linen.name + ' + ' + (sprig.name if sprig else ' '.join(f'{v:.2f}' for v in tint))
+    if name in bpy.data.images:
+        return bpy.data.images[name]
+    base = pixels(linen)
+    if not sprig:
+        # Для мелких акцентов сохраняем период, уменьшая только разрешение.
+        h, w, _ = base.shape
+        base = base.reshape(h // 2, 2, w // 2, 2, 4).mean(axis=(1, 3))
+    rgb = decode(base[:, :, :3]) * tint
+    if sprig:
+        thread = pixels(sprig)[np.ix_(sample(1), sample(0))]
+        alpha = thread[:, :, 3:]
+        rgb *= 1 - alpha + alpha * decode(thread[:, :, :3]) / linear_rgb(spec['ground'])
+    base[:, :, :3] = np.where(rgb <= .0031308, 12.92 * rgb, 1.055 * rgb**(1 / 2.4) - .055)
+    img = bpy.data.images.new(name, base.shape[1], base.shape[0], alpha=False)
+    img.pixels.foreach_set(base.ravel())
+    img.pack()
+    return img
+
+
+def bed_fabric(mat, nt, bsdf, bin_name):
+    spec = BED_MAPS[bin_name]
+
+    def image_node(filename, y, data=False):
+        img = load_image(filename + '.webp')
+        if not img:
+            raise FileNotFoundError(filename + '.webp')
+        if data:
+            img.colorspace_settings.name = 'Non-Color'
+        node = nt.nodes.new('ShaderNodeTexImage')
+        node.image = img
+        node.location = (-760, y)
+        return node
+
+    tex_node = image_node(spec['file'], 380)
+    color = tex_node.outputs['Color']
+    if bin_name == 'book_bed':
+        tex_node.extension = 'EXTEND'
+    else:
+        relief = image_node(spec['file'] + '-n', -10, data=True)
+        normal = nt.nodes.new('ShaderNodeNormalMap')
+        normal.location = (-380, -10)
+        normal.inputs['Strength'].default_value = {
+            'wood_bed': .34, 'toy_mohair': .65, 'toy_linen': .65, 'cloth_quilt': .93,
+        }.get(bin_name, .88)
+        nt.links.new(relief.outputs['Color'], normal.inputs['Color'])
+        nt.links.new(normal.outputs['Normal'], bsdf.inputs['Normal'])
+    if bin_name == 'wood_bed':
+        rough = image_node(spec['file'] + '-r', -400, data=True)
+        nt.links.new(rough.outputs['Color'], bsdf.inputs['Roughness'])
+        set_input(bsdf, 'Coat Weight', .22)
+    combined = None
+    if bin_name == 'cloth_sprig':
+        sprig = image_node(spec['sprig'], 810)
+        sprig.extension = 'EXTEND'
+        coords = make_uv(nt, (*spec['scale'], 1.0))
+        coords.node.inputs['Location'].default_value = (*spec['offset'], 0.0)
+        coords.node.location = (-1070, 810)
+        nt.links.new(coords, sprig.inputs['Vector'])
+        combined = linen_preview(tex_node.image, linear_rgb(spec['tint']) * 1.24, sprig.image, spec)
+    elif mat.name in manifest['bedTints']:
+        tint = np.array(manifest['bedTints'][mat.name])
+        # Сохраняем исходный файл у светлой простыни и неокрашенного льна.
+        if max(tint) < .42 or min(tint) < .65 * max(tint):
+            gain = 1.24 if bin_name == 'cloth_bed' else 1.16
+            combined = linen_preview(tex_node.image, tint * gain)
+    if combined:
+        tex_node = nt.nodes.new('ShaderNodeTexImage')
+        tex_node.location = (-400, 430)
+        tex_node.image = combined
+        color = tex_node.outputs['Color']
+    mat.roughness = {'cloth_quilt': .53, 'wood_bed': .43, 'book_bed': .81}.get(bin_name, .9)
+    set_input(bsdf, 'Roughness', mat.roughness)
+    nt.links.new(color, bsdf.inputs['Base Color'])
+    nt.nodes.active = tex_node
+
+
+quilt_trim = {m.name for m in bpy.data.objects['Bed_Quilt'].data.materials}
+
+
 IMG_SHEET       = load_image('sheet.png', baked=True)
 IMG_WEAVE       = load_image('weave.png', baked=True)
 IMG_BED_THROW   = load_image('bed-throw.png', baked=True)
@@ -316,14 +435,17 @@ for mat in bpy.data.materials:
         continue
     nt, bsdf = get_bsdf(mat)
     name = mat.name
-    bin_name = name.split('_')[0] if '_' in name else name
+    bin_name = name.rsplit('_', 1)[0]
     base_col = tuple(bsdf.inputs['Base Color'].default_value)
     # Цвет для стабильного режима Workbench (Solid + Texture) — чтобы все цветные детали
     # (попона, седло, барабан, кукла, полозья, латунь) выглядели ярко без EEVEE!
     mat.diffuse_color = (base_col[0], base_col[1], base_col[2], 1.0)
     mat.roughness = 0.45
 
-    if bin_name == 'print':
+    if bin_name in BED_MAPS:
+        bed_fabric(mat, nt, bsdf, bin_name)
+
+    elif bin_name == 'print':
         set_input(bsdf, 'Roughness', 0.62)
         if IMG_SHEET:
             t = nt.nodes.new('ShaderNodeTexImage')
@@ -349,6 +471,10 @@ for mat in bpy.data.materials:
 
     elif bin_name == 'cloth':
         set_input(bsdf, 'Roughness', 0.90)
+        # OBJ передаёт Kd в sRGB, а Workbench ждёт линейные значения.
+        if mat.name in quilt_trim:
+            mat.diffuse_color = (*linear_rgb(name.rsplit('_', 1)[1]), 1.0)
+            set_input(bsdf, 'Base Color', mat.diffuse_color)
         # Для светлого натурального льна (простыня, одеяло, белая подушка) показываем фактуру льна,
         # а для цветных тканей (мишка, селадоновая подушка, жилетка зайца, бант) не вешаем серый Image-нод,
         # чтобы Workbench (Solid + Texture) показывал их настоящий живой цвет!
@@ -525,14 +651,15 @@ add_area_light("Sun_Window_West", (-6.20, -2.20, 2.05), (-5.20, -4.80, 0.55), 95
 add_area_light("Studio_Fill_Top", (-4.35, -4.65, 3.60), (-4.35, -4.65, 0.30), 65.0, 3.8, 2.6, (0.96, 0.97, 1.00))
 
 # 6. Камера и 3D-вьюпорт
-view_eye = Vector((3.35, -3.55, 2.65))
-view_tgt = Vector((-0.55, 0.35, 0.90))
+view_eye = Vector((-5.20, -5.31, 1.535)) - ROOM_CENTER
+view_tgt = Vector((-6.62, -5.411, .572)) - ROOM_CENTER
 view_dir = view_tgt - view_eye
 view_quat = view_dir.to_track_quat('-Z', 'Y')
 view_dist = view_dir.length
 
 cam_data = bpy.data.cameras.new("Nursery_Camera")
-cam_data.lens = 35.0
+cam_data.lens = 34.0
+cam_data.dof.focus_distance = view_dist
 cam_data.clip_start = 0.05
 cam_data.clip_end = 100.0
 cam_obj = bpy.data.objects.new("Nursery_Camera", cam_data)
@@ -545,9 +672,11 @@ scene.camera = cam_obj
 # Не трогаем bpy.data.screens в --background режиме: в Blender 5.3 под Vulkan Asahi
 # изменённые в headless-режиме параметры VIEW_3D способны вызывать vk_texture_pool.cc:445 при открытии.
 bpy.ops.object.select_all(action='DESELECT')
-if "Rocking_Horse" in bpy.data.objects:
-    bpy.data.objects["Rocking_Horse"].select_set(True)
-    bpy.context.view_layer.objects.active = bpy.data.objects["Rocking_Horse"]
+quilt = bpy.data.objects["Bed_Quilt"]
+quilt.active_material_index = next(i for i, m in enumerate(quilt.data.materials)
+                                   if m.name.startswith("cloth_quilt_"))
+quilt.select_set(True)
+bpy.context.view_layer.objects.active = quilt
 
 bpy.context.preferences.filepaths.save_version = 0
 bpy.ops.wm.save_as_mainfile(filepath=BLEND_OUT)

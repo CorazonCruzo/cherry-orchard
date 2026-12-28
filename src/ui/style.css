@@ -8,36 +8,43 @@ html, body { height: 100%; overflow: hidden; background: #2a2018; color: var(--i
 #scene { background: #2a2018; position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; outline: none; cursor: grab; }
 #scene:active { cursor: grabbing; } #scene.can-touch { cursor: pointer; }
 
-/* Завеса-эмблема по синтезу ЗОРВЕД / Матюшина (Тетрадь III «Закрытые глаза», Таблица № 17, APCA −90):
-   Среда B = #3D395D (сумеречный фиалково-синий), Сцепляющий I = #564D98 (ультрамариново-сиреневый строго между средой и знаком),
-   Основной M = #F6F1E6 (кремово-белый вишнёвый цвет). Чистый SVG + GPU transform/opacity без растровой загрузки. */
-#veil { position: fixed; inset: 0; z-index: 9; overflow: hidden; display: grid; place-items: center; background: radial-gradient(72% 68% at 50% 45%, #46416c 0%, #3d395d 54%, #2c2845 100%); transition: opacity 1.7s cubic-bezier(.22, 1, .36, 1), visibility 0s 1.7s; }
+/* Завеса-фронтиспис «Ветка на полях» (портрет А. П. Чехова, Опиц 1902, изд. Маркса / Нива;
+   ЗОРВЕД, Тетрадь I, Таблица № 7: B=#B98E88 разбелён в бумагу #F6ECE0, I=#CEB3D2, M=#2D6960). */
+#veil { position: fixed; inset: 0; z-index: 9; overflow: hidden; isolation: isolate; user-select: none; background: #f6ece0; color: #302b29; font: 400 16px/1 "Old Standard TT", "Times New Roman", "Noto Serif JP", "Noto Serif SC", serif; transition: opacity 1.7s cubic-bezier(.22, 1, .36, 1), visibility 0s 1.7s; }
+#veil::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: radial-gradient(ellipse closest-corner, transparent 45%, #b98e8820 82%, #b98e8852 138%), url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='172' height='172'%3E%3Cfilter id='f'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.84' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .25 0 0 0 0 .08 0 0 0 0 .05 .56 0 0 0 -.22'/%3E%3C/filter%3E%3Cpath filter='url(%23f)' opacity='.45' d='M0 0h172v172H0z'/%3E%3C/svg%3E"); }
 #veil.gone { opacity: 0; visibility: hidden; pointer-events: none; }
-#veil.gone .veil-center { transform: translate3d(0, -10px, 0) scale(.985); }
+#veil.gone .veil-leaf { transform: translate3d(0, -10px, 0) scale(.985); }
 #veil.off { display: none; }
 
-.veil-center { display: flex; flex-direction: column; align-items: center; text-align: center; width: min(460px, 88vw); padding: 1.5rem 0; transition: transform 1.7s cubic-bezier(.22, 1, .36, 1); will-change: transform; }
-.veil-emblem { width: clamp(168px, 24vw, 224px); height: auto; overflow: visible; display: block; }
-.veil-dial { transform-box: view-box; transform-origin: 120px 120px; animation: zvDial 48s linear infinite; will-change: transform; }
-.veil-blossom { transform-box: view-box; transform-origin: 120px 120px; animation: zvBreathe 7.5s ease-in-out infinite; will-change: transform; }
-#veil-arc { transition: stroke-dashoffset .36s cubic-bezier(.22, 1, .36, 1); }
-
-.v-pet { transform-box: view-box; transform-origin: 120px 120px; opacity: .20; transition: opacity .52s cubic-bezier(.22, 1, .36, 1), transform .62s cubic-bezier(.22, 1, .36, 1); will-change: transform, opacity; }
-.v-pet-wash { fill-opacity: var(--pf, .22); stroke: url(#zv-rim); stroke-width: .78; stroke-linejoin: round; transition: fill-opacity .55s ease; }
-.v-pet-veil { fill-opacity: var(--pv, .12); stroke: none; transition: fill-opacity .55s ease; }
-.v-pet-vein { fill: none; stroke: #f6f1e6; stroke-opacity: .22; stroke-width: .58; stroke-linecap: round; }
-.veil-heart { transform-box: view-box; transform-origin: 120px 120px; opacity: .30; transition: opacity .5s ease, transform .6s cubic-bezier(.22, 1, .36, 1); }
-
-.veil-title { margin-top: 1.55rem; font-size: clamp(1.95rem, 3.6vw, 2.75rem); font-style: italic; font-weight: 400; letter-spacing: .04em; color: #f6f1e6; }
-.veil-meta { margin-top: .45rem; display: flex; align-items: baseline; justify-content: center; gap: .55rem; font-size: .96rem; letter-spacing: .03em; color: rgba(246, 241, 230, .74); min-height: 1.45em; }
-.veil-note { font-style: italic; }
-.veil-sep { color: #8c83c8; }
-.veil-pct { font-variant-numeric: tabular-nums; font-size: .86rem; letter-spacing: .08em; color: rgba(246, 241, 230, .62); min-width: 2.8em; text-align: left; }
-.veil-line { position: relative; display: block; width: min(13.5rem, 48vw); height: 1px; background: rgba(86, 77, 152, .65); margin-top: .85rem; overflow: hidden; }
-.veil-line b { display: block; height: 1px; width: 100%; transform-origin: left center; transform: scaleX(.03); will-change: transform; background: linear-gradient(90deg, #564d98 0%, #f6f1e6 86%, #e5c26a 100%); transition: transform .36s cubic-bezier(.22, 1, .36, 1); }
-
-@keyframes zvDial { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
-@keyframes zvBreathe { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.022); } }
+.veil-print { position: absolute; inset: 0; container-type: size; }
+.veil-leaf { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; flex-direction: column; text-align: center; padding-top: 2cqh; transition: transform 1.7s cubic-bezier(.22, 1, .36, 1); will-change: transform; }
+.veil-plate { flex: none; width: min(102cqw, 93cqh, 1160px); height: auto; aspect-ratio: 1360 / 736; mask-image: linear-gradient(to bottom, transparent, black 4%, black 96%, transparent), linear-gradient(to right, transparent, black 4%, black 96%, transparent); -webkit-mask-image: linear-gradient(to bottom, transparent, black 4%, black 96%, transparent), linear-gradient(to right, transparent, black 4%, black 96%, transparent); mask-composite: intersect; -webkit-mask-composite: source-in; }
+.veil-byline { display: flex; align-items: center; gap: 1.1em; margin: 2cqh 0 2.5cqh; color: #774139; font-size: clamp(12px, min(3.8cqw, 2.12cqh), 27px); letter-spacing: .21em; text-transform: uppercase; }
+.veil-byline::before, .veil-byline::after { content: ""; width: 3.1em; height: 4px; background-color: currentColor; clip-path: polygon(0 40%,35% 40%,50% 0,65% 40%,100% 40%,100% 60%,65% 60%,50% 100%,35% 60%,0 60%); }
+.veil-title { font-size: min(12.3cqw, 8.2cqh, 104px); line-height: 1.08; text-transform: uppercase; transform: scaleX(.76); font-weight: 700; white-space: nowrap; letter-spacing: .035em; color: #302b29; }
+html:lang(en) .veil-title, html:lang(de) .veil-title, html:lang(el) .veil-title { font-size: min(11.5cqw, 8.2cqh, 104px); }
+html:lang(es) .veil-title, html:lang(pt) .veil-title { font-size: min(7.8cqw, 7.2cqh, 88px); }
+html:lang(ja) .veil-title, html:lang(zh) .veil-title { font-family: var(--serif); transform: none; font-weight: 500; font-size: min(10.5cqw, 7.6cqh, 88px); letter-spacing: .16em; }
+html:lang(ja) .veil-byline, html:lang(zh) .veil-byline { font-family: var(--serif); letter-spacing: .14em; }
+.veil-folio { color: #234e46; display: flex; align-items: center; gap: .5em; margin: 2.9cqh 0 1.25cqh; font-size: clamp(18px, min(5.35cqw, 3.3cqh), 42px); }
+.veil-folio svg { width: 3.9em; height: .65em; fill: currentColor; }
+.veil-folio svg:last-child { transform: scaleX(-1); }
+.veil-pct { min-width: 2.65em; line-height: 1; padding-top: .12em; font-variant-numeric: tabular-nums; }
+.veil-note { min-height: 1.3em; max-width: 93%; color: #564038; font-style: italic; font-size: clamp(14px, min(5cqw, 2.65cqh), 32px); line-height: 1.3; }
+@container (aspect-ratio < 4/5) {
+  .veil-plate { width: min(136cqw, 91cqh); }
+  .veil-byline { margin: 3.6cqh 0 3cqh; }
+  .veil-folio { margin: 5cqh 0 1.55cqh; }
+}
+@container (aspect-ratio > 2/1) {
+  .veil-plate { width: 109cqh; }
+  .veil-title, html:lang(en) .veil-title, html:lang(de) .veil-title, html:lang(el) .veil-title { font-size: min(9.6cqh, 112px); }
+  .veil-folio { margin-top: 1.8cqh; }
+}
+@container (height < 380px) {
+  .veil-plate { width: min(107cqw, 79cqh); }
+  .veil-folio { margin-top: 2cqh; }
+}
 
 #ui { position: fixed; inset: 0; overflow: hidden; pointer-events: none; z-index: 20; }
 #ui > :not(.restore) { transition: opacity .65s ease; }
@@ -172,4 +179,4 @@ input[type=range]::-moz-range-thumb { width: 10px; height: 10px; border: 0; bord
   .rite.on ~ .remark { bottom: 16.5rem; }
 }
 @media (max-height: 520px) { .moods { flex-direction: row; gap: .6rem; } .mood-pick .m-label { display: none; } .retro-keys { top: 4.2rem; } .group { padding: .4rem .8rem; } .rite, .horse-card { bottom: 4.4rem; } }
-@media (prefers-reduced-motion: reduce) { * { transition-duration: .01s !important; } .veil-dial, .veil-blossom { animation: none !important; } }
+@media (prefers-reduced-motion: reduce) { * { transition-duration: .01s !important; } }

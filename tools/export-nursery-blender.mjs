@@ -30,6 +30,11 @@ fs.mkdirSync(OUT_DIR, { recursive: true });
 
 // Динамические импорты после регистрации резолвера 'three'
 const THREE = await import('three');
+const { BED_MAPS } = await import('../src/rooms/bed-materials.js');
+const bedUV = new Map();
+for (const [bin, { repeat, origin = [0, 0], rotation = 0 }] of Object.entries(BED_MAPS)) {
+  bedUV.set(bin, new THREE.Matrix3().setUvTransform(...origin, ...repeat, rotation, 0, 0));
+}
 const { Kit } = await import(pathToFileURL(path.join(ROOT, 'src/rooms/kit.js')).href);
 const { ROOMS } = await import(pathToFileURL(path.join(ROOT, 'src/rooms/plan.js')).href);
 const { buildShell } = await import(pathToFileURL(path.join(ROOT, 'src/rooms/shell.js')).href);
@@ -82,6 +87,7 @@ const BIN_STYLE = {
 };
 
 const materials = new Map();
+const bedTints = {};
 function registerMaterial(bin, linRgb) {
   const st = BIN_STYLE[bin] ?? { rgb: [0.82, 0.80, 0.76], ns: 40, d: 1.0 };
   const isWhite = linRgb[0] > 0.99 && linRgb[1] > 0.99 && linRgb[2] > 0.99;
@@ -104,6 +110,13 @@ function extractFromKit(kit) {
       const colAttr = geo.attributes.color;
       const linRgb = colAttr ? [colAttr.getX(0), colAttr.getY(0), colAttr.getZ(0)] : [1, 1, 1];
       const matKey = registerMaterial(bin, linRgb);
+      // Первая вершина нередко спрятана в глубокой тени шва. Для
+      // окрашенного льна Workbench нужен средний оттенок всего лоскута.
+      if (colAttr && (bin === 'cloth_bed' || bin === 'toy_linen')) {
+        const tint = new THREE.Vector3(), sample = new THREE.Vector3();
+        for (let i = 0; i < colAttr.count; i++) tint.add(sample.fromBufferAttribute(colAttr, i));
+        bedTints[matKey] = tint.divideScalar(colAttr.count).toArray();
+      }
       items.push({ bin, geo, matKey });
     }
   }
@@ -246,7 +259,10 @@ const objLines = [
 ];
 let vOff = 1, vtOff = 1, vnOff = 1;
 const fmt = n => (Math.abs(n) < 1e-6 ? '0' : n.toFixed(5));
-const manifest = { objects: [], minRockerWorldY: +minRockerY.toFixed(6), assetsDir: path.join(ROOT, 'assets') };
+const manifest = {
+  objects: [], minRockerWorldY: +minRockerY.toFixed(6), assetsDir: path.join(ROOT, 'assets'),
+  bedMaps: BED_MAPS, bedTints,
+};
 
 for (const obj of exportedObjects) {
   if (!obj.items.length) continue;
@@ -258,12 +274,11 @@ for (const obj of exportedObjects) {
   let minX = Infinity, minY = Infinity, minZ = Infinity;
   let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
 
-  for (const { geo, matKey } of sorted) {
+  for (const { geo, matKey, bin } of sorted) {
     if (!geo.attributes.normal) geo.computeVertexNormals();
     const pos = geo.attributes.position;
     const nor = geo.attributes.normal;
     const uv = geo.attributes.uv;
-    const col = geo.attributes.color;
     const nV = pos.count;
     const hasUv = !!uv;
 
@@ -276,8 +291,12 @@ for (const obj of exportedObjects) {
       if (bz < minZ) minZ = bz; if (bz > maxZ) maxZ = bz;
     }
     if (hasUv) {
+      // В Solid + Texture Blender обходит шейдер и читает UV прямо из сетки.
+      const transform = bedUV.get(bin), t = new THREE.Vector2();
       for (let i = 0; i < nV; i++) {
-        objLines.push(`vt ${fmt(uv.getX(i))} ${fmt(uv.getY(i))}`);
+        t.fromBufferAttribute(uv, i);
+        if (transform) t.applyMatrix3(transform);
+        objLines.push(`vt ${fmt(t.x)} ${fmt(t.y)}`);
       }
     }
     for (let i = 0; i < nV; i++) {

@@ -10,155 +10,31 @@
 <meta property="og:description" content="An interactive 3D turn-of-the-century Russian estate: carved veranda, singing Tula samovar, blossoming cherry orchard, and five sunlit rooms.">
 <meta property="og:url" content="https://cherry-orchard.chestnykh.net/">
 <meta property="og:image" content="https://cherry-orchard.chestnykh.net/docs/previews/showcase-veranda.webp">
-<meta name="theme-color" content="#3d395d">
+<meta name="theme-color" content="#f6ece0">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M17 4c-1 7-5 10-7 15M17 4c2 6 5 9 5 14' fill='none' stroke='%23586a34' stroke-width='1.6'/%3E%3Ccircle cx='10' cy='23' r='5.5' fill='%23701420'/%3E%3Ccircle cx='22' cy='22' r='5.5' fill='%23861a28'/%3E%3C/svg%3E">
+<link rel="preload" as="image" href="./assets/loader-chekhov.webp" fetchpriority="high">
+<link rel="preload" as="image" href="./assets/loader-flow.webp" fetchpriority="high">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+JP:wght@400;500&family=Noto+Serif+SC:wght@400;500&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Old+Standard+TT:ital,wght@0,400;0,700;1,400&family=Noto+Serif+JP:wght@400;500&family=Noto+Serif+SC:wght@400;500&display=swap">
 <link rel="stylesheet" href="./src/ui/style.css">
 <script type="importmap">{ "imports": { "three": "./vendor/three/three.module.js", "three/addons/": "./vendor/three/addons/" } }</script>
 </head>
 <body>
 <canvas id="scene" tabindex="0" aria-label="Interactive 3D scene: manor veranda and blossoming cherry orchard"></canvas>
 <div id="veil" role="status" aria-live="polite">
-  <div class="veil-center">
-    <svg class="veil-emblem" viewBox="0 0 240 240" width="232" height="232" aria-hidden="true">
-      <defs>
-        <!-- Сцепляющий цвет Матюшина (#564D98) строго между средой (#3D395D) и вуальным белым (#F6F1E6) -->
-        <radialGradient id="zv-couple" cx="50%" cy="50%" r="50%">
-          <stop offset="0%" stop-color="#564d98" stop-opacity=".62"/>
-          <stop offset="52%" stop-color="#564d98" stop-opacity=".22"/>
-          <stop offset="100%" stop-color="#3d395d" stop-opacity="0"/>
-        </radialGradient>
-        <!-- Акварельно-вуальные многослойные размывки лепестков (разная светлота и мягкая прозрачность к основанию) -->
-        <radialGradient id="zv-wash-a" cx="46%" cy="28%" r="72%">
-          <stop offset="0%" stop-color="#fbf7ef" stop-opacity=".66"/>
-          <stop offset="48%" stop-color="#f6f1e6" stop-opacity=".34"/>
-          <stop offset="84%" stop-color="#cfc8e8" stop-opacity=".14"/>
-          <stop offset="100%" stop-color="#564d98" stop-opacity=".04"/>
-        </radialGradient>
-        <radialGradient id="zv-wash-b" cx="56%" cy="32%" r="70%">
-          <stop offset="0%" stop-color="#f6f1e6" stop-opacity=".58"/>
-          <stop offset="52%" stop-color="#ede7dc" stop-opacity=".28"/>
-          <stop offset="86%" stop-color="#bdb5de" stop-opacity=".12"/>
-          <stop offset="100%" stop-color="#564d98" stop-opacity=".03"/>
-        </radialGradient>
-        <radialGradient id="zv-bloom" cx="50%" cy="36%" r="52%">
-          <stop offset="0%" stop-color="#fffdf8" stop-opacity=".42"/>
-          <stop offset="62%" stop-color="#f6f1e6" stop-opacity=".14"/>
-          <stop offset="100%" stop-color="#f6f1e6" stop-opacity="0"/>
-        </radialGradient>
-        <linearGradient id="zv-rim" x1="50%" y1="0%" x2="50%" y2="100%">
-          <stop offset="0%" stop-color="#f6f1e6" stop-opacity=".76"/>
-          <stop offset="68%" stop-color="#f6f1e6" stop-opacity=".32"/>
-          <stop offset="100%" stop-color="#9e95cc" stop-opacity=".08"/>
-        </linearGradient>
-        <radialGradient id="zv-core" cx="50%" cy="50%" r="50%">
-          <stop offset="0%" stop-color="#e5c26a" stop-opacity=".52"/>
-          <stop offset="45%" stop-color="#d8c08a" stop-opacity=".22"/>
-          <stop offset="100%" stop-color="#564d98" stop-opacity="0"/>
-        </radialGradient>
-      </defs>
-
-      <circle cx="120" cy="120" r="100" fill="url(#zv-couple)"/>
-      <g class="veil-dial">
-        <circle cx="120" cy="120" r="97" fill="none" stroke="#564d98" stroke-opacity=".46" stroke-width=".75" stroke-dasharray="1.5 8.5"/>
-        <g stroke="#f6f1e6" stroke-opacity=".30" stroke-width=".85" stroke-linecap="round">
-          <line x1="120" y1="18" x2="120" y2="23"/>
-          <line x1="120" y1="18" x2="120" y2="23" transform="rotate(72 120 120)"/>
-          <line x1="120" y1="18" x2="120" y2="23" transform="rotate(144 120 120)"/>
-          <line x1="120" y1="18" x2="120" y2="23" transform="rotate(216 120 120)"/>
-          <line x1="120" y1="18" x2="120" y2="23" transform="rotate(288 120 120)"/>
-        </g>
-      </g>
-      <circle cx="120" cy="120" r="85" fill="none" stroke="#564d98" stroke-opacity=".50" stroke-width=".85"/>
-      <circle id="veil-arc" cx="120" cy="120" r="85" fill="none" stroke="#f6f1e6" stroke-opacity=".78" stroke-width="1.05" stroke-linecap="round" stroke-dasharray="534.07" stroke-dashoffset="518" transform="rotate(-90 120 120)"/>
-
-      <!-- Пять разных живых лепестков русской вишни с акварельно-вуальным окрасом (естественная пятилепестковая геометрия) -->
-      <g class="veil-blossom" id="veil-blossom">
-        <!-- 1: верхний, чуть шире и мягко наклонён -->
-        <g transform="rotate(-2 120 120)">
-          <g class="v-pet" data-i="0">
-            <path class="v-pet-wash" fill="url(#zv-wash-a)" d="M119.5 113 C105 104, 92 84, 97 64 C101 51, 114 48, 120 53 C126 48, 138 51, 142 64 C147 83, 134 103, 120.5 113 Z"/>
-            <path class="v-pet-veil" fill="url(#zv-bloom)" d="M119.5 107 C109 98, 100 81, 104 66 C108 56, 117 56, 120 59 C124 55, 133 58, 135 67 C138 81, 129 98, 120 107 Z"/>
-            <path class="v-pet-vein" d="M119.5 110 C118.5 96, 118 79, 119 63 M119 94 C114 85, 110 77, 108 69 M119.5 91 C124 83, 128 75, 130 68"/>
-          </g>
-        </g>
-        <!-- 2: правый верхний, чуть более вытянутый и лёгкий -->
-        <g transform="rotate(70 120 120)">
-          <g class="v-pet" data-i="1">
-            <path class="v-pet-wash" fill="url(#zv-wash-b)" d="M120 113 C107 104, 96 85, 100 66 C104 52, 116 49, 122 54 C128 50, 139 54, 141 68 C144 86, 132 104, 120.5 113 Z"/>
-            <path class="v-pet-veil" fill="url(#zv-bloom)" d="M120 107 C110 99, 103 82, 106 68 C109 58, 118 57, 121 60 C126 57, 134 61, 135 70 C137 83, 129 99, 120 107 Z"/>
-            <path class="v-pet-vein" d="M120 110 C121 95, 121.5 79, 120.5 63 M120.5 94 C115 86, 112 78, 111 71 M121 90 C126 82, 130 76, 132 70"/>
-          </g>
-        </g>
-        <!-- 3: правый нижний, мягкий округлый край -->
-        <g transform="rotate(144 120 120)">
-          <g class="v-pet" data-i="2">
-            <path class="v-pet-wash" fill="url(#zv-wash-a)" d="M119.5 113 C104 105, 93 86, 98 67 C102 53, 115 51, 121 55 C127 51, 139 54, 143 66 C148 84, 134 104, 120.5 113 Z"/>
-            <path class="v-pet-veil" fill="url(#zv-bloom)" d="M119.5 107 C108 99, 100 84, 104 69 C108 59, 118 58, 121 61 C125 58, 134 61, 136 70 C139 83, 129 99, 120 107 Z"/>
-            <path class="v-pet-vein" d="M119.5 110 C119 95, 119.5 80, 120.5 65 M119 92 C114 84, 110 77, 108 71 M120 93 C125 86, 129 79, 132 72"/>
-          </g>
-        </g>
-        <!-- 4: левый нижний, чуть компактнее и нежно развёрнут -->
-        <g transform="rotate(217 120 120)">
-          <g class="v-pet" data-i="3">
-            <path class="v-pet-wash" fill="url(#zv-wash-b)" d="M120 113 C107 104, 95 86, 100 68 C104 55, 115 52, 120 56 C125 51, 136 53, 140 66 C145 83, 133 103, 120.5 113 Z"/>
-            <path class="v-pet-veil" fill="url(#zv-bloom)" d="M120 107 C110 99, 102 84, 106 70 C109 61, 117 60, 120 62 C124 59, 132 61, 134 70 C137 83, 129 98, 120 107 Z"/>
-            <path class="v-pet-vein" d="M120 110 C119.5 96, 119 81, 119.5 66 M119.5 95 C115 87, 111 80, 110 73 M120 92 C124 85, 128 78, 130 71"/>
-          </g>
-        </g>
-        <!-- 5: левый верхний, чуть шире и воздушнее -->
-        <g transform="rotate(289 120 120)">
-          <g class="v-pet" data-i="4">
-            <path class="v-pet-wash" fill="url(#zv-wash-a)" d="M120 113 C106 103, 93 83, 98 65 C102 52, 114 49, 120 54 C126 49, 137 52, 142 65 C147 84, 134 104, 120.5 113 Z"/>
-            <path class="v-pet-veil" fill="url(#zv-bloom)" d="M120 107 C109 98, 101 82, 105 68 C108 59, 117 58, 120 60 C124 58, 133 60, 135 69 C139 83, 130 98, 120 107 Z"/>
-            <path class="v-pet-vein" d="M120 110 C120.5 96, 121 80, 120 65 M120 93 C114 85, 110 78, 108 71 M120.5 94 C125 86, 129 78, 131 71"/>
-          </g>
-        </g>
-
-        <!-- Живая воздушная сердцевина: мягкое золотистое свечение нектарника и тонкие несимметричные тычинки -->
-        <g class="veil-heart" id="veil-heart">
-          <circle cx="120" cy="120" r="14" fill="url(#zv-core)"/>
-          <g fill="none" stroke="#e5c26a" stroke-opacity=".68" stroke-width=".7" stroke-linecap="round">
-            <path d="M120 120 Q117 109, 115 102"/>
-            <path d="M120 120 Q122 108, 125 101"/>
-            <path d="M120 120 Q129 112, 136 108"/>
-            <path d="M120 120 Q132 118, 139 119"/>
-            <path d="M120 120 Q130 126, 135 132"/>
-            <path d="M120 120 Q124 131, 126 138"/>
-            <path d="M120 120 Q117 130, 114 137"/>
-            <path d="M120 120 Q110 127, 104 131"/>
-            <path d="M120 120 Q108 120, 101 120"/>
-            <path d="M120 120 Q109 113, 104 107"/>
-            <path d="M120 120 Q120 111, 120 105"/>
-            <path d="M120 120 Q127 122, 131 126"/>
-          </g>
-          <g fill="#f1d791">
-            <circle cx="115" cy="101.5" r="1.45"/>
-            <circle cx="125.2" cy="100.8" r="1.65"/>
-            <circle cx="136.4" cy="107.8" r="1.35"/>
-            <circle cx="139.5" cy="119" r="1.55"/>
-            <circle cx="135.4" cy="132.4" r="1.4"/>
-            <circle cx="126.2" cy="138.4" r="1.5"/>
-            <circle cx="113.8" cy="137.4" r="1.35"/>
-            <circle cx="103.6" cy="131.3" r="1.55"/>
-            <circle cx="100.6" cy="120" r="1.4"/>
-            <circle cx="103.8" cy="106.8" r="1.6"/>
-            <circle cx="120" cy="104.6" r="1.25"/>
-            <circle cx="131.4" cy="126.2" r="1.2"/>
-          </g>
-          <circle cx="120" cy="120" r="2.2" fill="#e8cf86" fill-opacity=".82"/>
-        </g>
-      </g>
-    </svg>
-    <p class="veil-title">Cherry Orchard</p>
-    <div class="veil-meta">
-      <span class="veil-note" id="veil-note">gathering grass and blossom</span>
-      <span class="veil-sep" aria-hidden="true">·</span>
-      <span class="veil-pct" id="veil-pct">03%</span>
+  <div class="veil-print">
+    <div class="veil-leaf">
+      <canvas class="veil-plate" id="veil-plate" width="1360" height="736" role="img" aria-label="Anton Chekhov among cherry blossoms"></canvas>
+      <div class="veil-byline" id="veil-byline">Anton Chekhov</div>
+      <p class="veil-title">Cherry Orchard</p>
+      <div class="veil-folio">
+        <svg aria-hidden="true" viewBox="0 0 150 25"><path d="M0 12H68Q86 12 101 8Q123 2 130 12Q124 22 101 17Q86 13 68 13H0Z"/><path fill="#f6ece0" d="M84 12.5Q111 8 117 8Q129 9 125 13Q121 17 114 16Q101 14 84 12.5Z"/><path d="M109 12.5Q123 8 122 12.5Q123 17 109 12.5Z"/><circle cx="140" cy="12.5" r="6" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="140" cy="12.5" r="3"/></svg>
+        <span class="veil-pct" id="veil-pct">3&#8201;%</span>
+        <svg aria-hidden="true" viewBox="0 0 150 25"><path d="M0 12H68Q86 12 101 8Q123 2 130 12Q124 22 101 17Q86 13 68 13H0Z"/><path fill="#f6ece0" d="M84 12.5Q111 8 117 8Q129 9 125 13Q121 17 114 16Q101 14 84 12.5Z"/><path d="M109 12.5Q123 8 122 12.5Q123 17 109 12.5Z"/><circle cx="140" cy="12.5" r="6" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="140" cy="12.5" r="3"/></svg>
+      </div>
+      <div class="veil-note" id="veil-note">gathering blossom and meadow</div>
     </div>
-    <i class="veil-line"><b id="veil-bar"></b></i>
   </div>
 </div>
 <div id="ui"></div>

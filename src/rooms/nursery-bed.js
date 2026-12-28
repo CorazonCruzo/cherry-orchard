@@ -1,15 +1,15 @@
 // Дореволюционная резная деревянная детская кровать конца XIX века (в духе Абрамцева / Поленова / Мелихова),
-// пухлые подушки без центрального полюсного залома, натуральный текстиль в цветовой триаде Матюшина (Зорвед, IV тетрадь)
+// пухлые подушки, мареновый штоф, батист и небелёный лён
 // и тёплые игрушки эпохи на кровати: антикварный плюшевый мишка 1900-х, льняной зайчик и раскрытая книга сказок.
 import * as THREE from 'three';
 import { smooth } from '../core/util.js';
 import { occupy } from './plan.js';
 import { Kit, C, bar, fielded, clamp, onSheet, lathe, put, tube, sheet, sawn, V, TAU, lerp } from './kit.js';
 import { AT } from './textures.js';
-import { withBedMaterials } from './bed-materials.js';
+import { BED_MAPS, withBedMaterials } from './bed-materials.js';
+import { tuft } from './quilt.js';
 
 const PI = Math.PI;
-const LACE = C('#fff7e9', 1.09);
 
 // После поворота на PI сторона комнаты — это −X, изголовье — −Z.
 // Границы по плинтусам в локальных координатах: x < .540 и z > −.940.
@@ -230,13 +230,12 @@ function carvedMedallion(kit, x, y, z) {
 // Наволочку кроим от центра к шву. В каждом полотнище одна общая вершина
 // в середине, у шва оба полотнища сходятся на одном округлом контуре.
 function downPillow(k, center, angles, {
-  w, d, loft, lace, color, seed, segments, rings, back = false, embroidered = false,
+  w, d, loft, color, seed, segments, rings, back = false, embroidered = false,
 }) {
   const rotation = new THREE.Euler(...angles, 'YXZ');
-  function place(p, sag = 0) {
+  function place(p) {
     p.applyEuler(rotation).add(center);
-    p.y -= sag;
-    // Между думочками ткань поджата по косой, в том числе сам подзор.
+    // Между думочками ткань поджата по косой, вместе с кантом.
     if (!back) {
       const side = embroidered ? 1 : -1;
       const joint = .021 + .31 * (p.z + .407) + .12 * (p.y - .695);
@@ -336,40 +335,17 @@ function downPillow(k, center, angles, {
     k.add(embroidered && face > 0 ? 'cloth_sprig' : 'cloth_bed', g);
   }
 
-  // Подзор пришит по касательной к волнистому шву. К свободному краю
-  // кружево загибается вперёд, опадая собственным весом.
-  const normal = rim.map((_, i) => {
-    const t = rim[(i + 2) % segments].clone().sub(rim[(i + segments - 2) % segments]);
-    return V(t.z, 0, -t.x).normalize();
-  });
-  rim.push(rim[0]);
   const seam = rim.map(p => place(p.clone()));
-  const dist = [0];
-  for (let i = 1; i <= segments; i++) dist.push(dist[i - 1] + seam[i - 1].distanceTo(seam[i]));
-  const repeats = Math.round(dist[segments] / (5.1 * lace));
-  const ribbon = (a, b, rows) => sheet(segments, rows, (s, t, i) => {
-    const len = lerp(a, b, t), r = len / (lace + .007);
-    const n = normal[i % segments];
-    const curl = .32 * sin(TAU * 10 * s + seed + .59 * n.x)
-      + .21 * cos(TAU * 7 * s) - .31 * n.z + .12 * sin(TAU * 14 * s + 2 * r);
-    const p = rim[i].clone().addScaledVector(n, len * (1 - .041 * r));
-    p.y += len * r * (.41 + curl);
-    p.z += len * r * .132;
-    return place(p, .012 * r * r);
-  }, { uv: (s, t) => {
-    const length = dist[Math.round(s * segments)];
-    return a === 0 ? [length, t * b] : [length / dist[segments] * repeats, 1 - t];
-  } });
-  k.add('cloth_bed', tube(seam, .0036, 5, { closed: true, uvScale: [.021, 1] }), C(back ? '#cfb997' : '#eddbbb'));
-  k.add('cloth_bed', ribbon(0, .007, 1), C('#fbf5e9'));
-  k.add('pillowLace', ribbon(.007, .007 + lace, 3), LACE);
+  seam.push(seam[0]);
+  const piping = back ? '#dfcba9' : embroidered ? '#899879' : '#d4a98d';
+  k.add('cloth_bed', tube(seam, .0032, 5, { closed: true, uvScale: [.02, 1] }), C(piping));
 }
 
 // Положение опоры и отпечаток веса. Внутри контура ткань расправлена в
 // плоскость, снаружи переходит в свободные складки. Отдельно учитываем
 // лапы мишки и узкую ленту закладки, выходящую за край обложки.
-function support(x, z, y, yaw, halfW, back, front, margin = .034) {
-  const c = cos(yaw), s = sin(yaw);
+function support(x, z, y, yaw, halfW, back, front, margin = .034, tilt = 0) {
+  const c = cos(yaw), s = sin(yaw), slope = Math.tan(tilt);
   const local = (px, pz) => [(px - x) * c - (pz - z) * s, (px - x) * s + (pz - z) * c];
   function distance(px, pz) {
     const [u, v] = local(px, pz);
@@ -377,18 +353,18 @@ function support(x, z, y, yaw, halfW, back, front, margin = .034) {
     return Math.hypot(Math.max(0, a), Math.max(0, b)) + Math.min(0, Math.max(a, b));
   }
   return {
-    x, z, y, yaw, local, distance,
+    x, z, y, yaw, tilt, local, distance,
     press(px, pz, free) {
       // Одна ячейка запаса, чтобы и треугольники под самым краем
       // предмета целиком лежали в плоскости опоры.
-      return lerp(y, free, smooth(margin, margin + .084, distance(px, pz)));
+      return lerp(y - slope * (pz - z), free, smooth(margin, margin + .077, distance(px, pz)));
     },
   };
 }
 
 const bear = support(-.122, -.179, .593, -.78, .105, .072, .18);
-const bunny = support(.191, .178, .690, 1.85, .085, .119, .150, .023);
-const book = support(-.062, .56, .713, -.26, .154, .106, .141, .043);
+const bunny = support(.191, .178, .739, 1.85, .085, .119, .150, .023);
+const book = support(-.111, .617, .740, -.178, .154, .106, .141, .022, .059);
 
 function placeToy(k, seat, make) {
   const { x, y, z, yaw } = seat;
@@ -403,6 +379,7 @@ function placeToy(k, seat, make) {
   k.at([x, y, z], 0, () => {
     for (const [bin, list] of local.bins) for (const g of list) {
       g.translate(0, -bottom, 0);
+      if (seat.tilt) g.rotateX(seat.tilt);
       if (seat !== book) {
         // Плюш чуть сплющен под тяжестью туловища и на подошвах лап.
         const p = g.attributes.position;
@@ -416,282 +393,254 @@ function placeToy(k, seat, make) {
   });
 }
 
-// Купол перины продолжается вниз за царгу. Задняя половина примята
-// горкой подушек, передняя держит мишку в неглубокой ложбинке.
+// Ложбины под подушками и натяжение полотна от пяток к краю перины.
 function sheetHeight(x, z) {
   const crown = .049 * bell((x + .036) / .373);
-  const rise = .040 * smooth(-.51, -.12, z);
-  const turn = .016 * sin(11 * z + 4 * x) + .010 * cos(16 * x - 4 * z);
-  const tuck = .028 * smooth(.66, .838, abs(z)) + .059 * smooth(-.095, .036, z - foldZ(x));
-  const dimple = .036 * bell((z + .47 + .06 * x) / .21) * bell(x / .34);
+  const rise = .04 * smooth(-.51, -.12, z);
+  const turn = .014 * sin(11 * z + 4 * x) + .009 * cos(16 * x - 4 * z);
+  const tuck = .022 * smooth(.67, .826, abs(z)) + .061 * smooth(-.095, .036, z - foldZ(x));
+  const dimple = .045 * bell((z + .486 + .06 * x) / .21) * bell(x / .36);
   const cheek = .018 * bell((x + .341) / .091) * bell((z + .348) / .46);
   const pillow = .044 * bell((x + .191) / .171) * bell((z + .316) / .163);
-  const pinch = .019 * bell((x + .326 - .11 * sin(6 * z)) / .045) * bell((z + .4) / .28)
+  const pinch = .018 * bell((x + .326 - .11 * sin(6 * z)) / .045) * bell((z + .4) / .28)
     + .014 * bell((z + .17 + .17 * sin(x * 9)) / .04);
   return .565 + crown + rise + turn - tuck - dimple - pillow + cheek - pinch;
 }
 
+// Узкая впадина, рядом приподнятое плечо складки.
+function crease(d) {
+  return bell(d) - .54 * bell((d - 1.53) / 1.17);
+}
+
 function bottomSheet(k) {
-  k.add('cloth_bed', bar(.836, .136, 1.648, [0, .398, 0], [0, 0, 0], .03), C('#d4c4ac'));
-  const nx = 44, nz = 38;
+  k.add('cloth_bed', bar(.752, .081, 1.534, [0, .371, 0], [0, 0, 0], .025), C('#d4c4ac'));
+  const nx = 44, nz = 48;
+  // Уплотняем сетку на видимой стороне. Последние ряды продолжаются
+  // под одеялом, у каждого торца полотно уходит вниз за обвязку.
+  const across = u => lerp(-.554, .554, u * (.79 + .21 * u));
+  const along = v => v < .84 ? lerp(-.913, .158, v / .84) : lerp(.158, .913, (v - .84) / .16);
   const g = sheet(nx, nz, (u, v) => {
-    const s = lerp(-.69, .575, u);
-    // За отворотом достаточно нескольких широких полос до изножья.
-    const z = v <= .87 ? lerp(-.827, .2, v / .87) : lerp(.2, .817, (v - .87) / .13);
-    const near = s < 0, radius = near ? .179 : .108;
-    const a = clamp((abs(s) - .304) / (PI * .5 * radius)) * PI / 2;
-    const drop = Math.max(0, abs(s) - .304 - PI * .5 * radius);
-    const crease = z + .065 * sin(4 * s + .2) + .14 * drop;
-    const gather = .012 * sin(13 * z - .27) + .006 * sin(26 * z + 1.4)
-      - .018 * bell((crease + .49) / .039) - .013 * bell((crease + .28) / .042)
-      + .010 * bell((crease + .35) / .074);
-    const cheek = .012 * sin(2 * a) ** 2 * smooth(.09, -.119, z);
-    const pinch = bell((z + .64 - .17 * (s + .5)) / .045) + .82 * bell((z + .131 + .39 * (s + .5)) / .039);
-    // Защип расправляется на деревянном валике царги (его край на x = −.465).
-    const width = Math.max(near ? .170 : 0, radius + gather + cheek - .015 * pinch);
-    const x = Math.sign(s) * (Math.min(.304, abs(s)) + sin(a) * width);
-    const side = .451 + gather - drop * (.92 + .092 * sin(10 * z));
-    const y = lerp(side, sheetHeight(x, z), cos(a)) - .012 * pinch * sin(2 * a);
+    const s = across(u), r = along(v);
+    const a = clamp((abs(s) - .306) / .164) * PI / 2;
+    const down = Math.max(0, abs(s) - .47);
+    const end = smooth(.761, .913, abs(r));
+    const z = Math.sign(r) * (Math.min(.755, abs(r)) + .073 * sin(clamp((abs(r) - .755) / .119) * PI / 2) - .008 * end);
+    const side = smooth(.205, .365, abs(s));
+    const tension = .018 * crease((z + .648 - .55 * (s + .4)) / .038)
+      + .014 * crease((z + .427 + .38 * (s + .34)) / .035)
+      + .014 * crease((z + .305 - .51 * (s + .391)) / .032)
+      + .010 * crease((z + .126 + .47 * (s + .46)) / .024);
+    const gather = .006 * sin(17 * z + 3 * s) + .004 * cos(34 * z - 7 * s) - tension;
+    // Внутренняя кромка калёвки на |x| = .427. Ниже плеча лён
+    // подворачивается под перину, оставляя открытым даже верхний валик.
+    const tuck = smooth(.017, .088, down);
+    const width = .108 + .011 * Math.tanh(gather / .011) - .013 * tuck - .013 * end;
+    const x = Math.sign(s) * (Math.min(.306, abs(s)) + sin(a) * width);
+    const high = sheetHeight(x, z) - side * tension;
+    const low = .457 + gather * .53 - down - .007 * tuck;
+    const y = lerp(lerp(low, high, cos(a)), .381, end);
     return V(x, bear.press(x, z, y), z);
-  }, { uv: (u, v) => [1.265 * u, 1.18 * v] });
-  shaded(g, C('#fff9ee'), (i, p) => {
+  }, { uv: (u, v) => [across(u), along(v)] });
+  shaded(g, C('#f5ecd8'), (i, p) => {
     const x = p.getX(i), z = p.getZ(i);
     const [u, v] = bear.local(x, z);
-    // Бёдра лежат ближе к корпусу, к пяткам ноги слегка расходятся.
     const leg = abs(u) - .044 - .248 * v;
     const shadow = 1.07 * bell(u / .093) * bell((v + .008) / .085)
       + .88 * bell(leg / .04) * bell((v - .106) / .094)
       + .52 * bell(leg / .031) * bell((v - .155) / .03);
-    const pillows = .83 * bell((abs(x) - .168) / .195) * bell((z + .389) / .15)
-      + .69 * bell(x / .356) * bell((z + .628) / .109);
-    const under = .45 * smooth(-.154, -.038, z - foldZ(x));
-    const side = smooth(.305, .466, abs(x));
-    const folds = side * (.139 * sin(13 * z - .27) + .071 * sin(26 * z + 1.4)
-      - .23 * bell((z + .45) / .052) - .17 * bell((z + .24) / .047));
-    const light = .165 * g.attributes.normal.getY(i) + folds;
-    return Math.max(.134, .975 + light - shadow - pillows - under - .143 * smooth(.531, .37, p.getY(i)));
+    // У прислонённых к спинке подушек узкая тень под нижним швом
+    // переходит в рассеянную полутень под нависающими уголками.
+    const pillows = .84 * bell((abs(x) - .182) / .195) * bell((z + .389) / .15)
+      + .73 * bell(x / .381) * bell((z + .628) / .109)
+      + .45 * bell((x + .306) / .068) * (bell((z + .571) / .059) + bell((z + .373) / .094));
+    const under = .46 * smooth(-.123, -.002, z - foldZ(x));
+    const n = g.attributes.normal;
+    const light = .156 * n.getY(i) + .12 * n.getZ(i) - .075 * n.getX(i);
+    return Math.max(.134, .971 + light - shadow - pillows - under - .31 * smooth(.481, .391, p.getY(i)));
   });
-  const hem = sheet(nz, 2, (s, t, i) => {
-    const p = V().fromBufferAttribute(g.attributes.position, (nx + 1) * i);
-    return p.add(V(-(.006 + .005 * sin(39 * p.z)) * t, -(.048 + .004 * cos(p.z * 38)) * t, 0));
-  }, { uv: (s, t) => [5.1 * s, 1 - t] });
   k.add('cloth_bed', g);
-  k.add('pillowLace', hem, LACE);
 }
 
-// s — расстояние по ткани поперёк кровати. У изголовья ближайший
-// угол откинут сильнее, к стене одеяло доходит почти до подушек.
+// s — длина по ткани поперёк кровати. Ближний угол отвернулся к мишке.
 function foldZ(s) {
-  return .116 - .276 * smooth(-.154, .209, s) - .245 * smooth(-.238, -.602, s)
-    + .026 * bell((s + .218) / .115) + .013 * sin(13 * s + .72);
+  return .096 - .296 * smooth(-.171, .158, s) - .289 * smooth(-.235, -.624, s)
+    + .021 * bell((s + .211) / .091) + .013 * sin(14 * s + .72) - .017 * sin(6 * s);
 }
 
-function throwStart(s) {
-  return .329 + .06 * smooth(-.118, .21, s) + .032 * bell((s + .19) / .133)
-    - .106 * smooth(-.306, -.82, s) + .013 * sin(9 * s + .55) + .008 * cos(14 * s - .67);
-}
-
-// Те же четыре ромба на 58 см, что и на карте мателассе.
-// Сетка даёт только высоту пуховых карманов, стежки оставлены карте.
+// Ручная пиковка с шагом 32 × 33 см. Округлое примятие пуха
+// целиком задаёт сетка, вплоть до плавного перехода в гладкий атлас.
 function quilting(s, z) {
-  const k = PI * 4 / .58;
-  return Math.sqrt(abs(sin(k * (s + z)) * sin(k * (s - z))));
+  const { x, y, phase } = tuft(s / 2, z / 1.8);
+  const r = Math.hypot(2 * x, 1.8 * y);
+  return (.0053 + .0004 * sin(phase)) * bell(r / .028) * smooth(.082, .059, r);
 }
 
-// Нормаль к плавной дуге плеча определяет направление толщины ткани.
-// За перегибом и одеяло, и шаль падают под собственным весом.
-function drape(s, z, extra = 0, layer = 'quilt') {
-  const near = s < 0, r = near ? .196 : .139;
-  const a = clamp((abs(s) - .304) / (r * PI * .5)) * PI / 2;
-  const drop = Math.max(0, abs(s) - .304 - r * PI * .5);
-  const shoulder = cos(a);
-  const crown = .038 * bell((s + .067) / .346);
-  const billow = .012 * sin(9 * s + 7 * z) + .008 * sin(13 * z - 5 * s)
-    + .015 * bell((s + .292 + .043 * sin(z * 8)) / .098);
-  const q = layer === 'quilt'
-    ? .014 * (quilting(s, z) - .48) * smooth(.057, -.024, z - throwStart(s)) : 0;
-  const edge = .039 * smooth(.126, 0, z - foldZ(s)) + .054 * smooth(.705, .833, z);
-  const fall = .009 * sin(10 * z + .38) + .005 * cos(19 * z - .19);
-  const x = Math.sign(s) * (Math.min(.304, abs(s)) + sin(a) * (r + fall + .48 * q));
-  let y = lerp(.508 + fall, .672 + crown + billow + q - edge, shoulder)
-    - drop * (.94 + .053 * sin(z * 10 + .7));
-  // Под книгой между переплётом и одеялом остаётся слой шерсти.
-  if (layer !== 'roll') {
-    y = book.press(x, z, y) - .018 * smooth(.125, .049, book.distance(x, z));
-    y = bunny.press(x, z, y);
+function drape(s, z, extra = 0) {
+  const near = s < 0, r = near ? .234 : .162;
+  const arc = abs(s) - .286;
+  const a = clamp(arc / (r * PI * .5)) * PI / 2;
+  const drop = Math.max(0, arc - r * PI * .5);
+  const inset = z - foldZ(s);
+  const edge = .077 * smooth(.163, 0, inset) + .093 * smooth(.707, .844, z);
+  const crown = .048 * bell((s + .087) / .344);
+  // Пух поднимается разновеликими волнами. Продольная складка
+  // расходится к изножью там, где перина примята книгой.
+  const shoulder = .032 * bell((s + .297 + .048 * sin(9 * z)) / .125)
+    - .016 * crease((s + .207 - .083 * sin(5 * z)) / .058) * bell((z - .328) / .227);
+  const billow = .018 * sin(8 * s + 7 * z) + .012 * sin(15 * z - 4 * s)
+    + .009 * cos(21 * s + 6 * z + sin(15 * z)) + shoulder;
+  const free = smooth(.095, .203, inset) * smooth(.821, .749, z);
+  const q = quilting(s, z) * free * smooth(.82, .768, -s) * smooth(.575, .47, s);
+  // В свесе глубина складок нарастает от плеча. Отдельные защипы
+  // расправляются на разной высоте, понизу остаются широкие фалды.
+  const fall = smooth(.249, .789, -s), t = s + .581;
+  const folds = .032 * crease((z - .041 + .52 * t + .019 * sin(15 * t)) / (.031 + .026 * fall))
+    + .025 * crease((z - .287 - .28 * t + .023 * sin(10 * t)) / (.034 + .013 * fall))
+    + .039 * crease((z - .539 - .48 * t + .016 * cos(12 * t)) / (.027 + .028 * fall))
+    + .019 * crease((z - .711 + .29 * t) / .035) * bell(t / .19);
+  const puff = .011 * cos(24 * z + 6 * s + sin(12 * s)) + .012 * sin(15 * s - 4 * z)
+    + .015 * bell((s + .58 + .063 * sin(13 * z)) / .103);
+  const gather = fall * (.019 + .013 * sin(16 * z + 3 * s) - .78 * folds)
+    + free * puff * smooth(.225, .396, -s);
+  const rise = .056 * smooth(.55, .824, z) + .045 * bell((z + .178) / .132)
+    - .036 * bell((z - .347) / .247) + .011 * sin(15 * z + .72);
+  const roll = .033 * smooth(.758, .829, -s);
+  let width = Math.min(.286, abs(s)) + sin(a) * (r + gather - roll);
+  // Вдоль царги ватный борт мягко ложится на внешнюю сторону дерева.
+  if (near && width < .504) {
+    width = lerp(width, .486 + .018 * exp((width - .504) / .018), smooth(.545, .638, -s));
   }
-  return V(x + Math.sign(s) * sin(a) * extra, y + shoulder * extra, z);
+  let y = lerp(.478 + .29 * gather, .706 + crown + billow - edge, cos(a))
+    - drop - cos(a) * q + rise * fall * fall - .31 * folds * bell((s + .456) / .145);
+  const x = Math.sign(s) * width;
+  // Боковая утяжка не должна сдвигать край опоры под зайцем.
+  y = bunny.press(x, z, book.press(x, z, y));
+  return V(x + Math.sign(s) * sin(a) * (extra - q), y + cos(a) * extra, z);
 }
 
 function duvet(k) {
-  const nx = 60, nz = 38;
-  const width = u => lerp(-.833, .584, u);
+  const nx = 128, nz = 84;
+  const width = u => lerp(-.820, .574, u);
+  const spread = s => .139 + .021 * sin(12 * s + .39) + .009 * cos(26 * s)
+    + .012 * bell((s + .694) / .058) - .036 * smooth(.24, .57, s);
   const coords = (u, v) => {
     const s = width(u);
-    // Под пледом оставляем более редкую сетку.
-    return [s, lerp(foldZ(s), .819, v * (.73 + .27 * v))];
+    const z = lerp(foldZ(s), .816, v);
+    return [s, z];
   };
   const g = sheet(nx, nz, (u, v) => drape(...coords(u, v)), { uv: coords });
-  shaded(g, C('#fff4de'), (i, p, uv) => {
+  shaded(g, C('#ffffff'), (i, p, uv) => {
     const s = uv.getX(i), z = uv.getY(i);
     const [u, v] = bunny.local(p.getX(i), z);
     const shadow = .91 * bell(u / .06) * bell((v - .018) / .092)
       + .4 * bell(u / .055) * bell((v + .064) / .047)
       + .73 * bell((abs(u + .006) - .045) / .026) * bell((v + .084) / .043)
       + .77 * bell((abs(u) - .052) / .031) * bell((v - .108) / .049);
-    const turned = .55 * smooth(.21, .112, z - foldZ(s));
-    const throwShade = .56 * smooth(-.08, -.012, z - throwStart(s));
-    const light = .102 * g.attributes.normal.getY(i) - .096 * smooth(.46, .31, p.getY(i));
-    return Math.max(.166, .952 + light + .132 * quilting(s, z) - shadow - turned - throwShade);
+    const turned = .55 * smooth(.045, -.006, z - foldZ(s) - spread(s));
+    const cover = .81 * smooth(.036, -.006, book.distance(p.getX(i), z));
+    const n = g.attributes.normal;
+    const light = .132 * n.getY(i) + .11 * n.getZ(i) - .079 * smooth(.46, .31, p.getY(i));
+    return Math.max(.12, .965 + light - shadow - turned - cover);
   });
 
-  const border = sheet(nz, 4, (u, v, i) => {
-    const p = V().fromBufferAttribute(g.attributes.position, i * (nx + 1));
-    return p.add(V(.010 * (1 - cos(PI * v)), -.016 * sin(PI * v), 0));
-  }, { uv: (u, v) => [u, .08 * v] });
-  const end = sheet(nx, 4, (u, v, i) => {
-    const p = V().fromBufferAttribute(g.attributes.position, nz * (nx + 1) + i);
-    const drop = p.x > 0 ? smooth(.50, .375, p.x) : smooth(.52, .40, -p.x);
-    const corner = p.x > 0 ? -.052 * smooth(.35, .432, p.x) : .021 * (1 - drop);
-    return p.add(V(corner * v,
-      -.181 * v * drop, .012 * sin(PI * v) - .036 * v * v));
-  }, { uv: (u, v) => [width(u), .16 * v] });
+  // Изнанка примята к перине. У края она огибает царгу изнутри
+  // свеса. Здесь достаточно одного звена на четыре лицевых.
+  const back = sheet(nx / 4, nz / 4, (u, v) => {
+    const [s, z] = coords(1 - u, v);
+    const outer = drape(s, z);
+    const turn = smooth(.295, .63, abs(s));
+    const drop = smooth(.598, .82, -s);
+    const x = lerp(outer.x, s < 0 ? -.469 : .412, turn);
+    const base = bear.press(x, z, sheetHeight(x, z));
+    const y = lerp(lerp(base, .427, turn), outer.y - .006, drop);
+    return V(x, Math.min(y, outer.y - .009 * (1 - turn)), z);
+  }, { uv: (u, v) => coords(1 - u, v) });
+
+  // Обе кромки замыкаются на изнанку. Узкий двойной рубчик на
+  // нижнем сгибе ловит свет, вдоль торцов кант уходит за спинку.
+  function binding(n, along, lip, covered = false) {
+    const stages = [0, .09, .18, .33, .53, .74, 1];
+    const edge = sheet(n, stages.length - 1, (u, v, i, j) => {
+      const [a, b] = along(i / n);
+      const p = V().fromBufferAttribute(g.attributes.position, Math.round(b * nz) * (nx + 1) + Math.round(a * nx));
+      const under = t => {
+        const [x, y] = along(t * 4 / n);
+        return V().fromBufferAttribute(back.attributes.position, Math.round(y * nz / 4) * (nx / 4 + 1) + Math.round((1 - x) * nx / 4));
+      };
+      const lo = Math.floor(i / 4), hi = Math.ceil(i / 4);
+      const inside = under(lo).lerp(under(hi), i / 4 - lo);
+      return p.lerp(inside, stages[j]).addScaledVector(lip, sin(PI * stages[j]) * smooth(0, .04, Math.min(u, 1 - u)));
+    }, { uv: (u, v) => [u, .07 * v] });
+    if (covered) k.add('cloth_bed', edge, C('#cec1ab'));
+    else k.add('cloth', shaded(edge, C('#893822'), i => [1, 1.87, .63, 1.14, 1.29, .77, .46][Math.floor(i / (n + 1))]));
+  }
+  binding(nz, t => [0, t], V(-.013, -.016, 0));
+  binding(nx, t => [1 - t, 0], V(0, 0, -.009), true);
+  binding(nz, t => [1, 1 - t], V(.009, 0, 0));
+  binding(nx, t => [t, 1], V(0, 0, .01));
+  const welt = [];
+  for (let j = 0; j <= nz; j++) {
+    const p = V().fromBufferAttribute(g.attributes.position, j * (nx + 1));
+    welt.push(p.add(V(-.0008, -.001, 0)));
+  }
+  k.add('cloth', tube(welt, .0024, 6, { uvScale: [.016, 1] }), C('#b66744'));
+  // Kit.add переносит вершины в мировые координаты. Обе сетки нужны
+  // в локальных координатах до завершения всех четырёх сторон канта.
+  k.add('cloth', back, C('#823824'));
   k.add('cloth_quilt', g);
-  k.add('cloth_bed', [border, end], C('#e7d7be'));
 
-  // Полукруглый сгиб переходит в отворот, его лёгкий край опускается
-  // на стёжку. Только у самой царги толщина пухового валика уменьшается.
-  function turn(s, t) {
-    const a = Math.min(1, t / .5) * PI;
-    const v = Math.max(0, 2 * t - 1);
-    const corner = bell((s + .319) / .112);
-    const side = smooth(.35, .632, abs(s));
-    const wave = .009 * sin(s * 20 + .13) + .006 * sin(s * 11 - .24);
-    const gather = bell((s + .483 - .082 * t) / .043) + .78 * bell((s + .135 + .076 * t) / .038)
-      + .7 * bell((s - .187 + .052 * t) / .047);
-    const radius = .077 + .015 * corner + wave - .039 * side - .017 * gather;
-    const start = foldZ(s);
-    const spread = .114 + wave + .009 * sin(s * 28) + .014 * corner - .009 * gather;
-    const z = start - radius * sin(a) + v * spread;
-    const p = drape(s, start, .009 - radius * cos(a), 'roll');
-    p.z = z;
-    if (v === 0) return p;
-    const lap = .025 * bell((v - .32) / .42) + .014 * corner + .007 * sin(30 * s - v * 3);
-    const lift = .011 + (.018 + lap - .018 * gather) * smooth(1.56, .63, v)
-      + .005 * sin(46 * s + v) * smooth(1, 1.56, v);
-    return p.lerp(drape(s, z, lift, 'lap'), smooth(0, .93, v));
-  }
-  const strip = (a, b, rows, bin, color, repeats = 1) => {
-    const g = sheet(76, rows, (u, v) => turn(width(u), lerp(a, b, v)), {
-      uv: (u, v) => bin === 'pillowLace' ? [repeats * u, 1 - v] : [width(u), .43 * lerp(a, b, v)],
-    });
-    shaded(g, C(color), (i, p, uv) => {
-      if (bin === 'pillowLace') return 1.08 + .062 * g.attributes.normal.getY(i);
-      const t = uv.getY(i) / .43;
-      const s = uv.getX(i), fall = smooth(-.31, -.8, s);
-      const crease = .25 * bell((s + .483 - .082 * t) / .046) + .175 * bell((s + .135 + .076 * t) / .039)
-        + .14 * bell((s - .187 + .052 * t) / .054);
-      return .46 + .66 * smooth(.05, .5, t) - .11 * smooth(.8, 1, t)
-        + .11 * g.attributes.normal.getY(i) - crease - .185 * fall;
-    });
-    k.add(bin, g);
-  };
-  strip(0, .92, 17, 'cloth_bed', '#fffaf1');
-  strip(.92, .934, 1, 'cloth_bed', '#829f9d');
-  strip(.934, .966, 1, 'cloth_bed', '#fffbee');
-  strip(.966, .972, 1, 'cloth_bed', '#b67d73');
-  strip(.972, 1, 1, 'cloth_bed', '#fff9ed');
-  strip(1, 1.24, 3, 'pillowLace', '#fff7e9', 5.6);
-}
-
-// Один непрерывный лист. Первые шесть рядов огибают сгиб, последние
-// три подворачиваются у изножья. На свесе складки расходятся веером.
-function woolThrow(k) {
-  const nx = 58, nz = 40, foldRows = 6, hemRows = 3;
-  const flatRows = nz - foldRows - hemRows;
-  function point(u, v) {
-    const row = v * nz;
-    const a = PI * Math.min(1, row / foldRows);
-    const t = clamp((row - foldRows) / flatRows);
-    const b = PI * clamp(1 + (row - nz) / hemRows);
-    const hem = -.91 + .055 * t - .019 * sin(t * 6 + .42) + .009 * sin(t * 13);
-    const s = lerp(hem, .514 - .02 * sin(5 * t), u);
-    const fall = smooth(-.27, -.666, s);
-    const puff = .5 + .5 * sin(12 * s + .9);
-    const radius = .022 + .009 * puff + .008 * fall;
-    const start = throwStart(s);
-    const end = .782 + .016 * sin(7 * s - .46) + .012 * fall;
-    const z = lerp(start, end, t) - radius * sin(a) + .016 * sin(b);
-    const bias = t + .078 * sin(6 * s + .5) + .037 * sin(11 * s + 1.2) - .082 * fall;
-    const crest = .039 * bell((bias - .29) / .141) + .028 * bell((bias - .79) / .15)
-      - .009 * bell((bias - .51) / .086);
-    const roll = radius * (1 - cos(a)) * bell(t / .214);
-    const layers = .012 + .012 * sin(a * .5) * (.5 + .5 * cos(b));
-    const lift = layers + roll + crest * (.51 + .74 * fall) * sin(a * .5) + fall * .01 * t;
-    const p = drape(s, z, lift, 'wool');
-    // Под книгой плоскость опоры общая для всей обложки. На подвороте
-    // сохраняем зазор между двумя слоями, даже если они рядом с углом книги.
-    p.y = book.press(p.x, z, p.y) - .014 * (sin(b / 2) ** 2 + cos(a / 2) ** 2) * (1 - fall);
-    return p;
-  }
-  // У шали единая кайма по периметру. С обеих сторон оставляем
-  // запас на перегиб ткани и возвращаем рисунок на торец.
-  const shawlU = u => .03 + .94 * u;
-  const g = sheet(nx, nz, point, { uv: (u, v) => [shawlU(u), v] });
-  shaded(g, C('#fffaf1'), (i, p, uv) => {
-    const v = uv.getY(i), u = i % (nx + 1) / nx;
-    const fall = smooth(.46, .168, u);
-    const [bx, bz] = book.local(p.getX(i), p.getZ(i));
-    const cover = Math.max(book.distance(p.getX(i), p.getZ(i)), bz - .106);
-    const shadow = .74 * smooth(.047, -.006, cover)
-      + .15 * bell((bx - .012) / .017) * bell((bz - .123) / .021);
-    const folds = .088 * bell((v - .26) / .12) - .21 * bell((v - .49) / .121)
-      + .13 * bell((v - .75) / .136) - .119 * bell((v - .873) / .072);
-    const hem = .46 * smooth(.128, 0, v) + .49 * smooth(.917, 1, v)
-      + .16 * smooth(.043, 0, u) + .17 * smooth(.96, 1, u);
-    const light = .16 * g.attributes.normal.getY(i) - .059 * fall;
-    return Math.max(.19, .96 + light + folds * (.56 + .61 * fall) - shadow - hem);
-  });
-  k.add('bedThrow', g);
-
-  // Мягкие торцы двойного слоя и тёмная ложбинка между ними.
-  for (const edge of [0, 1]) {
-    const lip = sheet(nz, 6, (v, t) => {
-      const p = point(edge, v);
-      const curve = .006 * sin(t * TAU) ** 2 - .004 * bell((t - .5) / .12);
-      return p.add(V((edge ? 1 : -1) * (curve - .013 * t), -.027 * t, 0));
-    }, { uv: (v, t) => [shawlU(edge) + (edge ? 1 : -1) * .018 * t, v] });
-    shaded(lip, C('#ffe8cb'), i => {
-      const t = Math.floor(i / (nz + 1)) / 6;
-      return .94 - .44 * bell((t - .5) / .126) - .29 * t;
-    });
-    k.add('bedThrow', lip);
-  }
-
-  // Узел, перехват и пышный веер свободных концов из меланжевой пряжи.
-  const tassels = [C('#e4d5ba'), C('#d5b5a9'), C('#d9c2a2'), C('#b9c3bf')];
-  for (let i = 0; i < 34; i++) {
-    const v = .125 + .815 * (i + .5) / 34;
-    const row = Math.floor(v * nz);
-    const p = point(0, row / nz).lerp(point(0, (row + 1) / nz), v * nz - row);
-    p.y -= .009;
-    const len = .056 + .009 * sin(i * 2.13) + .006 * cos(i * .71);
-    const bend = .009 * sin(2.16 * i) + .004 * sin(.68 * i);
-    const knot = p.clone().add(V(-.004, -.014, bend * .18));
-    const yarn = tassels[i % 4];
-    const tie = tube([p, p.clone().add(V(-.004, -.007, 0)), knot],
-      t => t === .5 ? .006 : .0036, 5, { caps: false, uvScale: [.031, 1] });
-    k.add('cloth_bed', tie, yarn);
-    for (const dir of [-1, 1]) {
-      const tip = knot.clone().add(V(-.004 * dir, .014 - len + .005 * dir * cos(i), bend + .0048 * dir));
-      const bow = knot.clone().lerp(tip, .58).add(V(-.004, 0, .002 * sin(i + dir)));
-      const strand = tube([knot, bow, tip], t => .0033 + .0016 * sin(t * PI),
-        4, { uvScale: [.026, 1], flat: .82 });
-      shaded(strand, dir < 0 ? yarn : tassels[(i + 3) % 4], (j, p, uv) =>
-        .55 + .4 * smooth(0, .025, uv.getY(j)) + .13 * sin(uv.getX(j) * 241));
-      k.add('cloth_bed', strand);
+  // Тонкая простыня огибает примятый торец одеяла. Дальше она
+  // ложится на его настоящий рельеф с парой защипов у свободного края.
+  const lap = [0, .13, .28, .44, .59, .72, .777, .794, .814, .846, .865, .882, .963, .992, 1];
+  const rows = 6 + lap.length - 1;
+  const cuff = sheet(nx, rows, (u, v, i, j) => {
+    const s = width(u), start = foldZ(s);
+    const side = smooth(.3, .621, abs(s));
+    const depth = .031 - .014 * side + .004 * sin(23 * s + .72);
+    const corner = smooth(-.753, -.82, s);
+    if (j < 6) {
+      const a = PI * j / 6;
+      const p = drape(s, start, .009 - depth * (1 + cos(a)));
+      p.z -= (depth + .003) * sin(a);
+      p.y -= .015 * corner;
+      return p;
     }
-  }
+    const t = lap[j - 6];
+    const gather = crease((s + .48 - .083 * t) / .037)
+      + .9 * crease((s + .113 + .064 * t) / .032)
+      + .88 * crease((s - .213 + .037 * t) / .04);
+    const wave = .006 * sin(36 * s + 3 * t) + .004 * cos(52 * s - t);
+    const tuck = .0028 * (bell((t - .794) / .019) + bell((t - .865) / .021));
+    const lift = .009 + (.014 + 1.15 * wave - .013 * gather) * sin(PI * t) + tuck
+      + .0017 * sin(45 * s + .5) * t - .005 * smooth(.9, 1, t) + .004 * corner;
+    const p = drape(s, start + spread(s) * t, lift);
+    p.y -= corner * (.015 + .013 * t);
+    return p;
+  }, { uv: (u, v) => {
+    const j = Math.round(v * rows);
+    return [width(u), j < 6 ? .014 * (j - 6) : .128 * lap[j - 6]];
+  } });
+  shaded(cuff, C('#f4ebda'), (i, p, uv) => {
+    const j = Math.floor(i / (nx + 1));
+    const t = uv.getY(i) / .128;
+    const pin = .36 * (bell((t - .814) / .014) + bell((t - .882) / .014));
+    return .62 + .53 * smooth(0, 6, j) - pin + .135 * cuff.attributes.normal.getY(i)
+      - .087 * smooth(-.31, -.80, uv.getX(i)) - .13 * smooth(.982, 1, t);
+  });
+  // Мягкая кромка подворота опирается на перину. Со стороны царги
+  // подкладка поворачивает вместе с ватой и прячется за бейку.
+  const lining = sheet(nx, 3, (u, v, i) => {
+    const p = V().fromBufferAttribute(cuff.attributes.position, i);
+    const s = width(u);
+    const f = smooth(.326, .51, abs(s));
+    const y = bear.press(p.x, p.z, sheetHeight(p.x, p.z));
+    p.y -= (1 - f) * v * Math.max(.019, p.y - y + .009);
+    p.x -= Math.sign(s) * f * .019 * v;
+    p.z += .045 * v * v;
+    return p;
+  }, { uv: (u, v) => [width(u), .115 * v] });
+  k.add('cloth_bed', cuff);
+  k.add('cloth_bed', shaded(lining, C('#e1d2bc'), (i, p, uv) => .6 - .33 * uv.getY(i) / .115));
 }
 
 // Тедди. Мерки лекал и шаг стежков в миллиметрах, сетка и развёртка в метрах.
@@ -865,7 +814,7 @@ function antiqueTeddyBear(kit, p, rot) {
   }
 
   function bow() {
-    const silk = C('#8bb5b2');
+    const silk = C('#819274');
     // У шёлка нить тоньше батистовой. Уплотняем плетение вдоль
     // ленты, оставляем узкую светлую кромку на обеих петлях.
     const weave = 2.65;
@@ -928,7 +877,7 @@ function antiqueTeddyBear(kit, p, rot) {
 // Льняной зайчик. Мерки выкройки и толщины нитей здесь в миллиметрах.
 function linenBunny(kit, p, rot) {
   kit.tilt(p, rot, () => {
-    const flax = C('#fffefa'), pink = C('#ecb6b7'), chambray = C('#8aa9c3');
+    const flax = C('#fffefa'), pink = C('#eab5ad'), chambray = C('#7298a3');
     const add = (bin, g, color) => kit.add(bin, g.scale(.001, .001, .001), color);
     const stitch = (points, radius, color, sides = 5) =>
       add('cloth', tube(points, radius, sides, { uvScale: [TAU * radius * .001, .001] }), C(color));
@@ -987,7 +936,7 @@ function linenBunny(kit, p, rot) {
       q.y += [.1, 1.54, 1.95, 1.27, .02][i] + .4 * (u - .5);
       return q;
     }, { uv: (u, v) => [.012 * u, .077 * v] });
-    add('toy_linen', shaded(facing, C('#92acc1'), i => [.57, .95, 1, 1.05, .52][i % 5]));
+    add('toy_linen', shaded(facing, C('#89adb1'), i => [.57, .95, 1, 1.05, .52][i % 5]));
     // По краю планки — прерывистая льняная строчка.
     for (let j = 7; j < 14; j++) for (const side of [-1, 1]) {
       const a = dorsal(j), b = dorsal(j + 1);
@@ -1009,7 +958,7 @@ function linenBunny(kit, p, rot) {
       });
     }
 
-    // Кружево у горловины собирается на узкую батистовую бейку.
+    // Воротничок из того же батиста, что и отворот простыни.
     function frill(u, t) {
       const a = -u * TAU, s = sin(a), c = -cos(a);
       const wave = sin(13 * a + .56 * sin(4 * a)) + .37 * cos(8 * a - t);
@@ -1017,8 +966,8 @@ function linenBunny(kit, p, rot) {
       return V(-4 + r * s - 3.8 * c, Math.max(2.4, 38 + (r - 2.65) * c),
         -33.5 + t * (20 - 3 * wave) + 2 * c);
     }
-    const band = sheet(52, 3, frill, { uv: (u, v) => [3 * u, 1 - v] });
-    add('pillowLace', shaded(band, LACE, (i, p, uv) => .99 - .27 * uv.getY(i) + .095 * sin(13 * TAU * uv.getX(i) / 3)));
+    const band = sheet(52, 3, frill, { uv: (u, v) => [.26 * u, .021 * v] });
+    add('cloth_bed', shaded(band, C('#f4ebda'), i => .76 + .08 * Math.floor(i / 53) + .095 * sin(13 * TAU * (i % 53) / 52)));
     const neck = row(0, 20, i => frill(i / 20, .13));
     add('cloth_bed', tube(neck, 1.8, 4, { closed: true, uvScale: [.012, .001] }), C('#ffedd4'));
 
@@ -1214,7 +1163,7 @@ function fairyTaleBook(kit, p, rot) {
     }
 
     // Пока лента в переплёте, обе кромки следуют наклону первых граней
-    // страниц. Дальше ткань огибает обложку и расправляется на вязке.
+    // страниц. Дальше ткань огибает обложку и расправляется на шёлке.
     const ribbon = [
       [0, -.097], [0, -.065], [0, -.021], [0, .022], [0, .063], [0, .088], [0, .099],
       [.0003, .102, .0068], [.0008, .105, .006], [.0014, .107, .0054],
@@ -1231,16 +1180,16 @@ function fairyTaleBook(kit, p, rot) {
     }
     const silk = sheet(6, last, (u, v, i, j) => ribbonPoint(i, j),
       { uv: (u, v) => [u * .0084, v * .235], up: true });
-    shaded(silk, C('#ac414d'), i => [.53, 1.87, .84, 1.15, .84, 1.87, .53][i % 7]);
+    shaded(silk, C('#b63f41'), i => [.53, 1.87, .84, 1.15, .84, 1.87, .53][i % 7]);
     kit.add('cloth_bed', silk);
-    // Торец доходит до пледа, верхняя нить лежит на толщину тесьмы выше.
+    // Торец доходит до одеяла, верхняя нить лежит на толщину тесьмы выше.
     const cut = [...ribbon.slice(6).map((_, i) => [0, i + 6]),
       ...[1, 2, 3, 4, 5].map(i => [i, last]), ...ribbon.slice(6).map((_, i) => [6, last - i])];
     kit.add('cloth_bed', sheet(cut.length - 1, 1, (u, v, i) => {
       const q = ribbonPoint(...cut[i]);
       q.y -= v * .00042;
       return q;
-    }), C('#8c3441'));
+    }), C('#822c37'));
   });
 }
 
@@ -1259,7 +1208,7 @@ function assembleBed(part) {
 
   const W = .90, L = 1.72;
 
-  // ── 1. Резная деревянная кровать + матрас + пуховое одеяло + плед Зорвед ──
+  // ── 1. Резная деревянная кровать, перина, стёганый шёлк и батист ──
   part('Bed', k => k.at([x, y0, z], ry, () => {
     // 4 точёные резные угловые стойки с латунными башмачками и деревянными навершиями
     for (const s of [-1, 1]) {
@@ -1325,19 +1274,20 @@ function assembleBed(part) {
     k.add('wood_bed', bar(W - .06, .024, L - .06, [0, .318, 0], [0, 0, 0], .002), WOOD_PANEL);
 
     bottomSheet(k);
-    duvet(k);
-    woolThrow(k);
   }));
 
+  part('Bed_Quilt', k => k.at([x, y0, z], ry, () => duvet(k)));
+
   part('Pillows', k => k.at([x, y0, z], ry, () => {
-    downPillow(k, V(.009, .729, -.693), [1.141, -.035, -.053], {
-      w: .752, d: .439, loft: .164, lace: .047, color: '#fff9ee', seed: .45, segments: 88, rings: 14, back: true,
+    // ЗОРВЕД, смеси в Lab. Шалфей — B11 с I20 и M27, шампанское — I13 с I14.
+    downPillow(k, V(.009, .711, -.693), [1.141, -.035, -.053], {
+      w: .752, d: .439, loft: .164, color: '#f8eedb', seed: .45, segments: 88, rings: 14, back: true,
     });
-    downPillow(k, V(-.161, .683, -.424), [.798, -.109, -.125], {
-      w: .418, d: .355, loft: .134, lace: .041, color: '#91b0b0', seed: 2.4, segments: 76, rings: 14, embroidered: true,
+    downPillow(k, V(-.161, .668, -.424), [.798, -.109, -.125], {
+      w: .418, d: .355, loft: .134, color: BED_MAPS.cloth_sprig.tint, seed: 2.4, segments: 76, rings: 14, embroidered: true,
     });
     downPillow(k, V(.202, .713, -.453), [.948, -.24, .351], {
-      w: .367, d: .394, loft: .137, lace: .039, color: '#d49e93', seed: 4.6, segments: 76, rings: 14,
+      w: .367, d: .394, loft: .137, color: '#f1d4bc', seed: 4.6, segments: 76, rings: 14,
     });
   }));
 

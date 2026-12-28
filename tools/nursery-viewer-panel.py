@@ -1,6 +1,6 @@
 """
 Интерактивная панель-каталог моделей детской комнаты для Blender 5.x.
-Даёт список всех 20 моделей комнаты: один клик — на экране остаётся ТОЛЬКО эта модель,
+Даёт список моделей комнаты: один клик — на экране остаётся ТОЛЬКО эта модель,
 камера сама приближается и выставляет удобный ракурс 3/4, можно покрутить со всех сторон,
 подвигать стрелками/кольцами и включить живое движение (качание лошадки, вращение волчка/юлы,
 круговой обзор 360°).
@@ -12,11 +12,13 @@ import math
 import bpy
 from mathutils import Euler, Matrix, Quaternion, Vector
 
-# Каталог всех 20 моделей комнаты в логичном порядке (имя объекта, русская подпись, ракурс 3/4 азимут, наличие живого движения)
+# Имя объекта, русская подпись, азимут, движение.
 MODEL_CATALOG = [
     ("Rocking_Horse",         "Лошадка-качалка",      -1.25, "horse"),
     ("Cupboard",              "Книжный шкаф",         -1.25, None),
-    ("Bed",                   "Кровать и одеяло",     -0.65, None),
+    ("Bed",                   "Кровать",              -0.65, None),
+    ("Bed_Quilt",             "Пуховое одеяло",       -0.24, None),
+    ("Bed_Toys",              "Мишка, зайчик и сказки", -0.25, None),
     ("Bisque_Doll",           "Кукла бисквитная",     -0.75, None),
     ("Pillows",               "Подушки",              -0.70, None),
     ("Chest_Of_Drawers",      "Комод",                -0.45, None),
@@ -178,7 +180,7 @@ def frame_model(name, preset="34"):
     # Специально подбираем мягкую дистанцию, чтобы модель красиво занимала ~70% кадра
     dist = max(radius * 2.55, 0.24)
     if preset == "34":
-        aim_view3d(center, dist, base_az, 0.30)
+        aim_view3d(center, dist, base_az, 0.52 if name == "Bed_Quilt" else 0.30)
     elif preset == "FRONT":
         aim_view3d(center, dist, base_az - 0.55, 0.10)
     elif preset == "SIDE":
@@ -595,7 +597,7 @@ class VIEW3D_PT_nursery_catalog(bpy.types.Panel):
             row_t.operator("nursery.toggle_floor", text="Пол (Z=0)", icon='MESH_GRID', depress=STATE["show_floor_ref"])
             row_t.operator("nursery.toggle_wire", text="Сетка", icon='SHADING_WIRE', depress=STATE["show_wireframe"])
 
-        # Полный список всех 20 моделей комнаты
+        # Каталог всей комнаты
         list_box = layout.box()
         list_box.label(text="Кликни по модели (покажет только её):", icon='OUTLINER')
         col = list_box.column(align=True)
@@ -631,6 +633,8 @@ CLASSES = (
 
 def activate_touchpad_and_open_catalog():
     """Однократная настройка сразу после поднятия окна Blender."""
+    if bpy.app.background:
+        return None
     # Удобная навигация для тачпада MacBook (без колёсика)
     inp = bpy.context.preferences.inputs
     inp.use_mouse_emulate_3_button = True
@@ -638,6 +642,9 @@ def activate_touchpad_and_open_catalog():
     inp.use_zoom_to_mouse = True
 
     capture_rest_poses()
+    scene = bpy.context.scene
+    cam = scene.camera
+    quilt = bpy.data.objects.get("Bed_Quilt")
 
     # Открываем правую N-панель и сразу переключаем её на вкладку «Детская»
     wm = bpy.context.window_manager
@@ -650,16 +657,27 @@ def activate_touchpad_and_open_catalog():
                     sp = area.spaces.active
                     if sp and sp.type == 'VIEW_3D':
                         sp.show_region_ui = True
-                        sp.shading.type = 'MATERIAL'
-                        sp.shading.use_scene_lights = False
-                        sp.shading.use_scene_world = False
-                        try:
-                            sp.shading.studio_light = 'interior.exr'
-                        except Exception:
-                            pass
-                        sp.shading.studiolight_intensity = 1.15
-                        sp.shading.studiolight_rotate_z = 0.55
-                        sp.shading.studiolight_background_alpha = 0.0
+                        sp.shading.type = 'SOLID'
+                        sp.shading.light = 'STUDIO'
+                        sp.shading.studio_light = scene.display.shading.studio_light
+                        sp.shading.color_type = 'TEXTURE'
+                        sp.shading.show_cavity = False
+                        sp.shading.show_specular_highlight = scene.display.shading.show_specular_highlight
+                        sp.overlay.show_extras = False
+                        sp.overlay.show_floor = sp.overlay.show_axis_x = sp.overlay.show_axis_y = False
+                        sp.overlay.show_cursor = False
+                        if quilt and cam:
+                            # Переносим сохранённый ракурс в свободный вид только
+                            # здесь, когда окно уже открыто. Можно сразу вращать.
+                            rv = sp.region_3d
+                            rot = cam.matrix_world.to_quaternion()
+                            dist = cam.data.dof.focus_distance
+                            rv.view_perspective = 'PERSP'
+                            rv.view_distance = dist
+                            rv.view_rotation = rot
+                            rv.view_location = cam.location + rot @ Vector((0, 0, -dist))
+                            sp.clip_start = .01
+                            sp.lens = 2 * cam.data.lens
                     for reg in area.regions:
                         if reg.type == 'UI':
                             try:
@@ -668,13 +686,16 @@ def activate_touchpad_and_open_catalog():
                                 pass
                     area.tag_redraw()
 
-    # Открываем сразу в режиме осмотра первой модели (Лошадка-качалка), чтобы каталог сразу работал в деле!
-    if "Rocking_Horse" in bpy.data.objects:
-        enter_solo_mode("Rocking_Horse")
+    if quilt and cam:
+        bpy.ops.object.select_all(action='DESELECT')
+        quilt.select_set(True)
+        bpy.context.view_layer.objects.active = quilt
+        STATE["gizmo_mode"] = "NONE"
+        apply_gizmo_mode()
     else:
         enter_room_mode()
 
-    print("=== Панель-каталог «Детская» активирована (20 моделей, соло-просмотр + движение) ===")
+    print("=== Панель-каталог «Детская» активирована ===")
     return None
 
 
@@ -688,5 +709,5 @@ def register():
     bpy.app.timers.register(activate_touchpad_and_open_catalog, first_interval=0.25)
 
 
-if __name__ == "__main__":
+if __name__ == "__main__" and not bpy.app.background:
     register()
