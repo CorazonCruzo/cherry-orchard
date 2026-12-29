@@ -1,6 +1,6 @@
 // Шпулька для прогулки и отдельные клавиши лошадки.
 import { i18n } from '../core/i18n.js';
-import { TOOL_GLYPHS, ZONE_GLYPHS, WALK_DIAL } from './glyphs.js';
+import { TOOL_GLYPHS, WALK_DIAL } from './glyphs.js';
 
 const DIRS = [
   ['left', 0, -1],
@@ -36,7 +36,6 @@ export class TouchControls {
     this.walkPad.innerHTML = WALK_DIAL;
     this.knob = document.createElement('span');
     this.knob.className = 'walk-knob';
-    this.knob.innerHTML = ZONE_GLYPHS.orchard;
     this.walkPad.append(this.knob);
     this.stick = null;
     this.bindStick();

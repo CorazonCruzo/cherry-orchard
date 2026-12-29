@@ -3,31 +3,17 @@
 
 const svg = body => `<svg class="glyph" viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.22" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
 
-// Гравировка под шпулькой. Один румб повторяется через четверть оборота.
-export const WALK_DIAL = `<svg class="walk-dial" viewBox="-56 -56 112 112" fill="none" aria-hidden="true">
-  <circle r="49" stroke="#563d24" stroke-width=".9"/>
-  <circle r="46" stroke="#69492c" stroke-width="3.4" pathLength="72" stroke-dasharray=".16 .84"/>
-  <circle r="43" stroke="#8b693f" stroke-width=".65"/>
-  <circle r="30" stroke="#987543" stroke-width=".6"/>
-  <circle r="23" stroke="#76552b" stroke-width=".8" stroke-dasharray="1 2"/>
-  <g stroke="#805a33" stroke-width=".7">
-    <circle r="17"/>
-    <circle r="13" stroke-width="5" pathLength="32" stroke-dasharray=".15 .85"/>
-    <circle r="8.5" fill="#c19b61"/>
-    <circle r="6.5" fill="#f0d498"/>
-    <path d="M-4 2 4 -2" stroke-width="1.6"/>
-  </g>
-  ${[0, 90, 180, 270].map(angle => `
-    <g transform="rotate(${angle})" stroke="${angle ? '#563d24' : '#7a1a26'}" stroke-width=".85">
-      <path d="M0 -48V-43 M-5 -29 0 -42 5 -29 0 -31Z" fill="#f7ecd2"/>
-      <path d="M0 -42 5 -29 0 -31Z" fill="${angle ? '#684523' : '#7a1a26'}"/>
-      <path d="M0 -31V-19M-2 -26H2"/>
-      <g transform="rotate(45)" stroke="#88633b">
-        <path d="M0 -48V-43M0 -32V-20"/>
-        <path d="M0 -40 2 -35 0 -31 -2 -35Z" fill="#a27c46"/>
-      </g>
-    </g>`).join('')}
-</svg>`;
+// Шёлковая нить прогулки: в покое провисшая нить, при удержании раскрывается в круг.
+const WALK_CIRCLE = 'M3 43C3 21 21 3 43 3C65 3 83 21 83 43C83 65 65 83 43 83C21 83 3 65 3 43Z';
+export const WALK_DIAL = `<svg class="walk-dial" width="86" height="86" viewBox="0 0 86 86" aria-hidden="true">`
+  + `<g class="walk-thread" fill="none">`
+  + `<path d="${WALK_CIRCLE}" stroke="#24160e" stroke-opacity=".5" stroke-width="2.5" vector-effect="non-scaling-stroke"/>`
+  + `<path d="${WALK_CIRCLE}" stroke="#fff6e2" stroke-opacity=".9" vector-effect="non-scaling-stroke"/>`
+  + `</g>`
+  + `<g fill="#fff6e2" stroke="#38291f" stroke-opacity=".55">`
+  + `<g class="ends"><circle cx="3" cy="43" r="1.9"/><circle cx="83" cy="43" r="1.9"/></g>`
+  + `<circle cx="43" cy="43" r="2.4"/>`
+  + `</g></svg>`;
 
 export const ZONE_GLYPHS = {
   // Веранда: резная арка и балюстрада
