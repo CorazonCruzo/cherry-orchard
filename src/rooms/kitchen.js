@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { clamp, lerp, rng, smooth, tileNoise } from '../core/util.js';
 import { std } from '../render/shading.js';
+import { specAA } from '../world/materials.js';
 import { dataTex, laceEdge, linen, normalFrom } from '../world/textures.js';
 import { C, TAU, V, bar, centroidMaterial, onSheet, put, sheet, tube } from './kit.js';
 import { BRASS, COPPER, TARNISH, ball, jar, lathe, plainChair, pottedMint, table, trimPoles } from './furnish.js';
@@ -24,12 +25,31 @@ const pottery = centroidMaterial('pottery', std({ vertexColors: true, roughness:
   room: true, gloss: true, fEnd: bounce,
   fColor: 'diffuseColor.rgb *= .94 + .10 * rn(vWPos.xy*86. + vWPos.z*79.);',
 }));
+// Неглазурованная глина у самого окна рассеивает свет. Отражать на ней
+// прямоугольник проёма нельзя: плоскость проёма проходит через горшок.
+const terracotta = centroidMaterial('terracotta', std({ vertexColors: true, roughness: .88 }, {
+  room: true, fEnd: bounce,
+}));
 const copper = centroidMaterial('copper', std({
   vertexColors: true, metalness: .8, roughness: .39,
 }, { room: true, gloss: true, fColor: 'diffuseColor.rgb *= .87 + .23 * rn(vWPos.xy*39. + vWPos.z*30.);' }));
-const glass = centroidMaterial('glass', std({
-  color: 0xe4ece6, roughness: .27, transparent: true, depthWrite: false,
-}, { room: true, gloss: true, glass: { min: .13, max: .81, pow: 1.8, spec: .85 } }));
+const sill = opening('kitchen').y0 + .050, water = .052;
+const glass = specAA(centroidMaterial('glass', std({
+  color: 0xdcece5, roughness: .29, transparent: true, depthWrite: false,
+}, {
+  room: true, gloss: true, glass: { min: .14, max: .75, pow: 1.8, spec: .63 },
+  // На скользящем луче толстый край стекла собирает свет со стороны окна.
+  // Под мениском свет проходит сквозь воду. Вторая стенка здесь не нужна.
+  uniforms: { uWaterLevel: { value: sill + water } },
+  fPars: 'uniform float uWaterLevel;',
+  fEnd: `{
+    float edge = 1. - smoothstep(.08, .59, abs(dot(normal, normalize(vViewPosition))));
+    float wet = 1. - smoothstep(-.002, .002, vWPos.y - uWaterLevel);
+    vec3 sky = roomE(vec3(0., .3, .95));
+    outgoingLight += sky * (edge * vec3(.062, .084, .077) + wet * vec3(.023, .055, .058));
+    diffuseColor.a = min(.85, diffuseColor.a + .11*wet);
+  }`,
+})), { radius: .04, scale: 1.4, grazing: .46 });
 const leaves = centroidMaterial('mint', std({
   vertexColors: true, side: THREE.DoubleSide, roughness: .9,
 }, { room: true, glow: { back: .32, fwd: .22 } }));
@@ -62,8 +82,24 @@ function foot(kit, x, y, z, rx, rz = rx, spread = .055, strength = .84) {
   shadow(kit, trimPoles(g, 16, true, false), strength);
 }
 
-// У всего полотна одна сетка и непрерывные нормали, в том числе под мережкой.
-// Лён пропускает часть рассеянного света с улицы. Подрубленный край плотнее.
+// Рассеянный свет из окна. Под столешницей и сиденьем тень чуть
+// вытянута в комнату, у каждой опоры остаётся своя плотная сердцевина.
+function floorShade(kit, x, z, rx, rz, strength) {
+  const rings = [[0, 1], [.34, .94], [.58, .68], [.78, .25], [.91, .05], [1, 0]];
+  const g = sheet(24, rings.length - 1, (u, v, i, j) => {
+    const a = TAU*u, s = Math.sin(a), c = Math.cos(a);
+    const k = rings[j][0] / (s**4 + c**4)**.25;
+    return V(x + rx*s*k, 0, z + rz*c*k);
+  }, { uv: (u, v) => [u, rings[Math.round(v*(rings.length - 1))][1]] });
+  shadow(kit, trimPoles(g, 24, true, false), strength);
+}
+
+function legShade(kit, x, z, radius) {
+  foot(kit, x, 0, z, radius, radius, .078 + radius*2, .92);
+}
+
+// У всего полотна одна сетка, от кружевной каймы до кулиски.
+// В подрубке два слоя льна, в середине виден на просвет сад.
 function batiste() {
   return centroidMaterial('sheer', std({
     // Ближний перегиб закрывает дальний, сквозь отверстия кружева виден сад.
@@ -73,71 +109,79 @@ function batiste() {
     room: true, glow: { back: .5, fwd: .35, pow: 2.2 },
     uniforms: { tEdge: { value: laceEdge() } }, fPars: 'uniform sampler2D tEdge;',
     fColor: /* glsl */`
-      vec2 st = vMapUv / vec2(2.65, 2.08);
-      vec4 edge = texture2D(tEdge, vec2(st.x*2., st.y/.117));
-      float fw = max(.0014, fwidth(st.y)*.6);
-      float hem = 1. - smoothstep(.161 - fw,.161 + fw,st.y) + smoothstep(.928 - fw,.928 + fw,st.y);
-      float lace = 1. - smoothstep(.117 - fw,.117 + fw,st.y);
-      float stitch = 1. - smoothstep(.003 - fw,.003 + fw,abs(st.y-.149));
-      diffuseColor.rgb *= mix(vec3(1.06,1.11,1.21),vec3(.76,.58,.46),stitch) * (1.-.09*hem);
-      diffuseColor.a *= mix(.90 + hem*.083, edge.a, lace);
+      vec2 st = vMapUv * .2;
+      vec4 edge = texture2D(tEdge, vec2(st.x/.18, st.y/.044));
+      vec2 fw = max(vec2(.0005), fwidth(st)*.6);
+      float hem = 1. - smoothstep(.062-fw.y, .062+fw.y, st.y) + smoothstep(.943-fw.y, .943+fw.y, st.y);
+      float side = 1. - smoothstep(.010-fw.x, .010+fw.x, min(st.x,.36-st.x));
+      hem = max(hem, side);
+      float lace = 1. - smoothstep(.044-fw.y, .044+fw.y, st.y);
+      float seam = min(abs(st.y-.057), abs(st.y-.947));
+      float stitch = 1. - smoothstep(.001-fw.y, .001+fw.y, seam);
+      diffuseColor.rgb *= mix(vec3(1.06,1.11,1.21),vec3(.77,.67,.60),stitch) * (1.-.10*hem);
+      diffuseColor.a *= mix(.847 + hem*.153, edge.a, lace);
     `,
     fEnd: /* glsl */`
       vec3 n = inverseTransformDirection(normal, viewMatrix);
-      outgoingLight += diffuseColor.rgb * roomE(-n) * (.24 - .055*hem);
-      diffuseColor.a = min(1., diffuseColor.a * (1. + .21*pow(1.-abs(dot(normalize(vViewPosition),normal)),2.)));
+      outgoingLight += diffuseColor.rgb * roomE(-n) * (.29 - .082*hem);
+      float tilt = 1. - saturate(abs(dot(normalize(vViewPosition), normal)));
+      diffuseColor.a = min(1., diffuseColor.a * (1. + .28*tilt));
     `,
   }));
 }
 
+// Под карнизом ткань часто присборена. Чуть ниже мелкие защипы
+// расходятся в свободные фалды, разные у двух половинок окна.
+function curtain(s, y, z) {
+  const rows = [.972, .924, .851, .76, .66, .54, .43, .32, .22, .15, .10, .065, .040, .025, .014, .007, 0];
+  const n = rows.length - 1, arc = 10, colors = [];
+  const cloth = sheet(48, n + arc, (u, v, i, j) => {
+    const a = s > 0 ? u : 1 - u, d = rows[Math.min(j, n)];
+    const t = Math.max(0, j - n) * PI / 8;
+    const pinch = .5 + .5*Math.cos(TAU*11*a + s + .8*Math.sin(17*a));
+    const r = .0073 + .0015*pinch;
+    const drift = .81*Math.sin(7*a + 4*d + s) + .41*Math.sin(15*a - 3*d);
+    const phase = 3.45*TAU*a + 1.19*s + drift + .67*Math.sin(8*a + s);
+    const fold = Math.sin(phase) + .16*Math.sin(2*phase + .7) + .27*Math.sin(12*a + s + d*2);
+    const depth = .019 + .004*Math.cos(8*a - 3*d + s);
+    const x = .435 - a*(.218 + .006*s + .008*d) + .008*d*Math.sin(5*d + s)
+      + .003*Math.sin(phase + .7) + .005*a*Math.sin(8*d + s);
+    const drop = d*(1 + .004*s + .006*Math.cos(8*a + s) + .004*fold);
+    const gather = smooth(0, .075, d);
+    const front = lerp(r*Math.cos(t) + .010*pinch*Math.sin(PI*gather), depth*fold, gather);
+    const k = 1.37 + .19*lerp(pinch-.5, fold, gather);
+    colors.push(k, k*.99, k*.96);
+    return V(s*x, y + r*Math.sin(t) - drop, z + front + .011*d);
+  }, { uv: (u, v) => {
+    const j = Math.round(v*(n + arc));
+    return [.36*u, .972 - rows[Math.min(j, n)] + .003*Math.max(0, j - n)];
+  } });
+  return cloth.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+}
+
 function kitchenWindow(kit) {
-  const o = opening('kitchen'), sill = o.y0 + .050, cloth = batiste();
+  const o = opening('kitchen'), cloth = batiste();
   kit.at([o.c, 0, room('kitchen').z1], PI, () => {
-    const y = o.y0 + .565, z = -.096, half = .451;
+    const y = o.y1 - .028, z = -.096, half = .451;
     kit.add(copper, [
-      tube([[-half, y, z], [half, y, z]], .0055, 8, { caps: false }),
-      ...[-1, 1].map(s => put(lathe([[.008, 0], [.011, .012], [.017, .015], [.017, .024]], 12),
+      tube([[-half, y, z], [half, y, z]], .0055, 12, { caps: false }),
+      ...[-1, 1].map(s => put(lathe([[.005, -.002], [.008, -.001], [.009, .002],
+        [.008, .005], [.011, .012], [.017, .015], [.017, .024]], 12),
         [s * half, y, z], [0, 0, -s * PI / 2])),
     ], TARNISH);
-    for (const s of [-1, 1]) {
-      // Перехваты петель фиксируют верх. У свободного края фалды уходят
-      // чуть вбок с разной глубиной, а нижняя кромка слегка приподнимается.
-      const point = (u, v) => {
-        const fall = 1 - v, a = TAU * 5 * u;
-        const phase = a + fall * (.94 * Math.sin(5.9*u + s) + .28 * Math.sin(a*.51 + s) + .23 * Math.sin(5*v + u));
-        const pull = smooth(.05, 1, fall);
-        const width = .367 + .009*s - (.082 + .010*s)*pull;
-        const x = .433 - u*width + .0017*Math.sin(phase + 1.2) + .009*Math.sin(3.5*fall + s)*fall;
-        const drop = .414 + .006*s - .043*u**3 + .007*Math.sin(5*u + s) + .004*Math.sin(phase + .6);
-        const sag = .0047*(1 - Math.cos(a)) * v**4;
-        const depth = .013 + .003*Math.sin(10*u + 2*fall + s) + .002*fall;
-        const wave = Math.sin(phase) + .16*Math.sin(2*phase) + fall*.41*Math.sin(phase*.38 + s);
-        return V(s*x, y - .014 - fall*drop - sag, z + depth*wave + fall*(.024 + .011*Math.sin(8*u + s)));
-      };
-      kit.add(cloth, sheet(65, 14, (u, v) => point(s > 0 ? u : 1-u, v),
-        { uv: (u, v) => [u*.53, v*.416] }), C('#fffefa', 1.39));
-      for (let i = 0; i <= 5; i++) {
-        const p = point(i / 5, 1);
-        kit.add('cloth', sheet(1, 10, (u, v) => {
-          const a = PI * clamp((v - .5)/.6, -.5, .5);
-          const t = Math.max(0, Math.abs(v - .5)*5 - 1.5);
-          const x = p.x + (u - .5)*.014 + (i === 0 ? -s*.005 : i === 5 ? s*.005 : 0);
-          return V(x, y + .008*Math.cos(a) - .017*t, z + .008*Math.sin(a)*(1 - .89*t*t));
-        }, { uv: (u, v) => [u*.014, v*.055] }), C('#fff7eb', 1.8));
-      }
-    }
+    for (const s of [-1, 1]) kit.add(cloth, curtain(s, y, z));
     kit.add('wood', bar(o.w + .19, .029, .205, [0, sill - .0145, .026], [0, 0, 0], .005), C('#aa835c'));
     foot(kit, .068, sill, .036, .054, .054, .033);
-    pottedMint(kit, [.068, sill, .036], 83, pottery, leaves);
+    pottedMint(kit, [.068, sill, .036], 83, terracotta, leaves);
     kit.at([-.124, sill, .043], 0, () => {
-      foot(kit, 0, 0, 0, .032, .032, .029, .54);
-      kit.add(glass, lathe([[.03, 0], [.033, 0], [.037, .003], [.039, .010],
-        [.039, .082], [.038, .092], [.036, .097], [.031, .103], [.030, .111],
-        [.034, .114], [.034, .118], [.032, .120], [.028, .119], [.027, .116], [.027, .107]], 32,
-        { shape: (a, t) => 1 + .009*Math.sin(5*a + 3*t) + .005*Math.sin(8*a) }));
-      // У воды виден лишь мениск. Стенка сосуда остаётся единственной.
-      kit.add(glass, lathe([[.038, .055], [.034, .052], [0, .052]], 32));
-      kit.add(glass, lathe([[.035, .012], [.030, .008], [0, .008]], 32));
+      foot(kit, 0, 0, 0, .032, .032, .029, .68);
+      // Kit объединяет стекло в один вызов. Сначала рисуем воду и дальнюю
+      // половину горлышка, затем наружную стенку. Дно входит в её профиль.
+      kit.add(glass, lathe([[.036, water + .003], [.034, water + .0005], [.030, water], [0, water]], 36));
+      kit.add(glass, lathe([[.032, .120], [.028, .119], [.027, .116], [.027, .107]], 36));
+      kit.add(glass, lathe([[.030, 0], [.033, 0], [.037, .003], [.039, .010],
+        [.039, .019], [.039, .077], [.038, .091], [.036, .097], [.031, .103], [.030, .109],
+        [.031, .112], [.034, .114], [.034, .118], [.032, .120]], 36));
     });
   });
 }
@@ -384,42 +428,54 @@ function breadBoard(kit) {
   });
 }
 
-// Перегиб обходит фаску столешницы непрерывной дугой. Уток на изгибе
-// растягивать нельзя, поэтому V берём из длины ткани, а не из номера ряда.
+// Полотенце сложено пополам чуть наискось. Полоса вышивки нижнего
+// конца выглядывает из-под верхнего. У сгиба общая сетка и развёртка.
 function handTowel(kit) {
-  const edge = .36, bend = .014, width = .292, len = .715;
-  const flat = .332, arc = bend*PI/2;
-  const rows = [
-    ...Array.from({ length: 13 }, (_, i) => flat*i/13),
-    ...Array.from({ length: 7 }, (_, i) => flat + arc*i/7),
-    ...Array.from({ length: 12 }, (_, i) => flat + arc + (len - flat - arc)*i/11),
-  ];
-  function point(u, s) {
-    const t = s/len, a = clamp((s - flat)/bend, 0, PI/2);
-    const hang = Math.max(0, s - flat - arc), wave = 2*u - 1;
-    const phase = 14*u + .61*Math.sin(4*t + u) + 1.12*t;
-    const raised = Math.sin(phase)*.62 + .33*Math.sin(2*phase + 3*t) + .29*Math.sin(5*u - 4*t);
-    const crease = Math.exp(-((u - .36 + .13*Math.sin(7*t))**2)/.004);
-    const crown = .0013 + .0027*(.92 + .59*raised) + .008*crease + .002*wave**6;
-    const drape = smooth(0, .29, hang);
-    const x = -.328 + width*(u - .5)*(1 - .053*drape) + .033*t - .012*Math.sin(5*t + .7*u);
-    const y = crown*Math.cos(a) - bend*(1 - Math.cos(a)) - hang + drape*(.016*wave + .005*raised);
-    const z = -edge + bend - (bend + crown)*Math.sin(a) + Math.max(0, flat - s)*(1 - .08*wave)
-      - drape*(.014 + .016*raised + .010*crease);
+  const width = .292, len = .715, r = .0042, arc = PI*r, colors = [];
+  const bottom = u => .371 + .012*(u - .5);
+  const hem = [0, .004, .013, .031, .066, .11, .19, .29, .40, .51, .62, .73, .84, .93, .98, 1];
+  const cols = 32, bend = 5, n = hem.length - 1, rows = n*2 + bend;
+  // У самых кромок ряды гуще, чтобы подрубка закруглялась книзу.
+  const across = t => t === 0 || t === 1 ? t : lerp(.005, .995, (t*cols - 1)/(cols - 2));
+  function along(u, j) {
+    if (j <= n) return bottom(u)*hem[j];
+    if (j <= n + bend) return bottom(u) + arc*(j-n)/bend;
+    return len - (len - bottom(u) - arc)*hem[rows-j];
+  }
+  function point(u, s, a) {
+    const layer = .5 - .5*Math.cos(a), d = (bottom(u) + r*a - s)*Math.cos(a);
+    const wave = Math.sin(13*u + 9*d) + .37*Math.sin(21*u - 13*d);
+    const crease = Math.exp(-((u - .73 + .58*d)**2)/.006);
+    const edge = Math.min(width*u, width*(1-u), s, len-s);
+    const rim = .0012*(1-smooth(.003,.011,edge)) - .0029*(1-smooth(0,.003,edge));
+    const x = width*(u-.5) + .004*Math.sin(18*d + 2*u) - .042*d*layer;
+    const z = .18 - d + r*Math.sin(a) + .0012*wave + .012*(u-.5);
+    const lift = .0045 + .0085*crease + .0009*wave + .003*(1-u)**8;
+    const y = .0029 + .00048*wave + .0014*crease + (.6 + .4*layer)*rim
+      + layer*lerp(2*r, lift, smooth(0,.075,d));
     return V(x, y, z);
   }
-  const cloth = sheet(28, rows.length - 1, (u, v, i, j) => point(u, rows[j]), {
-    up: true, uv: (u, v) => [.015 + u*.97, .006 + rows[Math.round(v*(rows.length - 1))]/len*.988],
-  });
-  kit.add('weave', onSheet(cloth, CLOTH_AT.hand, { turn: true }), C('#fffefa', 1.20));
-  // Тень повторяет косой срез и лёгкий изгиб длинных кромок.
-  const penumbra = [0, .14, .49, .65, .68, .65, .49, .14, 0];
-  const shadowGrid = [-.019, -.010, 0, .010, width*.5, width-.010, width, width+.010, width+.019];
-  const depths = [-.017, -.007, 0, .009, .066, .13, .2, .26, .31, flat];
-  shadow(kit, sheet(8, 9, (u,v,i,j) => {
-    const p = point(shadowGrid[i]/width, depths[j]);
+  const cloth = sheet(cols, rows, (t, v, i, j) => {
+    const u = across(t);
+    const s = along(u, j), a = clamp((s-bottom(u))/r, 0, PI);
+    const overlap = 2*bottom(u) + arc - len;
+    const cover = smooth(overlap - .024, overlap + .005, s);
+    const k = j < n ? 1.15 - .69*cover : 1.20;
+    colors.push(k, k*.99, k*.96);
+    return point(u, s, a);
+  }, { uv: (t, v) => {
+    const u = across(t);
+    return [.015 + u*.97, .006 + along(u, Math.round(v*rows))/len*.988];
+  } });
+  kit.add('weave', onSheet(cloth, CLOTH_AT.hand, { turn: true })
+    .setAttribute('color', new THREE.Float32BufferAttribute(colors, 3)));
+  // Полутень повторяет оба свободных угла и закругление у сгиба.
+  const grid = [-.058, -.023, 0, .022, .19, .37, .56, .77, .978, 1, 1.023, 1.058];
+  const fade = t => smooth(-.05,.021,Math.min(t,1-t)), steps = grid.length - 1;
+  shadow(kit, sheet(steps, steps, (u,v,i,j) => {
+    const a = grid[i], p = point(a, grid[j]*(bottom(a) + r), 0);
     return V(p.x, 0, p.z);
-  }, { up: true, uv: (u, v) => [u, penumbra[Math.round(u*8)]*smooth(0,.33,v)] }), .86);
+  }, { up: true, uv: (u,v) => [u, fade(grid[Math.round(u*steps)])*fade(grid[Math.round(v*steps)])] }), .73);
 }
 
 export function buildKitchen(kit) {
@@ -427,15 +483,17 @@ export function buildKitchen(kit) {
   kitchenWindow(kit);
   range(kit, R);
   preserves(kit, R.z1);
-  table(kit, x, z, 1.30, .72, { h, tone: C('#c4a982'), bin: 'wood', r: .015, legR: .040, apron: .12 });
+  floorShade(kit, x - .045, z - .11, .92, .62, .43);
+  table(kit, x, z, 1.30, .72, { h, tone: C('#c4a982'), bin: 'wood', r: .015, legR: .040, apron: .12, onFoot: legShade });
   occupy(x, z, 1.30, .72, { y0: .66, y1: h });
   kit.at([x, h, z], 0, () => {
-    handTowel(kit);
+    kit.at([-.413, 0, -.067], -.15, () => handTowel(kit));
     kit.at([-.022, 0, .099], .20, () => breadBoard(kit));
     kit.at([.293, 0, -.064], 0, () => cherryBowl(kit));
     milkPitcher(kit, [.482, 0, .138], .37, .87, C('#e1d4b9'), C('#89513a'));
   });
-  plainChair(kit, 2.16, 10.30, 2.1, 1, C('#8a6a48'));
+  floorShade(kit, 2.11, 10.25, .43, .47, .39);
+  plainChair(kit, 2.16, 10.30, 2.1, 1, C('#8a6a48'), legShade);
   occupy(2.16, 10.30, .40, .40, { y0: .4, y1: .46 });
   spoonRack(kit, R.z1);
 }

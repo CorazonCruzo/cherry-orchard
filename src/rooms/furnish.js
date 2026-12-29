@@ -228,16 +228,18 @@ export function diningChair(kit, x, z, ry, { cloth = '#496669', tone = C('#835f4
 }
 
 /** Кухонный стул с гнутыми поперечинами и неглубокой выборкой сиденья. */
-export function plainChair(kit, x, z, ry, k = 1, tone = WALNUT) {
+export function plainChair(kit, x, z, ry, k = 1, tone = WALNUT, onFoot) {
   kit.at([x, 0, z], ry, () => {
     const wood = [chairSeat(false)], q = Math.abs(x * 7.3 + z * 3.1) % 1;
     for (const s of [-1, 1]) {
+      const front = [.171, 0, .185, .012], rear = [.170, 0, -.222, .012];
+      for (const [fx, , fz, r] of [front, rear]) onFoot?.(kit, s*fx*k, fz*k, r*k);
       wood.push(chairPost([
-        [.171, 0, .185, .012], [.171, .004, .185, .013], [.164, .195, .169, .015],
+        front, [.171, .004, .185, .013], [.164, .195, .169, .015],
         [.156, .381, .151, .017], [.156, .444, .151, .018],
       ], s, q + .16 * s));
       wood.push(chairPost([
-        [.170, 0, -.222, .012], [.170, .004, -.222, .013], [.164, .195, -.196, .015],
+        rear, [.170, .004, -.222, .013], [.164, .195, -.196, .015],
         [.159, .342, -.181, .017], [.159, .408, -.178, .018], [.160, .463, -.181, .017],
         [.163, .582, -.194, .016], [.161, .706, -.216, .015],
         [.155, .833, -.243, .015], [.154, .873, -.252, .015], [.154, .877, -.253, .012],
@@ -259,7 +261,7 @@ export function plainChair(kit, x, z, ry, k = 1, tone = WALNUT) {
 }
 
 /** Стол на точёных ножках: столешница w × d, скруглённые углы; волокна идут вдоль столешницы, царг и по высоте каждой ножки. */
-export function table(kit, x, z, w, d, { h = .765, ry = 0, tone = OAK, r = .20, bin = 'wood', legR = .034, apron = .10 } = {}) {
+export function table(kit, x, z, w, d, { h = .765, ry = 0, tone = OAK, r = .20, bin = 'wood', legR = .034, apron = .10, onFoot } = {}) {
   kit.at([x, 0, z], ry, () => {
     const s = new THREE.Shape(), X = w / 2, Z = d / 2; s.moveTo(-X + r, -Z); s.lineTo(X - r, -Z); s.quadraticCurveTo(X, -Z, X, -Z + r); s.lineTo(X, Z - r); s.quadraticCurveTo(X, Z, X - r, Z); s.lineTo(-X + r, Z); s.quadraticCurveTo(-X, Z, -X, Z - r); s.lineTo(-X, -Z + r); s.quadraticCurveTo(-X, -Z, -X + r, -Z);
     const fine = bin === 'oak' || bin === 'wood';
@@ -269,6 +271,7 @@ export function table(kit, x, z, w, d, { h = .765, ry = 0, tone = OAK, r = .20, 
     let idx = 0;
     for (const a of [-1, 1]) for (const b of [-1, 1]) {
       const foot = leg(h - .03, legR, fine ? 14 : 10);
+      onFoot?.(kit, a * lx, b * lz, foot.attributes.position.getZ(0));
       g.push(put(fine ? turnedWood(foot, idx * .23) : alongUV(foot, (h - .03) * .88, .5, idx * .23, idx * .19), [a * lx, 0, b * lz]));
       idx++;
     }
@@ -394,12 +397,15 @@ export function jar(kit, p, h, r, fill, lid, glass = 'glass', pottery = 'china')
     const inside = r - .005;
     kit.add(pottery, lathe([[0, .007], [inside - .003, .007], [inside, .013],
       [inside, y], [inside - .004, y - .002], [0, y - .002]], 24), lid.c);
-    kit.add('cloth', lathe([[r * 1.15, h * .81], [r, neck - .005], [r * .88, neck],
-      [r * .96, h], [r * .87, h * 1.03], [0, h * 1.03]], 28, {
-      shape: (a, t) => 1 + .085 * (1 - smooth(0, .27, t)) * Math.cos(a * 9),
-      uvScale: [TAU * r, .10],
+    // Шнур и пергамент сходятся по двум общим окружностям. Под шнуром
+    // нет второй стенки, которая проступала бы сквозь него при движении.
+    const low = [r * .91, neck - .003], high = [r * .91, neck + .003];
+    const uvScale = [TAU * r, .10];
+    kit.add('cloth', lathe([[r * 1.15, h * .81], [r * 1.04, neck - .008], low], 32, {
+      shape: (a, t) => 1 + .065 * (1 - t) * Math.cos(a * 7), uvScale,
     }), C(lid.top));
-    kit.add(pottery, put(new THREE.TorusGeometry(r * .93, .003, 5, 24), [0, neck, 0], [PI / 2, 0, 0]), C('#7a5a34'));
+    kit.add('cloth', lathe([low, [r * .97, neck - .001], [r * .97, neck + .001], high], 32, { uvScale }), C('#7a5a34'));
+    kit.add('cloth', lathe([high, [r * .96, h], [r * .87, h * 1.03], [0, h * 1.03]], 32, { uvScale }), C(lid.top));
   });
 }
 export const jug = (kit, p, k, tone, ry = 0) => kit.at(p, ry, () => { const g = [lathe([[0, 0], [.050, 0], [.056, .010], [.086, .070], [.090, .115], [.066, .170], [.044, .200], [.046, .232], [.054, .244], [.050, .242], [.040, .202], [.03, .19]], 22, { smoothPts: 16 }), tube([[-.046, .226, 0], [-.092, .220, 0], [-.108, .160, 0], [-.084, .100, 0]], .0085, 6, { steps: 10, caps: false })]; g.forEach(q => q.scale(k, k, k)); kit.add('china', g, C(tone)); });
@@ -761,11 +767,11 @@ export function pottedMint(kit, p, seed, pottery = 'cloth', leaves = 'cloth') {
     const g = trimPoles(sheet(4, young ? 6 : 10, (u, v, i, j) => {
       const edge = Math.abs(2 * u - 1), tooth = j % 2;
       const shape = Math.sin(PI * v) ** .68 * (1.33 - .72 * v);
-      const x = (2 * u - 1) * shape * width * (edge === 1 && !tooth ? .85 : 1);
+      const x = (2 * u - 1) * shape * width * (edge === 1 && !tooth ? .90 : 1);
       const z = v + edge * shape * (.072 + .027 * tooth);
-      const fold = width * shape * (i === 2 ? -.06 : edge === 1 ? -.09 : .13 + .104 * tooth);
+      const fold = width * shape * (i === 2 ? -.06 : edge === 1 ? -.09 : .13 + .066 * tooth);
       const height = len * z * (lift - drop * z) + fold + x * (roll + .33 * z);
-      const shade = (.68 + .46 * v) * (i === 2 ? 1.42 : edge === 1 ? 1.04 : .85 + .19 * tooth);
+      const shade = (.68 + .46 * v) * (i === 2 ? 1.31 : edge === 1 ? 1.04 : .91 + .11 * tooth);
       colors.push(...tint.map(c => c * shade));
       return V(x + sweep * v * v, height, len * z);
     }, { uv: (u, v) => [u * 8 * width, v * len * 4] }), 4, true, true);
@@ -775,13 +781,15 @@ export function pottedMint(kit, p, seed, pottery = 'cloth', leaves = 'cloth') {
   kit.at(p, 0, () => {
     clay([[.054, 0, '#863f2d'], [.057, .002, '#a25333'], [.070, .016, '#c8744e'],
       [.071, .019, '#d48257'], [.069, .021, '#dd9063'], [.066, .020, '#bc6948'],
-      [.055, .008, '#924730'], [.052, .007, '#763e2e'], [.035, .007, '#6c3422']]);
+      [.055, .008, '#924730'], [.052, .007, '#763e2e'], [.039, .007, '#6c3422']]);
+    // Блюдце, горшок и земля сходятся кольцо в кольцо. Не тянем
+    // полку поддона под закрытое основание и грунт под стенку.
     clay([[.039, .007, '#843d29'], [.042, .009, '#964930'],
-      [.043, .016, '#ad5837'], [.055, .084, '#bf6845'], [.056, .087, '#91482e'],
-      [.060, .088, '#994932'], [.062, .090, '#d07c51'], [.064, .109, '#c96c44'],
+      [.043, .016, '#ad5837'], [.054, .078, '#bf6845'], [.055, .084, '#91482e'],
+      [.059, .087, '#994932'], [.062, .090, '#d07c51'], [.064, .109, '#c96c44'],
       [.063, .112, '#e08d5b'], [.061, .113, '#e59967'], [.058, .112, '#c77c50'], [.056, .109, '#a35435'],
       [.055, .101, '#763822']]);
-    kit.add(leaves, lathe([[.055, .101], [.042, .104], [0, .106]], 32, { uvScale: [.18, .05] }), C('#4a3329'));
+    kit.add(pottery, lathe([[.055, .101], [.042, .104], [0, .106]], 32, { uvScale: [.18, .05] }), C('#4a3329'));
     for (let i = 0; i < 8; i++) {
       const a = i * 2.4, center = i < 2;
       const base = radial(a, center ? .011 : .031, .101);

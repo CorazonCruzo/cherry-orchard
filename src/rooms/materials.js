@@ -38,9 +38,40 @@ const birchHeat = /* glsl */`{
 const floorCode = tint => /* glsl */`{ vec2 q = vWPos.xz; float walk = 0.; for (int i = 0; i < 3; i++) { vec4 s = uWalk[i]; vec2 a = q - s.xy, b = s.zw - s.xy; float h = clamp(dot(a, b)/max(dot(b, b), .01), 0., 1.); walk = max(walk, (1. - smoothstep(.08, .62, length(a - b*h) + (rn(q*3.1) - .5)*.34))*step(.01, dot(b, b))); } gWalk = walk; gAO = floorAO(q); float big = rn(q*1.3)*.6 + rn(q*4.7)*.4; ${tint} diffuseColor.rgb *= mix(.55, 1., gAO); }`;
 const parq = (tone, walk) => { const p = parquet(); return std({ map: p.map, normalMap: p.normalMap, roughnessMap: p.roughnessMap, normalScale: v2(.20, .20) }, { room: true, gloss: true, uniforms: { uTone: { value: v3(...tone) }, uWalk: { value: walk.map(w => v4(...w)) } }, fPars: 'uniform vec3 uTone; uniform vec4 uWalk[3]; float gWalk, gAO;',
   fColor: floorCode('diffuseColor.rgb *= uTone*(.93 + .14*big); diffuseColor.rgb = mix(diffuseColor.rgb, dot(diffuseColor.rgb, vec3(.33))*vec3(1.26,1.10,.88), gWalk*.36);'), fRough: 'roughnessFactor = clamp(roughnessFactor*(.78 + .28*gWalk) + (rn(vWPos.xz*2.3) - .5)*.10, .22, .95);' }); };
-// Половые доски: fwidth-фильтрация щелей и мягкая граница краски полностью убирают муар и рябь на пологих углах в сенях и детской
-const boards = (tone, bare, walk, o) => { const w = W(); return std({ map: w.map, normalMap: w.normalMap, roughnessMap: w.roughnessMap, normalScale: v2(.24, .24) }, { room: true, gloss: true, uniforms: { uTone: { value: v3(...tone) }, uBare: { value: v3(...bare) }, uWalk: { value: walk.map(w => v4(...w)) }, uPlank: { value: v3(o.w, o.wear, o.x) }, uGap: { value: o.gap ?? .55 } }, fPars: 'uniform vec3 uTone, uBare, uPlank; uniform vec4 uWalk[3]; uniform float uGap; float gWalk, gAO, gPaint;',
-  fColor: floorCode(/* glsl */`{ float a = mix(q.y, q.x, uPlank.z)/uPlank.x, id = floor(a), f = abs(fract(a) - .5)*uPlank.x; float fw = max(fwidth(a) * uPlank.x, .0012); float gap = smoothstep(uPlank.x*.5 - .0028 - fw, uPlank.x*.5 - .0028 + fw, f) * (1. - smoothstep(.005, .022, fw)); float hs = rh(vec2(id, 3.7)); vec4 k = texture2D(map, vMapUv + vec2(hs*3., hs*5.)); vec3 wd = k.rgb/${GRAIN}*uBare*(.84 + .26*hs); float th = uPlank.y + (big - .5)*.34 + gWalk*.38 + smoothstep(uPlank.x*.5 - .018, uPlank.x*.5, f)*.06; float pfw = max(.16, fwidth(k.a) * 1.8); gPaint = smoothstep(th - pfw, th + pfw, k.a); vec3 pt = uTone*(.88 + .15*hs + .07*k.a)*mix(vec3(1.), k.rgb/${GRAIN}, .08); diffuseColor.rgb = mix(wd, pt, gPaint)*(1. - uGap*gap); }`), fRough: 'roughnessFactor = mix(.72, .50 + .12*rn(vWPos.xz*2.6), gPaint);' }); };
+// Сначала измеряем пиксель на сплошном полу. Сдвиг рисунка от доски
+// к доске не должен входить в производные для выбора уровня mip.
+function boards(tone, bare, walk, o) {
+  const w = W();
+  return std({ map: w.map, normalMap: w.normalMap, normalScale: v2(.16, .16) }, {
+    room: true, gloss: true,
+    uniforms: {
+      uTone: { value: v3(...tone) }, uBare: { value: v3(...bare) },
+      uWalk: { value: walk.map(w => v4(...w)) },
+      uPlank: { value: v3(o.w, o.wear, o.x) }, uGap: { value: o.gap ?? .55 },
+    },
+    fPars: /* glsl */`uniform vec3 uTone, uBare, uPlank; uniform vec4 uWalk[3];
+      uniform float uGap; float gWalk, gAO, gPaint;`,
+    fColor: floorCode(/* glsl */`{
+      float a = mix(q.y, q.x, uPlank.z)/uPlank.x, id = floor(a);
+      float edge = (.5 - abs(fract(a) - .5))*uPlank.x;
+      float fw = max(fwidth(a) * uPlank.x, .0012);
+      // Обе границы шва шириной 5,6 мм. Наискось он плавно теряет контраст.
+      float gap = smoothstep(-fw, fw, edge + .0028) - smoothstep(-fw, fw, edge - .0028);
+      float hs = rh(vec2(id, 3.7));
+      vec2 dx = dFdx(vMapUv), dy = dFdy(vMapUv);
+      vec2 uv = vMapUv + vec2(hs*3., hs*5.);
+      vec4 k = textureGrad(map, uv, dx*1.75, dy*1.75);
+      vec3 wd = k.rgb/${GRAIN}*uBare*(.84 + .26*hs);
+      float th = uPlank.y + (big - .5)*.34 + gWalk*.38 + (1. - smoothstep(0., .018, edge))*.06;
+      float span = (abs(dx.y) + abs(dy.y)) * float(textureSize(map, 0).y);
+      float pfw = .16 + .07*smoothstep(1., 7., span);
+      gPaint = smoothstep(th - pfw, th + pfw, k.a);
+      vec3 pt = uTone*(.88 + .15*hs + .07*k.a)*mix(vec3(1.), k.rgb/${GRAIN}, .08);
+      diffuseColor.rgb = mix(wd, pt, gPaint)*(1. - uGap*gap);
+    }`),
+    fRough: 'roughnessFactor = mix(.72, .56 + .12*rn(vWPos.xz*2.6), gPaint);',
+  });
+}
 const paper = (map, size, o = {}) => std({ map: clone(map, 1 / size, 1 / size), roughness: .93 }, { room: true, uniforms: { uGhost: { value: v4(...(o.ghost ?? [0, 0, 0, 0])) }, uTop: { value: o.top ?? 3.2 }, uAge: { value: v3(...(o.age ?? [.72, .60, .42])) } }, fPars: 'uniform vec4 uGhost; uniform float uTop; uniform vec3 uAge;',
   fColor: /* glsl */`{ float st = smoothstep(.52, .86, rn(vec2(vWPos.x + vWPos.z, vWPos.y)*vec2(1.1, .75) + 3.)*.7 + rn(vec2(vWPos.x - vWPos.z, vWPos.y)*3.7)*.3); float top = smoothstep(uTop - .55, uTop, vWPos.y + (rn(vec2(vWPos.x + vWPos.z)*2.1) - .5)*.35); diffuseColor.rgb *= mix(vec3(1.), uAge, st*.36 + top*.30);
     if (uGhost.z > 0. && vWPos.z > 9.) { vec2 d = abs(vWPos.xy - uGhost.xy) - uGhost.zw; float e = max(d.x, d.y), in1 = (1. - smoothstep(-.018, .018, e)); diffuseColor.rgb = mix(diffuseColor.rgb*.92, diffuseColor.rgb*vec3(1.24,1.23,1.18), in1); diffuseColor.rgb *= 1. - .22*(1. - smoothstep(.0, .022, abs(e)))*(.6 + .4*rn(vWPos.xy*9.)); } }` });

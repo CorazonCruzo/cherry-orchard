@@ -291,12 +291,12 @@ export class Pipeline {
     this.prevRotation = new THREE.Quaternion();
     this.prevFov = 0;
     const history = { tPrev: { value: null }, uPrev: { value: new THREE.Matrix4() },
-      uHistory: { value: 0 }, uTravel: { value: 0 }, uFlight: { value: 0 } };
+      uHistory: { value: 0 }, uTravel: { value: 0 }, uFlight: { value: 0 }, uPan: { value: 0 } };
     const { uFocus, uAp, uMax } = this.mDof.uniforms;
     this.mFinal = pass(/* glsl */`
       uniform float uFocus, uAp, uMax;
       varying vec2 vUv; uniform sampler2D tCol, tBloom, tDof, tAir; uniform float uBloom, uDof, uSat, uContrast, uVig, uFade, uAspect, uHasAir, uRoll, uGrain; uniform vec3 uShT, uLiT; uniform vec2 uAirPx, uPx;
-      uniform sampler2D tPrev; uniform mat4 uPrev; uniform float uHistory, uTravel, uFlight;
+      uniform sampler2D tPrev; uniform mat4 uPrev; uniform float uHistory, uTravel, uFlight, uPan;
       #include <common>
       #include <tonemapping_pars_fragment>
       ${DEPTH} ${AIR} ${HOUSE}
@@ -319,8 +319,10 @@ export class Pipeline {
           vec3 xx = .5*(l0+r0), yy = .5*(d0+t0);
           float wx = .018 + length(l0-r0), wy = .018 + length(t0-d0);
           vec3 local = (wy*xx + wx*yy)/(wx+wy);
-          float weight = .22*smoothstep(.045,.22,rangeY);
-          src = mix(src, mix(local, .5*(xx+yy), uFlight), mix(weight, 1., uFlight));
+          // В движении меняется покрытие субпиксельных щелей и листьев.
+          // Используем те же четыре пробы поперёк контрастных штрихов.
+          float weight = mix(.22*smoothstep(.045,.22,rangeY), .5*smoothstep(.014,.105,rangeY), uPan);
+          src = mix(src, mix(local, .5*(xx+yy), mix(.6*uPan, 1., uFlight)), mix(weight, 1., uFlight));
         }
         vec3 c = wide(src);
         if (uHasAir > .5) {
@@ -378,14 +380,14 @@ export class Pipeline {
             // При обходе сбрасываем историю вновь открывшегося фона.
             float parallax = smoothstep(.0002, .004, uTravel/max(z,.1));
             float reject = parallax*smoothstep(.005, .023, abs(old.a-depthCode(prev.w)));
-            // При чистом повороте уже полпикселя меняют покрытие тонкого
-            // металла. Поднимаем вес раньше, сохраняя предел и отсечку следа.
-            float pan = smoothstep(.02, mix(.40, .85, parallax), motion);
-            float w = uHistory * mix(.28, .72, pan) * (1. - reject) * (1. - smoothstep(50.,96.,motion));
+            // На 4× MSAA даже доля пикселя может переключить одну из четырёх
+            // проб. При параллаксе даём вновь открывшемуся фону больший вес.
+            float pan = smoothstep(.02, mix(.17, .46, parallax), motion);
+            float w = uHistory * mix(.28, .79, pan) * (1. - reject) * (1. - smoothstep(50.,96.,motion));
             // Ограничиваем след от ветра, движущихся предметов и смены света
             // локальным контрастом, сохраняя оттенок предыдущего отсчёта.
             vec3 diff = old.rgb - c;
-            float limit = min(.18, .010 + .48*rangeY);
+            float limit = min(.18, .018 + .60*rangeY);
             float err = max(abs(diff.r),max(abs(diff.g),abs(diff.b)));
             c += diff * w * min(1., limit/max(err,.0001)) * (1.-smoothstep(.21,.46,err));
           }
@@ -528,15 +530,17 @@ export class Pipeline {
     f.tPrev.value = this.previous.texture;
     f.uPrev.value.multiplyMatrices(this.prevVP, camera.matrixWorld);
     f.uTravel.value = this.prevEye.distanceTo(camera.position);
-    // Кружево и стекло не пишут глубину: на перелёте их цвет ехал вслед за фоном.
-    // 0 оставляет пространственный фильтр, -1 в интерьере пропускает обе ступени.
-    // setShare сбрасывает hasHistory при любом изменении окна отрисовки.
-    const keep = !L.inside && !inFlight;
+    // При повороте на месте переиспользуем кадр и в комнатах. При ходьбе
+    // за прозрачным стеклом и кружевом глубина принадлежит другому предмету.
+    const travel = f.uTravel.value;
+    const keep = !inFlight && (!L.inside || travel < .006);
     // При ручном движении гасим вес плавно, вплоть до полного сброса
     // за 4 см, ~1° поворота или 0.35° изменения угла обзора за кадр.
-    const motion = Math.max(f.uTravel.value / .04, this.prevRotation.angleTo(camera.quaternion) / .018,
+    const motion = Math.max(travel / .04, this.prevRotation.angleTo(camera.quaternion) / .018,
       Math.abs(camera.fov - this.prevFov) / .35);
-    f.uHistory.value = L.inside ? -1 : keep && this.hasHistory ? 1 - smooth(.25, 1, motion) : 0;
+    const history = keep && this.hasHistory ? 1 - smooth(.25, 1, motion) : 0;
+    f.uPan.value = inFlight ? 0 : smooth(.0008, .007, motion);
+    f.uHistory.value = L.inside ? (inFlight || !f.uPan.value ? -1 : history * (1 - smooth(.0005, .006, travel))) : history;
     f.uFlight.value = inFlight && !L.inside ? smooth(.01, .15, motion) : 0;
     this.hasHistory = keep;
     this.prevVP.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);

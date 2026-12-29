@@ -35,11 +35,15 @@ function benchTrailDist(x, z) {
   }
   return best + (fbm2(x * 2.6 + 5, z * 2.6 + 3, 2) - .5) * .12;
 }
-/** Координаты точки в системе скамьи (x=.15, z=-7.75, ry=PI-.42): |bx|<1.08 && |bz|<.58 — зона самой лавки (0 травы сквозь доски!). */
-function benchLocal(x, z) {
-  const dx = x - .15, dz = z + 7.75, a = -(Math.PI - .42), ca = Math.cos(a), sa = Math.sin(a);
+// Обратный поворот вокруг Y для buildBench в orchard.js.
+const BENCH_YAW = Math.PI - .42;
+function benchLocal(x, z, a = BENCH_YAW) {
+  const dx = x - .15, dz = z + 7.75, ca = Math.cos(a), sa = Math.sin(a);
   return [dx * ca - dz * sa, dx * sa + dz * ca];
 }
+// Доски и наклонные задние ножки занимают |x| ≤ .822, z = −.297…+.194.
+// Оставляем у дерева ещё 15 мм даже при полном порыве.
+const benchClearance = (bx, bz) => Math.max(Math.abs(bx) - .837, -.312 - bz, bz - .209);
 
 function maskTexture(trees) {
   const n = 512, d = new Uint8Array(n * n * 4), shade = new Float32Array(n * n), fall = new Float32Array(n * n);
@@ -169,8 +173,8 @@ function meadowClumpMaterial(map, { lowForb = false, far = false } = {}) {
       float texels = float(textureSize(tMeadow, 0).y);
       float area = abs(dx.x * dy.y - dx.y * dy.x);
       float footprint = max(sqrt(area), .45 * max(length(dx), length(dy))) * texels;
-      float thin = smoothstep(1.35, 6., footprint);
-      float radius = mix(1.10, ${lowForb ? '1.95' : '3.05'}, thin);
+      float thin = smoothstep(.80, 4.5, footprint);
+      float radius = mix(1.65, ${lowForb ? '2.25' : '3.25'}, thin);
       vec2 scale = vec2(.242, .992);
       float guard = min(.24, radius * (abs(dx.x) + abs(dy.x)));
       vec2 uv = vec2(clamp(vBlade.x, guard, 1. - guard), vBlade.y);
@@ -179,12 +183,16 @@ function meadowClumpMaterial(map, { lowForb = false, far = false } = {}) {
       // Мип уже содержит долю покрытия. Второй порог по fwidth(alpha)
       // менялся от кадра к кадру даже на неподвижном лугу.
       float edge = min(vBlade.x, 1. - vBlade.x);
-      diffuseColor.a = smoothstep(.03, .77, blade.a) * smoothstep(0., max(.04, guard), edge);
+      // Поворот карточки ребром сжимает целый пучок в несколько пикселей.
+      // Его постепенно перекрывают две другие плоскости той же куртины.
+      float widthPx = 1. / max(length(vec2(dx.x, dy.x)), 1e-5);
+      float cover = smoothstep(.03, .77, blade.a);
+      diffuseColor.a = cover * smoothstep(0., max(.04, guard), edge) * smoothstep(1., 9., widthPx);
       if (diffuseColor.a < .04) discard;
       // У тёмных прорезей в исходной траве есть почти чёрные непрозрачные
       // тексели. В мелком пучке их подсвечивают соседние листья.
-      vec3 leaf = max(blade.rgb, vec3(.014, .020, .005));
-      diffuseColor.rgb = mix(leaf, vec3(.087, .110, .042), .22 * thin);
+      vec3 leaf = max(blade.rgb, vec3(.024, .031, .009));
+      diffuseColor.rgb = mix(leaf, vec3(.087, .110, .042), .08 + .20 * thin);
       // Приглушённая природная подмосковная палитра без кислотно-зелёных пятен у дорожки
       vec3 tint = mix(${lowForb ? 'vec3(.70, .77, .60)' : 'vec3(.72, .81, .64)'}, ${lowForb ? 'vec3(.88, .86, .70)' : 'vec3(.92, .90, .74)'}, vG.x);
       float baseAO = mix(.68, .94, smoothstep(0., .74, vBlade.y));
@@ -272,9 +280,11 @@ export function buildGrass(treesNear) {
         if (pathBand && pathHere > 1.35 && z < -3.0) return;
         // Прямо под пледом в траве (-2.25, -6.55) мягкая примятая прогалина, а по её краям — высокая мягкая трава вровень со взглядом
         const dBlanket = Math.hypot(x + 2.25, z + 6.55); if (dBlanket < .62) return;
-        // Садовая скамья (.15, -7.75): полностью очищаем полосу под сиденьем и спинкой (ни одной травинки сквозь лавку!) и приминаем узенькую заросшую тропку к ней
+        // Сохраняем исходный наклон вытоптанной прогалины и посев за ней.
+        // Зазор до досок считаем отдельно в осях самой скамьи.
+        const [px, pz] = benchLocal(x, z, -BENCH_YAW);
+        if (Math.abs(px) < 1.12 && pz > -.58 && pz < .72) return;
         const [bx, bz] = benchLocal(x, z);
-        if (Math.abs(bx) < 1.12 && bz > -.58 && bz < .72) return;
         const dTrail = benchTrailDist(x, z);
         if (dTrail < (useMat === cloverMat ? .14 : .25)) return;
         const trailTaper = smooth(.14, .68, dTrail);
@@ -285,15 +295,17 @@ export function buildGrass(treesNear) {
         q.setFromAxisAngle(up, r() * TAU);
         // Ветер сдвигает верхушки максимум на sin(.80) высоты плюс трепет листьев.
         // Мельчают только примыкающие к дереву куртины, без пересева остального сада.
-        const room = porchClearance(x, z);
+        const room = Math.min(porchClearance(x, z), benchClearance(bx, bz));
         const shelter = .90 * (1 - smooth(.08, 1.12, room));
         const radius = geo.userData.radius * Math.max(sx, sz);
         const sway = geo.userData.height * sy * (useMat === cloverMat ? .45 : .75) * (1 - shelter);
-        const k = clamp(room / (radius + sway), .02, 1);
+        const k = clamp(room / (radius + sway));
+        const detail = [clamp(meadow * 1.25 - .15 + r.range(-.20, .20)), Math.floor(r() * 4) + shelter, r(), r()];
+        if (k < .02) return;
         m.compose(V(x, groundY(x, z) - .026, z), q, V(sx * k, sy * k, sz * k));
         const key = `${Math.floor(x / cell)}_${Math.floor(z / cell)}`;
         if (!plots.has(key)) plots.set(key, { m: [], a: [] });
-        const P = plots.get(key); P.m.push(...m.elements); P.a.push(clamp(meadow * 1.25 - .15 + r.range(-.20, .20)), Math.floor(r() * 4) + shelter, r(), r()); n++;
+        const P = plots.get(key); P.m.push(...m.elements); P.a.push(...detail); n++;
       };
       if (stratified) {
         // Равномерно-случайная сетка с живым сдвигом (jittered grid): убирает случайные проплешины без роста числа кустов
@@ -334,11 +346,33 @@ export function buildGrass(treesNear) {
     const mat = grassMaterial();
     const scatter = (count, x0, x1, z0, z1, geos, hs, cell) => {
       const plots = new Map(), m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = V(0, 1, 0); let n = 0;
+      // У пучков без текстуры учитываем наклон каждой травинки в обоих LOD.
+      const bounds = geos.map(g => {
+        const p = g.attributes.position;
+        let radius = 0, height = 0;
+        for (let i = 0; i < p.count; i++) {
+          radius = Math.max(radius, Math.hypot(p.getX(i), p.getZ(i)));
+          height = Math.max(height, p.getY(i));
+        }
+        return { radius, height };
+      });
       for (let g = 0; n < count && g < count * 6; g++) {
         const x = r.range(x0, x1), z = lerp(z1, z0, Math.pow(r(), 1.25)); if (inHouse(x, z, .02) || onSteps(x, z)) continue; const e = pathEdge(x, z); if (e < r.range(-.12, .12)) continue;
         const meadow = fbm2(x * .35 + 7, z * .35, 3), tall = smooth(.0, 1.6, e) * (.45 + 1.1 * smooth(.35, .7, meadow)), k = r.range(...hs) * (.42 + .72 * tall);
         const gi = n % geos.length;
-        q.setFromAxisAngle(up, r() * TAU); m.compose(V(x, groundY(x, z) - .015, z), q, V(.85 + .3 * r(), k, .85 + .3 * r())); const key = `${Math.floor(x / cell)}_${Math.floor(z / cell)}_${gi}`; if (!plots.has(key)) plots.set(key, { gi, m: [], a: [] }); const P = plots.get(key); P.m.push(...m.elements); P.a.push(clamp(meadow * 1.3 - .25 + r.range(-.25, .25)), r(), r(), r()); n++;
+        q.setFromAxisAngle(up, r() * TAU);
+        const sx = .85 + .3 * r(), sz = .85 + .3 * r();
+        const detail = [clamp(meadow * 1.3 - .25 + r.range(-.25, .25)), r(), r(), r()];
+        n++; // Сохраняем посев и чередование форм даже под скамьёй.
+        const room = benchClearance(...benchLocal(x, z)), { radius, height } = bounds[gi];
+        const sy = k * (.32 + .68 * smooth(.14, .68, benchTrailDist(x, z)));
+        // sin(.86) + √2 × .07 × 1.2 — предельный снос в grassMaterial.
+        const scale = clamp(room / (radius * Math.max(sx, sz) + .88 * height * sy));
+        if (scale < .02) continue;
+        m.compose(V(x, groundY(x, z) - .015, z), q, V(sx * scale, sy * scale, sz * scale));
+        const key = `${Math.floor(x / cell)}_${Math.floor(z / cell)}_${gi}`;
+        if (!plots.has(key)) plots.set(key, { gi, m: [], a: [] });
+        const P = plots.get(key); P.m.push(...m.elements); P.a.push(...detail);
       }
       for (const P of plots.values()) { const geo = geos[P.gi], g = new THREE.BufferGeometry(); g.setIndex(geo.index); for (const k of ['position', 'normal', 'uv']) g.setAttribute(k, geo.attributes[k]); g.setAttribute('aG', new THREE.InstancedBufferAttribute(new Float32Array(P.a), 4)); const im = new THREE.InstancedMesh(g, mat, P.m.length / 16); im.instanceMatrix.array.set(P.m); im.userData.full = im.count; im.receiveShadow = true; im.computeBoundingSphere(); im.boundingSphere.radius += .5; im.name = 'делянка'; im.matrixAutoUpdate = false; g.setDrawRange(...geo.userData.far); im.userData.lod = geo.userData.near[1] ? geo.userData : null; group.add(im); }
     };

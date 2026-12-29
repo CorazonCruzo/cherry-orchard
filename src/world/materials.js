@@ -117,11 +117,15 @@ export function painted(tone, { wear = .3, rough = .62, bare = [1, 1, 1], traffi
     fPars: `uniform vec3 uTone, uBare; uniform float uWear, uRough, uTraffic; float gPaint;
       float ph(vec2 p){ return fract(sin(dot(p, vec2(41.3,289.1)))*43758.5); } float pn(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f); return mix(mix(ph(i),ph(i+vec2(1,0)),f.x),mix(ph(i+vec2(0,1)),ph(i+vec2(1,1)),f.x),f.y); }`,
     fColor: /* glsl */`
-      { float keep = texture2D(map, vMapUv).a, big = pn(vWPos.xz*1.7 + vWPos.y*2.3)*.6 + pn(vWPos.xy*5.1 + vWPos.z*4.)*.4; float th = uWear + (big - .5)*.34;
+      { vec4 wood = texture2D(map, vMapUv, uTraffic * .85);
+        float keep = wood.a, big = pn(vWPos.xz*1.7 + vWPos.y*2.3)*.6 + pn(vWPos.xy*5.1 + vWPos.z*4.)*.4; float th = uWear + (big - .5)*.34;
         if (uTraffic > .5) { vec2 q = vWPos.xz; float walk = (1. - smoothstep(.1, 1.5, length((q - vec2(.95, 1.9))*vec2(.8,1.)))) + (1. - smoothstep(.2, 1.3,length((q - vec2(3.5,-1.5))*vec2(.62,1.)))) + (1. - smoothstep(.1, .75,abs(q.y - 1.25 + .25*sin(q.x*1.3))))*.75 + (1. - smoothstep(.05, .45,abs(q.y + 1.18)))*.45; th += min(walk, 1.)*.30; th += (1. - smoothstep(-2.1, -1.75, q.y))*.22; }
-        float fw = max(.055, fwidth(keep)*1.6);
+        // На настиле границу краски усредняем по размеру пикселя на доске.
+        // Производная самой маски прыгает при переходе через тонкое волокно.
+        float span = fwidth(vMapUv.y) * float(textureSize(map, 0).y);
+        float fw = mix(max(.055, fwidth(keep)*1.6), .125 + .105*smoothstep(.8, 7., span), uTraffic);
         gPaint = smoothstep(th - fw, th + fw, keep); float edge = smoothstep(th - .11 - fw, th - .01, keep)*(1. - gPaint);
-        vec3 grain = texture2D(map, vMapUv).rgb, paint = uTone*(.86 + .22*keep + .10*big)*mix(vec3(1.), grain*2.1, .16);
+        vec3 grain = wood.rgb, paint = uTone*(.86 + .22*keep + .10*big)*mix(vec3(1.), grain*2.1, .16);
         diffuseColor.rgb = mix(grain*uBare*(1. - .35*edge), paint, gPaint); diffuseColor.a = 1.; }`,
     fRough: 'roughnessFactor = mix(min(1., roughnessFactor*1.08), uRough + .12*(1. - gPaint), gPaint);',
   });
@@ -187,7 +191,7 @@ export const M = {
   get trimFine() { return once('trimFine', () => ivory([.795, .728, .592], { rough: .58 })); },
   get wall() { return once('wall', () => painted([.335, .375, .305], { wear: .225, rough: .74 })); }, // шалфейно-серый тёс
   get ceiling() { return once('ceil', () => ivory([.74, .725, .665], { rough: .82 })); },
-  get floor() { return once('floor', () => painted([.60, .39, .19], { wear: .44, rough: .58, bare: [1.38, 1.22, .94], traffic: true })); },
+  get floor() { return once('floor', () => painted([.60, .39, .19], { wear: .44, rough: .67, nScale: .18, bare: [1.38, 1.22, .94], traffic: true })); },
   get bare() { return once('bare', () => { const w = applyRep(wood()); return std({ map: w.map, normalMap: w.normalMap, roughnessMap: w.roughnessMap, color: 0xcfc8bc }); }); },
   get grey() { return once('grey', () => { const w = applyRep(wood()); return std({ map: w.map, normalMap: w.normalMap, normalScale: new THREE.Vector2(.26, .26), roughness: .86, envMapIntensity: .48, color: 0xb9b1a3 }, { dew: '.32*smoothstep(.55, .92, wn.y)*step(vWPos.z, -2.05)*(1. - smoothstep(1.4, 4.2, length(vWPos - cameraPosition)))' }); }); },
   get dark() { return once('dark', () => polishedWood(false)); },

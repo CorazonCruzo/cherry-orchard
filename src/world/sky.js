@@ -129,13 +129,14 @@ vec4 clouds(vec2 plane){
   float aa = a.a * (1. - uCloudMix), ba = b.a * uCloudMix, tot = max(aa + ba, 1e-4);
   return vec4((a.rgb * aa + b.rgb * ba) / tot, mix(a.a, b.a, uCloudMix));
 }
-// Высокий полупрозрачный слой перистых облаков (cirrus): лёгкие ветровые мазки кисти в чистом небе
-float cirrusAt(vec2 plane){
-  vec2 q = plane * vec2(1.65, 3.15) + vec2(uDrift * 6., -uDrift * 3.5);
-  vec2 w = vec2(fbm2Sky(q * .48 + 2.1), fbm2Sky(q * .48 - 4.8)) - .5;
-  float band = fbm2Sky(q + w * 1.32);
-  float fibers = fbm2Sky((q + w * .72) * vec2(1.85, 4.1));
-  return smoothstep(.47, .81, band) * (.16 + .84 * smoothstep(.28, .78, fibers)) * .33;
+// Возле края диска растянутые по одной оси волокна вставали вертикально
+// за деревьями. Высокая вуаль начинается над грядой кучевых облаков.
+float cirrusAt(vec2 plane, float elevation){
+  vec2 q = plane * 2.6 + vec2(uDrift * 6., -uDrift * 3.5);
+  vec2 w = vec2(vn2(q + 2.1), vn2(q - 4.8)) - .5;
+  float veil = fbm2Sky(q + w * .78);
+  float fine = fbm2Sky((q + w * .46) * 3.2);
+  return .13 * smoothstep(.56, .85, elevation) * smoothstep(.46, .80, veil) * (.32 + .68 * fine);
 }
 vec3 estateSky(vec3 d){
   vec2 plane = skyPlane(d);
@@ -148,7 +149,7 @@ vec3 estateSky(vec3 d){
   if (uStars > .001) { vec2 q = plane * 105., i = floor(q); float s = h21(i); vec2 f = fract(q) - .5 - (vec2(h21(i+3.), h21(i+7.)) - .5)*.6; col += uStars*step(.982, s)*(1. - smoothstep(.0, .09, length(f)))*(s - .98)*42.*(.7 + .3*sin(uTime*2. + s*900.))*smoothstep(.1,.5,y);
     float m = dot(d, uMoonDir); vec3 e = d - uMoonDir*m; float r = length(e)/.0085; if (m > 0. && r < 1.) { float x = dot(e, normalize(vec3(-.6,.45,.4)))/.0085, z = dot(e, normalize(vec3(.3,.9,-.1)))/.0085; float lim = sqrt(max(0., 1. - z*z)); col += uStars*vec3(1.6,1.5,1.25)*smoothstep(-.1,.12, x + lim*.52)*(1. - smoothstep(.92, 1.,r)); } col += uStars*vec3(.10,.12,.17)*exp(-r*.16)*step(0.,m); }
   // Сначала лёгкие высокие перистые облака, поверх них — объёмные кучевые
-  float ci = cirrusAt(plane) * smoothstep(.03, .22, y) * uSkyK.z * (1. - uStars * .65);
+  float ci = cirrusAt(plane, y) * uSkyK.z * (1. - uStars * .65);
   vec3 ciCol = mix(uCloudAmb * 1.18, uCloudLit * .92, .45 + .55 * pow(c*.5 + .5, 2.));
   col = mix(col, ciCol, ci);
   vec4 k = clouds(plane);

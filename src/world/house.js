@@ -13,8 +13,8 @@ const dot = (s, x, y, q) => hole(s, p => p.absarc(x, y, q, 0, TAU, true));
 
 // ── Резьба ──────────────────────────────────────────────────────────────────
 function bracketShape() {
-  const s = new THREE.Shape(); s.moveTo(0, 0); s.lineTo(.70, 0); s.lineTo(.70, -.05); s.quadraticCurveTo(.60, -.045, .565, -.085); s.quadraticCurveTo(.545, -.135, .49, -.125); s.bezierCurveTo(.40, -.115, .375, -.16, .37, -.215); s.quadraticCurveTo(.365, -.27, .31, -.268); s.bezierCurveTo(.225, -.265, .205, -.32, .205, -.375); s.quadraticCurveTo(.205, -.43, .155, -.435); s.bezierCurveTo(.095, -.445, .075, -.50, .072, -.56); s.quadraticCurveTo(.07, -.64, 0, -.67); s.closePath();
-  dot(s, .105, -.105, .050); drop(s, .235, -.105, .075, .13, 1.35); drop(s, .105, -.245, .075, .13, .22); drop(s, .235, -.205, .05, .085, .8); dot(s, .375, -.075, .024); drop(s, .465, -.062, .036, .07, 1.5); drop(s, .070, -.405, .036, .10, .1); dot(s, .05, -.52, .012); dot(s, .58, -.036, .011); return s;
+  const s = new THREE.Shape(); s.moveTo(0, 0); s.lineTo(.70, 0); s.lineTo(.70, -.05); s.quadraticCurveTo(.60, -.045, .565, -.085); s.quadraticCurveTo(.545, -.135, .49, -.125); s.bezierCurveTo(.40, -.115, .375, -.16, .37, -.215); s.quadraticCurveTo(.365, -.27, .31, -.268); s.bezierCurveTo(.225, -.265, .205, -.32, .205, -.375); s.quadraticCurveTo(.205, -.43, .155, -.435); s.bezierCurveTo(.08, -.44, .082, -.53, 0, -.53); s.closePath();
+  dot(s, .105, -.105, .050); drop(s, .235, -.105, .075, .13, 1.35); drop(s, .105, -.245, .075, .13, .22); drop(s, .235, -.205, .05, .085, .8); dot(s, .375, -.075, .024); drop(s, .465, -.062, .036, .07, 1.5); drop(s, .070, -.405, .036, .10, .1); dot(s, .045, -.473, .012); dot(s, .58, -.036, .011); return s;
 }
 function friezeShape(w, h) {
   const s = new THREE.Shape(); s.moveTo(0, 0); s.lineTo(w, 0); s.lineTo(w, -h * .46); s.quadraticCurveTo(w * .93, -h * .58, w * .84, -h * .52); s.bezierCurveTo(w * .74, -h * .48, w * .72, -h * .70, w * .62, -h * .76); s.quadraticCurveTo(w * .55, -h * .82, w * .5, -h); s.quadraticCurveTo(w * .45, -h * .82, w * .38, -h * .76); s.bezierCurveTo(w * .28, -h * .70, w * .26, -h * .48, w * .16, -h * .52); s.quadraticCurveTo(w * .07, -h * .58, 0, -h * .46); s.closePath();
@@ -40,7 +40,7 @@ export function buildHouse() {
     if (x < H.steps.x0 - .02 || x > H.steps.x1 + .02) skirt.push(plank(.105, .55, .022, [x, -.44, front + .03]));
   }
   for (const s of [x0, x1]) {
-    fascia.push(plank(.04, .15, wall - front, [s, -.115, (wall + front) / 2]));
+    fascia.push(plank(.04, .15, wall - front - .045, [s, -.115, (wall + front - .045) / 2]));
     for (let z = front + .08; z < wall; z += .125) skirt.push(plank(.022, .55, .105, [s, -.44, z]));
   }
   // За щелями — утопленная доска. У земли побелка темнеет в тени травы.
@@ -58,35 +58,119 @@ export function buildHouse() {
   }), 'обшивка цоколя');
   // ── Столбы, перила, кронштейны ──
   const posts = fascia, carved = [], zP = front + .1, bracket = sawn(bracketShape(), .034, 4, .003);
-  const post = (x, z) => { posts.push(plank(.15, .155, .15, [x, .0775, z], undefined, .006), plank(.125, .80, .125, [x, .555, z], undefined, .008), plank(.146, .03, .146, [x, .955, z], undefined, .006), put(turned(POST, 16, .38), [x, .97, z]), plank(.125, .56, .125, [x, 2.44, z], undefined, .008), plank(.155, .03, .155, [x, 2.17, z], undefined, .006)); };
-  for (const x of H.posts) { post(x, zP); for (const s of [-1, 1]) { if (x + s * .5 < x0 || x + s * .5 > x1) continue; carved.push(put(bracket.clone(), [x + s * .0625, BEAM, zP], [0, s < 0 ? Math.PI : 0, 0])); } }
-  for (const x of [x0 + .12, x1 - .12]) { post(x, wall - .1); post(x, .1); for (const [z, s] of [[zP, 1], [.1, 1], [.1, -1], [wall - .1, -1]]) carved.push(put(bracket.clone(), [x, BEAM, z + s * .0625], [0, s > 0 ? -Math.PI / 2 : Math.PI / 2, 0])); }
-  for (const x of H.posts.slice(0, -1)) carved.push(...lace(2.215, .222, .235).map(g => put(g, [x + 1.17, BEAM + .005, zP + .012])));
-  for (const x of [x0 + .12, x1 - .12]) for (const [a, b] of [[zP, .1], [.1, wall - .1]]) carved.push(...lace(b - a - .125, .222, .235).map(g => put(g, [x, BEAM + .005, (a + b) / 2], [0, Math.PI / 2, 0])));
-  const bal = [], balG = turned(BAL, 8, .12), rail = (ax, az, bx, bz) => { const L = Math.hypot(bx - ax, bz - az), a = -Math.atan2(bz - az, bx - ax), cx = (ax + bx) / 2, cz = (az + bz) / 2; posts.push(plank(L, .042, .082, [cx, .905, cz], [0, a, 0], .012), plank(L, .03, .05, [cx, .872, cz], [0, a, 0], .004), plank(L, .055, .055, [cx, .155, cz], [0, a, 0], .008)); const k = Math.round((L - .13) / .128); for (let i = 0; i < k; i++) { const t = (i + .5) / k; bal.push(put(balG.clone(), [lerp(ax, bx, t), .182, lerp(az, bz, t)], [0, r() * TAU, 0], [1, 1.085, 1])); } };
-  for (let i = 0; i < 3; i++) rail(H.posts[i] + .06, zP, H.posts[i + 1] - .06, zP); for (const x of [x0 + .12, x1 - .12]) { rail(x, zP + .06, x, .04); rail(x, .16, x, wall - .16); }
-  // прогон, карниз, причелина
-  posts.push(plank(x1 - x0, .20, .14, [0, BEAM + .10, zP]), plank(x1 - x0 + .5, .05, .20, [0, 2.945, zP - .06]), plank(x1 - x0 + .8, .16, .03, [0, 3.03, front - .52]), plank(x1 - x0 + .82, .035, .06, [0, 3.115, front - .53])); for (const x of [x0 + .12, x1 - .12]) posts.push(plank(.14, .20, wall - zP, [x, BEAM + .10, (wall + zP) / 2]), plank(.24, .10, wall - zP + .3, [x + Math.sign(x) * .05, 2.955, (wall + zP) / 2 - .1]), plank(.03, .16, wall - front + .55, [x + Math.sign(x) * .50, 3.03, (wall + front) / 2 - .27]), plank(.48, .02, wall - front + .5, [x + Math.sign(x) * .27, 2.965, (wall + front) / 2 - .25]));
-  carved.push(...lace(x1 - x0 + .8, .16, .13, .018).map(g => put(g, [0, 2.955, front - .525])));
+  const sides = [H.posts[0], H.posts.at(-1)], halfPost = .0625, cap = 2.19;
+  const post = (x, z) => posts.push(
+    plank(.15, .155, .15, [x, .0775, z], undefined, .006),
+    plank(.125, .785, .125, [x, .5475, z], undefined, .008),
+    plank(.146, .03, .146, [x, .955, z], undefined, .006),
+    put(turned(POST, 16, .38), [x, .97, z]),
+    plank(.125, BEAM - cap, .125, [x, (cap + BEAM) / 2, z], undefined, .008),
+    plank(.155, .03, .155, [x, cap - .015, z], undefined, .006));
+  for (const x of H.posts) post(x, zP);
+  for (const x of sides) { post(x, wall - .1); post(x, .1); }
+
+  // Свет пролёта между гранями столбов. Кронштейны стоят по оси бруса,
+  // фриз пришит к его наружному краю (9 мм воздуха между слоями резьбы).
+  const bal = [], balG = turned(BAL, 8, .12);
+  const bay = (ax, az, bx, bz, railing = true) => {
+    const L = Math.hypot(bx - ax, bz - az) - 2 * halfPost, a = -Math.atan2(bz - az, bx - ax);
+    const cx = (ax + bx) / 2, cz = (az + bz) / 2, side = ax === bx;
+    for (const s of [-1, 1]) {
+      const d = s * L / 2;
+      carved.push(put(bracket.clone(), [cx + (side ? 0 : d), BEAM, cz + (side ? d : 0)], [0, a + (s > 0 ? Math.PI : 0), 0]));
+    }
+    const at = side ? [cx + Math.sign(cx) * .038, BEAM, cz] : [cx, BEAM, cz - .038];
+    for (const g of lace(L, .222, .235)) carved.push(put(g, at, [0, a, 0]));
+    if (!railing) return;
+    posts.push(plank(L, .042, .082, [cx, .905, cz], [0, a, 0], .012),
+      plank(L, .03, .05, [cx, .869, cz], [0, a, 0]),
+      plank(L, .055, .055, [cx, .1825, cz], [0, a, 0], .008));
+    const k = Math.round((L - .13) / .128);
+    for (let i = 0; i < k; i++) {
+      const t = (halfPost + (i + .5) * L / k) / (L + 2 * halfPost);
+      bal.push(put(balG.clone(), [lerp(ax, bx, t), .21, lerp(az, bz, t)], [0, r() * TAU, 0], [1, (.854 - .21) / .635, 1]));
+    }
+  };
+  for (const [i, x] of H.posts.slice(0, -1).entries()) bay(x, zP, H.posts[i + 1], zP, H.posts[i + 1] < H.steps.x0);
+  for (const x of sides) { bay(x, zP, x, .1); bay(x, .1, x, wall - .1); }
+
+  // Передние доски идут насквозь. Каждая боковая упирается торцом в
+  // тыльную грань своей передней, в том числе на нижней плоскости свеса.
+  const width = x1 - x0, beamBack = zP + .07, crownBack = zP + .10;
+  const crownFront = zP - .16, faceBack = front - .505;
+  const sideBoard = (x, y, w, h, from) => plank(w, h, wall - from, [x, y, (wall + from) / 2]);
+  posts.push(
+    plank(width, .20, .14, [0, BEAM + .10, zP]),
+    plank(width + .10, .06, crownBack - crownFront, [0, ceil - .03, (crownBack + crownFront) / 2]),
+    plank(width + .80, .13, .03, [0, 3.015, faceBack - .015]),
+    plank(width + .82, .035, .06, [0, 3.0975, faceBack]));
+  for (const x of sides) {
+    const s = Math.sign(x);
+    posts.push(sideBoard(x, BEAM + .10, .14, .20, beamBack),
+      sideBoard(x + s * .05, ceil - .03, .24, .06, crownBack),
+      sideBoard(x + s * .505, 3.015, .03, .13, faceBack),
+      sideBoard(x + s * .33, 2.965, .32, .02, crownFront));
+  }
+  for (const g of lace(width + .8, .16, .13, .018)) carved.push(put(g, [0, 2.95, front - .52]));
   add(posts, M.trim, 'столбы и перила'); add(carved, M.trimFine, 'пропильная резьба'); add(bal, M.trimFine, 'балясины');
-  // потолок веранды: плотная вагонка со сплошной подложкой сверху (ноль просветов-щелей и муара при повороте!)
-  const cl = []; for (let x = x0 + .06; x < x1; x += .128) cl.push(plank(.126, .02, wall - front + .1, [x, ceil + .01, (wall + front) / 2], undefined, .003)); cl.push(plank(x1 - x0 + .2, .016, wall - front + .16, [0, ceil + .024, (wall + front) / 2], undefined, .002), plank(x1 - x0 + .8, .02, .5, [0, 2.965, front - .27])); add(cl, M.ceiling, 'потолок');
+  // Вагонка потолка и сплошная подложка над ней.
+  const cl = [];
+  for (let x = x0 + .06; x < x1; x += .128) cl.push(plank(.126, .02, wall - front + .1, [x, ceil + .01, (wall + front) / 2], undefined, .003));
+  cl.push(plank(width + .2, .016, wall - front + .16, [0, ceil + .028, (wall + front) / 2], undefined, .002),
+    plank(width + .74, .02, crownFront - faceBack, [0, 2.965, (crownFront + faceBack) / 2]));
+  add(cl, M.ceiling, 'потолок');
   // ── Стена дома: тёс вокруг проёмов ──
   const D = H.door, open = [{ a: D.x - D.w / 2 - .1, b: D.x + D.w / 2 + .1, y0: -1, y1: 2.86 }, ...[[-2.55, 1.12], [3.62, 1.04], [-6.2, .98], [6.3, .98]].map(([x, w]) => ({ a: x - w / 2 - .08, b: x + w / 2 + .08, y0: .70, y1: 2.40, win: x, w }))];
   const boards = [], XL = -7.6, XR = 7.6, row = .152; for (let y = -.1; y < 4.72; y += row) { let segs = [[XL, XR]]; for (const o of open) if (y + row > o.y0 && y < o.y1) segs = segs.flatMap(([a, b]) => o.a > a && o.b < b ? [[a, o.a], [o.b, b]] : [[a, b]]); for (const [a, b] of segs) boards.push(plank(b - a, row + .012, .022, [(a + b) / 2, y + row / 2, wall + .012], [.075, 0, 0], .003)); }
   for (const [s, c, w, y0, y1] of [[XL, 8.35, 1.18, .66, 2.50], [XR, 4.86, .92, -1, 2.24]]) for (let y = -.1; y < 4.72; y += row) for (const [a, b] of y + row > y0 && y < y1 ? [[wall, c - w / 2], [c + w / 2, wall + 9]] : [[wall, wall + 9]]) boards.push(plank(.022, row + .012, b - a, [s, y + row / 2, (a + b) / 2], [0, 0, s < 0 ? -.075 : .075], .003)); add(boards, M.wall, 'тёс');
   add([put(new THREE.BoxGeometry(15.3, .62, 9.1), [0, -.40, wall + 4.62])], std({ color: 0x8b8378, roughness: .95 }), 'цоколь');
-  const trim = [], fine = []; for (const x of [XL, XR]) trim.push(plank(.17, 4.9, .05, [x, 2.3, wall - .03])); trim.push(plank(15.3, .09, .07, [0, -.06, wall - .01]), plank(5.75, .2, .06, [-4.87, 4.66, wall - .05]), plank(5.75, .2, .06, [4.87, 4.66, wall - .05]), plank(x1 - x0, .14, .025, [0, .07, wall - .012]));
-  const glassy = [];
-  const sash = (x, w, y0_, y1_, z) => { const h = y1_ - y0_, cy = (y0_ + y1_) / 2; for (const s of [-1, 1]) trim.push(plank(.055, h, .045, [x + s * (w / 2 - .027), cy, z])); trim.push(plank(.06, h, .045, [x, cy, z]), plank(w, .055, .045, [x, y0_ + .027, z]), plank(w, .055, .045, [x, y1_ - .027, z]), plank(w, .035, .04, [x, y0_ + h * .70, z])); for (const s of [-1, 1]) trim.push(plank(w / 2, .022, .03, [x + s * w / 4, y0_ + h * .36, z])); glassy.push(put(new THREE.PlaneGeometry(w - .06, h - .06), [x, cy, z + .004], [0, Math.PI, 0])); };
+  const trim = [], fine = [], glassy = [];
+  for (const x of [XL, XR]) trim.push(plank(.17, 4.9, .05, [x, 2.3, wall - .03]));
+  trim.push(plank(15.03, .088, .07, [0, -.061, wall - .01]),
+    plank(5.52, .2, .06, [-4.755, 4.66, wall - .05]), plank(5.52, .2, .06, [4.755, 4.66, wall - .05]));
+  // На обоих отрезках одной доски продолжается общий рисунок волокон.
+  const splitBoard = (x, y, z, h, d, spans) => {
+    const u = r() * 2, v = r();
+    for (const [a, b] of spans) {
+      const cx = (a + b) / 2;
+      trim.push(put(beam(b - a, h, d, .004, [u + cx - x, v]), [cx, y, z]));
+    }
+  };
+  // Плинтус заканчивается у наружных граней наличника, проход остаётся свободным.
+  const doorHalf = D.w / 2 + .12;
+  splitBoard(0, .07, wall - .012, .14, .025, [[x0, D.x - doorHalf], [D.x + doorHalf, x1]]);
+  const sash = (x, w, y0_, y1_, z) => {
+    const h = y1_ - y0_, cy = (y0_ + y1_) / 2, paneW = w / 2 - .055 - .03;
+    for (const s of [-1, 1]) trim.push(plank(.055, h - .11, .045, [x + s * (w / 2 - .0275), cy, z]));
+    trim.push(plank(.06, h - .11, .045, [x, cy, z]),
+      plank(w, .055, .045, [x, y0_ + .0275, z]), plank(w, .055, .045, [x, y1_ - .0275, z]));
+    splitBoard(x, y0_ + h * .70, z, .035, .04, [[x - w / 2 + .055, x - .03], [x + .03, x + w / 2 - .055]]);
+    for (const s of [-1, 1]) trim.push(plank(paneW, .022, .03, [x + s * (.03 + paneW / 2), y0_ + h * .36, z]));
+    glassy.push(put(new THREE.PlaneGeometry(w - .06, h - .06), [x, cy, z + .004], [0, Math.PI, 0]));
+  };
   const casing = (x, w, y0_, y1_, z) => { // наличник: доска, очелье с волютами, фартук
-    const h = y1_ - y0_, cy = (y0_ + y1_) / 2; for (const s of [-1, 1]) trim.push(plank(.115, h + .16, .036, [x + s * (w / 2 + .05), cy, z]), plank(.03, h + .1, .05, [x + s * (w / 2 + .10), cy, z])); trim.push(plank(w + .36, .05, .13, [x, y0_ - .055, z - .03]), plank(w + .30, .12, .04, [x, y1_ + .07, z]), plank(w + .44, .035, .11, [x, y1_ + .145, z - .025]));
-    const s = new THREE.Shape(), k = w / 2 + .17; s.moveTo(-k, 0); s.bezierCurveTo(-k, .11, -k * .74, .13, -k * .66, .06); s.bezierCurveTo(-k * .52, .10, -k * .42, .26, -k * .16, .20); s.quadraticCurveTo(-k * .08, .32, 0, .36); s.quadraticCurveTo(k * .08, .32, k * .16, .20); s.bezierCurveTo(k * .42, .26, k * .52, .10, k * .66, .06); s.bezierCurveTo(k * .74, .13, k, .11, k, 0); s.closePath(); dot(s, 0, .13, .045); for (const q of [-1, 1]) { drop(s, q * k * .28, .10, .05, .12, q * -.9); drop(s, q * k * .52, .055, .035, .08, q * -1.4); dot(s, q * k * .84, .055, .022); } drop(s, 0, .255, .035, .08); fine.push(put(sawn(s, .026, 4), [x, y1_ + .162, z]));
+    const h = y1_ - y0_ + .03, cy = y1_ - h / 2;
+    for (const s of [-1, 1]) trim.push(plank(.085, h, .036, [x + s * (w / 2 + .0425), cy, z]),
+      plank(.03, h, .05, [x + s * (w / 2 + .10), cy, z]));
+    trim.push(plank(w + .36, .05, .13, [x, y0_ - .055, z - .03]),
+      plank(w + .30, .13, .04, [x, y1_ + .065, z]), plank(w + .44, .035, .11, [x, y1_ + .1475, z - .025]));
+    const s = new THREE.Shape(), k = w / 2 + .17; s.moveTo(-k, 0); s.bezierCurveTo(-k, .11, -k * .74, .13, -k * .66, .06); s.bezierCurveTo(-k * .52, .10, -k * .42, .26, -k * .16, .20); s.quadraticCurveTo(-k * .08, .32, 0, .36); s.quadraticCurveTo(k * .08, .32, k * .16, .20); s.bezierCurveTo(k * .42, .26, k * .52, .10, k * .66, .06); s.bezierCurveTo(k * .74, .13, k, .11, k, 0); s.closePath(); dot(s, 0, .13, .045); for (const q of [-1, 1]) { drop(s, q * k * .28, .10, .05, .12, q * -.9); drop(s, q * k * .52, .055, .035, .08, q * -1.4); dot(s, q * k * .84, .055, .022); } drop(s, 0, .255, .035, .08); fine.push(put(sawn(s, .026, 4), [x, y1_ + .165, z]));
     fine.push(...lace(w + .24, .15, .14, .022, 3).map(g => put(g, [x, y0_ - .08, z]))); };
   for (const o of open) if (o.win !== undefined) { sash(o.win, o.w, .78, 2.32, wall - .004); casing(o.win, o.w, .78, 2.32, wall - .025); }
   // ── Двери ──
-  const dz = wall + .02, leafW = D.w / 2 - .01, leafH = D.h, panes = []; const casingD = s => plank(.13, 2.86, .045, [D.x + s * (D.w / 2 + .055), 1.43, wall - .028]); trim.push(casingD(-1), casingD(1), plank(D.w + .34, .14, .05, [D.x, 2.86, wall - .03]), plank(D.w + .46, .04, .13, [D.x, 2.945, wall - .05]), plank(D.w, .06, .09, [D.x, D.h + .035, wall + .04]), plank(D.w + .1, .03, .34, [D.x, -.002, wall + .08]));
-  for (let i = 0; i <= 4; i++) trim.push(plank(.026, .33, .035, [D.x + (i / 4 - .5) * (D.w - .03), 2.625, wall + .04])); glassy.push(put(new THREE.PlaneGeometry(D.w, .33), [D.x, 2.625, wall + .045], [0, Math.PI, 0])); for (const s of [-1, 1]) trim.push(plank(.05, 2.8, .13, [D.x + s * (D.w / 2 + .015), 1.4, wall + .06]));
+  const dz = wall + .02, leafW = D.w / 2 - .01, leafH = D.h, clearW = D.w - .02;
+  const sillY = .013, topY = 2.79, transomY = D.h + .065, jambH = topY - sillY;
+  for (const s of [-1, 1]) {
+    trim.push(plank(.13, jambH, .045, [D.x + s * (D.w / 2 + .055), sillY + jambH / 2, wall - .028]),
+      plank(.05, jambH, .13, [D.x + s * (D.w / 2 + .015), sillY + jambH / 2, wall + .06]));
+  }
+  trim.push(plank(D.w + .34, .14, .05, [D.x, topY + .07, wall - .03]),
+    plank(D.w + .46, .04, .13, [D.x, topY + .16, wall - .05]),
+    plank(clearW, .06, .09, [D.x, transomY - .03, wall + .04]),
+    plank(doorHalf * 2, .03, .34, [D.x, sillY - .015, wall + .08]));
+  for (let i = 0; i <= 4; i++) trim.push(plank(.026, topY - transomY, .035,
+    [D.x + (i / 4 - .5) * (clearW - .026), (transomY + topY) / 2, wall + .04]));
+  glassy.push(put(new THREE.PlaneGeometry(clearW, topY - transomY), [D.x, (transomY + topY) / 2, wall + .045], [0, Math.PI, 0]));
   const leaf = side => { const g = new THREE.Group(), t = [], w = leafW, th = .044, X = x => side * x; const px = .095 + (w - .18) / 2; t.push(plank(.095, leafH, th, [X(.0475), leafH / 2, 0]), plank(.085, leafH, th, [X(w - .0425), leafH / 2, 0]), plank(w, .11, th, [X(w / 2), leafH - .055, 0]), plank(w, .20, th, [X(w / 2), .10, 0]), plank(w, .10, th, [X(w / 2), .74, 0]), plank(w - .15, .53, .018, [X(px), .445, 0], undefined, .002), plank(w - .24, .40, .030, [X(px), .445, 0], undefined, .010), plank(w - .18, .022, .036, [X(px), .208, 0], undefined, .003), plank(w - .18, .022, .036, [X(px), .682, 0], undefined, .003), plank(.022, .49, .036, [X(.104), .445, 0], undefined, .003), plank(.022, .49, .036, [X(w - .094), .445, 0], undefined, .003)); const gw = w - .18, gx = .095 + gw / 2, y0_ = .79, y1_ = leafH - .11; t.push(plank(.022, y1_ - y0_, .032, [X(gx), (y0_ + y1_) / 2, 0])); for (let i = 1; i < 4; i++) t.push(plank(gw, .022, .032, [X(gx), lerp(y0_, y1_, i / 4), 0]));
     g.add(mesh(merge(t), M.trim)); const pane = mesh(put(new THREE.PlaneGeometry(gw, y1_ - y0_), [X(gx), (y0_ + y1_) / 2, 0]), M.glass({ min: .10, max: .85, pow: 2.2, shade: true, env: 1.4, depth: false }), { cast: false }); g.add(pane); for (const s of [-1, 1]) { const k = mesh(merge([put(lathe([[.004, 0], [.010, .006], [.007, .02], [.017, .034], [.019, .046], [.012, .056], [0, .058]], 14), [0, 0, 0], [s * Math.PI / 2, 0, 0]), plank(.034, .15, .005, [0, .02, s * .002])]), M.brassDull); k.position.set(X(w - .043), 1.02, s * .023); g.add(k); } g.position.set(D.x - side * (D.w / 2 - .005), 0, dz + .05); return g; };
   const left = leaf(1), right = leaf(-1); left.rotation.y = -2.25; right.rotation.y = 1.86; left.name = 'створка левая'; right.name = 'створка правая'; root.add(left, right);
