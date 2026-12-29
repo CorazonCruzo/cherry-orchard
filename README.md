@@ -30,11 +30,13 @@ White cherry blossom and ripe summer cherries share the same table deliberately 
 | Action | Input |
 | --- | --- |
 | Look around | Drag with mouse or touch, or `Shift` + Arrows |
-| Walk freely across veranda, porch & rooms | `WASD` or Arrow keys |
+| Walk through the house and garden | `WASD` or arrow keys. On a phone, hold Walk or slide from the footprints in the direction you want to go. Look around with a second finger |
+| Interact with an object | Tap it or the little glint beside it. Pull back and release the spinning top to launch it |
+| Ride the rocking horse | Tap the horse, then Mount & rock. Use the up and down arrows to rock, left and right to turn. Tap Dismount or press `Esc` to get off |
 | Zoom | Mouse wheel or pinch |
 | Jump to a place | Keys `1`–`9` or the bottom bar |
 | Toggle sound | `M` or speaker button |
-| Hide / restore interface | `H` |
+| Hide / restore interface | `H` or the eye icon and Show controls button |
 
 URL parameters set the initial frame, e.g. `?zone=nursery&mood=morning&lang=en` (also `temp`, `cup`, `wind`, `lamp`, `ui=0`, `q=high|low`).
 

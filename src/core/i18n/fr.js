@@ -40,6 +40,15 @@ export const fr = {
     author: 'Site de l’autrice',
     authorTitle: 'Anastasiia Chestnykh — chestnykh.net',
   },
+  touch: {
+    walk: 'Marcher', walkHint: 'Faites glisser le doigt depuis les pas dans la direction voulue',
+    left: 'Tourner à gauche', right: 'Tourner à droite',
+    brewHint: 'Ajoutez le thé de la théière',
+    chime: 'Faire sonner l’horloge',
+    rockHint: 'Touchez les flèches au rythme du balancement',
+    embers: 'Braises', tea: 'Thé', water: 'Eau', lamp: 'Lampe',
+    close: 'Fermer', replace: 'Reposer', drink: 'Boire', refill: 'Remplir', dim: 'Baisser',
+  },
   keys: {
     strollTitle: 'Promenade au domaine',
     walk: 'marcher',

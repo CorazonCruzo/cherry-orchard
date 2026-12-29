@@ -40,6 +40,15 @@ export const zh = {
     author: '作者主页',
     authorTitle: 'Anastasiia Chestnykh — chestnykh.net',
   },
+  touch: {
+    walk: '漫步', walkHint: '从脚印向想去的方向滑动手指',
+    left: '向左转', right: '向右转',
+    brewHint: '请从上方的茶壶添些茶汁',
+    chime: '听钟声',
+    rockHint: '随着摇摆的节奏轻触箭头',
+    embers: '炭火', tea: '茶汁', water: '热水', lamp: '油灯',
+    close: '关上', replace: '放回', drink: '品茶', refill: '添水', dim: '调暗',
+  },
   keys: {
     strollTitle: '漫步庄园',
     walk: '行走',

@@ -40,6 +40,15 @@ export const el = {
     author: 'Ιστότοπος δημιουργού',
     authorTitle: 'Anastasiia Chestnykh — chestnykh.net',
   },
+  touch: {
+    walk: 'Βήμα', walkHint: 'Σύρετε το δάχτυλο από τις πατημασιές προς την κατεύθυνση που θέλετε',
+    left: 'Στροφή αριστερά', right: 'Στροφή δεξιά',
+    brewHint: 'Προσθέστε τσάι από την τσαγιέρα',
+    chime: 'Να χτυπήσει το ρολόι',
+    rockHint: 'Αγγίξτε τα βέλη στον ρυθμό του λικνίσματος',
+    embers: 'Θράκα', tea: 'Τσάι', water: 'Νερό', lamp: 'Λάμπα',
+    close: 'Κλείσιμο', replace: 'Πίσω', drink: 'Πιείτε', refill: 'Γέμισμα', dim: 'Χαμηλά',
+  },
   keys: {
     strollTitle: 'Περίπατος στο κτήμα',
     walk: 'περπάτημα',

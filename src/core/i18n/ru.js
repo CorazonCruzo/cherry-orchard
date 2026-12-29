@@ -40,6 +40,15 @@ export const ru = {
     author: 'Сайт автора',
     authorTitle: 'Анастасия Честных — chestnykh.net',
   },
+  touch: {
+    walk: 'Идти', walkHint: 'Ведите палец от следов в сторону шага',
+    left: 'Повернуть влево', right: 'Повернуть вправо',
+    brewHint: 'Добавьте заварки из чайника',
+    chime: 'Послушать бой часов',
+    rockHint: 'Касайтесь стрелок в такт качанию',
+    embers: 'Угли', tea: 'Заварка', water: 'Вода', lamp: 'Лампа',
+    close: 'Закрыть', replace: 'На место', drink: 'Выпить', refill: 'Долить', dim: 'Убавить',
+  },
   keys: {
     strollTitle: 'Прогулка по усадьбе',
     walk: 'идти',

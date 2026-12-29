@@ -40,6 +40,15 @@ export const de = {
     author: 'Seite der Autorin',
     authorTitle: 'Anastasiia Chestnykh — chestnykh.net',
   },
+  touch: {
+    walk: 'Gehen', walkHint: 'Von den Spuren aus in die gewünschte Richtung streichen',
+    left: 'Nach links drehen', right: 'Nach rechts drehen',
+    brewHint: 'Nun Tee aus der Kanne dazugeben',
+    chime: 'Die Uhr schlagen lassen',
+    rockHint: 'Im Takt des Schaukelns die Pfeile antippen',
+    embers: 'Glut', tea: 'Tee', water: 'Wasser', lamp: 'Lampe',
+    close: 'Zu', replace: 'Zurück', drink: 'Trinken', refill: 'Füllen', dim: 'Dimmen',
+  },
   keys: {
     strollTitle: 'Spaziergang im Gutshof',
     walk: 'gehen',

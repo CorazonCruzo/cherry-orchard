@@ -40,6 +40,15 @@ export const ja = {
     author: '制作者のサイト',
     authorTitle: 'Anastasiia Chestnykh — chestnykh.net',
   },
+  touch: {
+    walk: '歩く', walkHint: '足跡から進みたい方へ指を滑らせてください',
+    left: '左を向く', right: '右を向く',
+    brewHint: '上の急須から紅茶を注いでください',
+    chime: '時計の鐘を鳴らす',
+    rockHint: '揺れに合わせて矢印をタップしてください',
+    embers: '炭火', tea: '紅茶', water: 'お湯', lamp: 'ランプ',
+    close: '閉じる', replace: '戻す', drink: '飲む', refill: '足す', dim: '弱める',
+  },
   keys: {
     strollTitle: '屋敷の散策',
     walk: '歩く',

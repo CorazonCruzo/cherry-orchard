@@ -26,6 +26,7 @@ import { CameraRig, setTreeObstacles } from './zones/camera-rig.js';
 import { Soundscape } from './audio/soundscape.js';
 import { SceneDirector } from './narrative/SceneDirector.js';
 import { Interface } from './ui/interface.js';
+import { TouchMarks } from './ui/touch-marks.js';
 import { veil } from './ui/veil.js';
 import { U as ROOM } from './rooms/light.js';
 import { Rooms } from './rooms/index.js';
@@ -184,7 +185,7 @@ async function open() {
     audio.metal(.05);
     director.samovar.tap(true);
     if (samovar.temp < 82) { ui.hint(i18n.t.items.waterCold); stage.hintUntil = performance.now() + 2800; }
-    else if (cups.pour.teaAmt < .04) { ui.hint(i18n.t.items.pureBoilHint); stage.hintUntil = performance.now() + 3000; }
+    else if (cups.pour.teaAmt < .04) { ui.hint(ui.touch.coarse.matches ? i18n.t.touch.brewHint : i18n.t.items.pureBoilHint); stage.hintUntil = performance.now() + 3000; }
   };
   director.channel('bloom', { value: 1, apply: v => { if (G.uBloomAmt.value !== v) atmosphere.bloomed(); G.uBloomAmt.value = v; } }).channel('petals', { value: 1, max: 3, apply: v => touch.petalsK = v }).channel('fade', { apply: v => { atmosphere.trim.fade = v; atmosphere.apply(); } }).channel('mist', { apply: v => { atmosphere.trim.mist = v; if (atmosphere.state) atmosphere.hush(); } }).channel('dew', { apply: v => G.uDew.value = v }).channel('warmth', { apply: v => { atmosphere.trim.warmth = v; atmosphere.apply(); } }).channel('silence', { apply: v => { audio.volume = .42 * (1 - v); if (audio.on) audio.enabled = true; } });
 
@@ -245,7 +246,7 @@ async function open() {
       onExit: viaFly => dismountHorse(viaFly),
     });
     ui.setHorsePanel(true, true);
-    ui.hint(i18n.t.horseCard.hintRiding);
+    ui.hint(ui.rideHint);
     stage.hintUntil = performance.now() + 3400;
     director.emit('item', { id: 'horse-ride' });
   };
@@ -340,8 +341,37 @@ async function open() {
   }
   ui.wind.addEventListener('pointerdown', () => stage.windTouched = true); ui.wind.addEventListener('keydown', () => stage.windTouched = true);
   rig.onChange = () => { director.current.zone = null; ui.mark(ui.zones, null); }; const ndc = new THREE.Vector2(), mouse = { x: 0, y: 0, in: false }; const hit = () => { ndc.set(mouse.x / innerWidth * 2 - 1, 1 - mouse.y / innerHeight * 2); return registry.pick(ndc, camera); };
-  // Физический интерактивный запуск волчка: зажим + направление/длина потяга проецируются на пол детской!
-  let topGrab = null;
+  let topGrab = null, touched = null;
+  const label = item => {
+    if (item.id === 'horse') return i18n.t.horseCard.title;
+    if (item.id === 'top') return i18n.t.items.topAim;
+    if (item.id === 'clock') return i18n.t.touch.chime + ' · ' + item.label();
+    return item.label();
+  };
+  const activate = (it, mobile = true) => {
+    if (!it || (mobile && (rig.flight || it.enabled?.() === false))) return;
+    const text = mobile && label(it);
+    const previous = stage.hintUntil;
+    it.act();
+    if (!/book|clock|stove|firewood|cupboard|blanket|bench|bough|horse|top|yula|win-/.test(it.id)) atmosphere.stir();
+    director.emit('touch', { id: it.id });
+    if (!mobile || previous === stage.hintUntil) {
+      ui.hint(text || it.label());
+      stage.hintUntil = performance.now() + 1800;
+    }
+  };
+  const marks = new TouchMarks(ui, activate, label);
+  const cancelGrab = () => {
+    touched = null;
+    if (!topGrab) return;
+    topGrab = null;
+    rig.blockDrag = false;
+    rooms.top?.cancelAim();
+    ui.hint('');
+  };
+  addEventListener('blur', cancelGrab);
+  director.on('zone:leave', cancelGrab);
+  // Направление оттяга волчка проецируем на пол детской.
   const topFloorVec = (dx, dy) => {
     const e = camera.matrixWorld.elements;
     let rx = e[0], rz = e[2], rl = Math.hypot(rx, rz) || 1; rx /= rl; rz /= rl;
@@ -350,7 +380,12 @@ async function open() {
   };
   canvas.addEventListener('pointermove', e => {
     mouse.x = e.clientX; mouse.y = e.clientY; mouse.in = e.pointerType === 'mouse';
-    if (topGrab) {
+    if (rig.busy && e.pointerType !== 'mouse') {
+      if (touched) ui.hint('');
+      touched = null;
+      marks.hide();
+    }
+    if (topGrab && topGrab.id === e.pointerId) {
       topGrab.x = e.clientX; topGrab.y = e.clientY;
       const hold = (performance.now() - topGrab.t0) / 1000, dx = topGrab.x - topGrab.x0, dy = topGrab.y - topGrab.y0, dist = Math.hypot(dx, dy);
       const power = clamp(.22 + hold * .55 + dist / 165, .22, 1);
@@ -362,21 +397,28 @@ async function open() {
   canvas.addEventListener('pointerleave', () => mouse.in = false);
   canvas.addEventListener('pointerdown', e => {
     mouse.x = e.clientX; mouse.y = e.clientY;
-    if (!rig.flight && rooms.area === 'nursery') {
-      const it = hit();
-      if (it?.id === 'top') {
-        topGrab = { t0: performance.now(), x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY };
-        rig.blockDrag = true;
-        rooms.top?.aim(.25, 0, 0);
-        ui.hint(i18n.t.items.topAim); stage.hintUntil = performance.now() + 2000;
-      }
+    if (rig.multi) { cancelGrab(); marks.hide(); return; }
+    if (rig.flight) return;
+    const mobile = e.pointerType !== 'mouse';
+    if (mobile) mouse.in = false;
+    const it = mobile ? marks.pick(mouse.x, mouse.y) ?? hit() : rooms.area === 'nursery' && hit();
+    if (it?.id === 'top') {
+      topGrab = { id: e.pointerId, t0: performance.now(), x0: e.clientX, y0: e.clientY };
+      rig.blockDrag = true;
+      rooms.top?.aim(.25, 0, 0);
+      ui.hint(i18n.t.items.topAim); stage.hintUntil = performance.now() + 2000;
+    } else if (mobile && it) {
+      touched = it;
+      ui.hint(label(it)); stage.hintUntil = performance.now() + 1800;
     }
   });
-  canvas.addEventListener('pointercancel', () => { if (topGrab) { topGrab = null; rig.blockDrag = false; rooms.top?.cancelAim(); } });
+  canvas.addEventListener('pointercancel', cancelGrab);
+  canvas.addEventListener('lostpointercapture', cancelGrab);
   canvas.addEventListener('pointerup', e => {
-    if (topGrab) {
+    if (rig.multi) return;
+    if (topGrab && topGrab.id === e.pointerId) {
       const hold = (performance.now() - topGrab.t0) / 1000, dx = e.clientX - topGrab.x0, dy = e.clientY - topGrab.y0, dist = Math.hypot(dx, dy);
-      const power = clamp(.24 + hold * .55 + dist / 165, .24, 1);
+      const power = dist <= 8 && e.pointerType !== 'mouse' ? .55 : clamp(.24 + hold * .55 + dist / 165, .24, 1);
       const [wx, wz] = dist > 8 ? topFloorVec(dx, dy) : [Math.cos(hold * 7), Math.sin(hold * 7)];
       const [lx, lz] = dist > 8 ? [-wx, -wz] : [wx, wz];
       topGrab = null; rig.blockDrag = false;
@@ -386,10 +428,11 @@ async function open() {
       ui.hint(i18n.t.items.topLaunched(power > .72)); stage.hintUntil = performance.now() + 1600;
       return;
     }
+    const it = touched;
+    touched = null;
     if (rig.moved > 7) return;
     mouse.x = e.clientX; mouse.y = e.clientY;
-    const it = hit();
-    if (it) { it.act(); if (!/book|clock|stove|firewood|cupboard|blanket|bench|bough|horse|top|yula|win-/.test(it.id)) atmosphere.stir(); director.emit('touch', { id: it.id }); ui.hint(it.label()); stage.hintUntil = performance.now() + 1800; }
+    activate(it ?? hit(), e.pointerType !== 'mouse');
   });
 
   // ── Начальное состояние ──
@@ -401,7 +444,7 @@ async function open() {
   }
   canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); renderer.setAnimationLoop(null); veil.show(i18n.t.veil.gpuLost); }); canvas.addEventListener('webglcontextrestored', () => location.reload());
   // Холст и буферы получают размер здесь и больше нигде. Новое окно подхватывается в начале ближайшего кадра и тут же рисуется: пустого холста зритель не увидит.
-  let resized = false; const fit = () => { resized = false; const [W, H] = quality.size(); if (canvas.width !== W || canvas.height !== H) renderer.setSize(W, H, false); pipeline.setSize(W, H, W, H); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); }; fit(); addEventListener('resize', () => resized = true); if (query.get('q') === 'low') grass.setDensity(.65);
+  let resized = false; const fit = () => { resized = false; const [W, H] = quality.size(); if (canvas.width !== W || canvas.height !== H) renderer.setSize(W, H, false); pipeline.setSize(W, H, W, H); camera.aspect = innerWidth / innerHeight; rig.reframe(); camera.updateProjectionMatrix(); }; fit(); addEventListener('resize', () => resized = true); if (query.get('q') === 'low') grass.setDensity(.65);
 
   // ── Цикл ──
   // у самого порога, лицом в сад, подробная тень остаётся на веранде
@@ -470,7 +513,11 @@ async function open() {
     if (mouse.in && frames % 3 === 0) { const it = rig.busy ? null : hit(); if (registry.setHot(it)) canvas.classList.toggle('can-touch', !!it); if (it) { soundHintActive = false; ui.hint(it.label()); } else if (!(stage.hintUntil > now)) { soundHintActive = false; ui.hint(''); } } else if (!mouse.in && stage.hintUntil && stage.hintUntil < now) { soundHintActive = false; ui.hint(''); stage.hintUntil = 0; }
     if (rig.flight) flew = true; else if (flew) { flew = false; quality.moved(); }
     if (frames % 10 === 0) { const td = camera.position.distanceTo(TABLE); table.detail.visible = td < 7.2; for (const [o, r] of small) !rooms.frontVisible || td * .0042 > r ? o.layers.disable(0) : o.layers.enable(0); }   // издали из сада ягоды, ложки, пенсне и лепестки меньше точки экрана
-    if (frames % 6 === 0) ui.tick(samovar, c, lamp, director.current.zone === 'samovar' && !rig.flight); audio.update(dt, { camera, wind, samovar, cup: c, samPos, pourPos, mix: stage.mix, area: rooms.area, clock: { at: CLOCK_AT, t: G.uTime.value }, stove: rooms.stove }); if (rig.stride > .72) { rig.stride = 0; camera.position.z > HOUSE.front - 1.4 ? audio.wood(rooms.inside) : audio.grassStep(); }
+    const showRite = director.current.zone === 'samovar' && !rig.flight && !ui.off;
+    if (frames % 6 === 0 || ui.rite.classList.contains('on') !== showRite) ui.tick(samovar, c, lamp, showRite);
+    if (ui.horseCardVisible && rooms.area !== 'nursery' && !rig.ride) ui.setHorsePanel(false);
+    marks.update(now);
+    audio.update(dt, { camera, wind, samovar, cup: c, samPos, pourPos, mix: stage.mix, area: rooms.area, clock: { at: CLOCK_AT, t: G.uTime.value }, stove: rooms.stove }); if (rig.stride > .72) { rig.stride = 0; camera.position.z > HOUSE.front - 1.4 ? audio.wood(rooms.inside) : audio.grassStep(); }
     if (rooms.outdoors) stand.see(camera); pipeline.render(scene, camera, atmosphere.sun, inFlight); frames++; void focusV;
   };
   await step(.81, 'ждём ветра');

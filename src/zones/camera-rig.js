@@ -33,13 +33,29 @@ export function canStand(x, z) {
 
 export class CameraRig {
   constructor(camera, dom, { reduced = false } = {}) {
+    this.compact = matchMedia('(pointer: coarse), (max-width: 680px)');
+    this.touch = { forward: 0, side: 0 };
     this.cam = camera; this.dom = dom; this.reduced = reduced; this.eye = V(); this.base = { eye: V(), yaw: 0, pitch: 0, dist: 4 }; this.off = { yaw: 0, pitch: 0, zoom: 0, lift: 0 }; this.goal = { yaw: 0, pitch: 0, zoom: 0, lift: 0 }; this.zone = null; this.flight = null; this.ride = null; this.keys = new Set(); this.shift = false; this.vel = V(); this.lens = { fov: 46, focus: 4, aperture: .4 }; this.t = 0; this.dtSmooth = .016; this.onChange = null; this.enabled = true; this.speedScale = 1; this.bind();
   }
   bind() {
     const d = this.dom, pts = new Map(); let pinch = 0; this.moved = 0;
-    d.addEventListener('pointerdown', e => { this.held = true; d.setPointerCapture(e.pointerId); pts.set(e.pointerId, [e.clientX, e.clientY]); this.moved = 0; if (pts.size === 2) { const [a, b] = [...pts.values()]; pinch = Math.hypot(a[0] - b[0], a[1] - b[1]); } });
+    d.addEventListener('pointerdown', e => {
+      this.held = true;
+      d.setPointerCapture(e.pointerId);
+      pts.set(e.pointerId, [e.clientX, e.clientY]);
+      // Оба пальца щипка отпускаются без случайного касания предмета.
+      this.multi = pts.size > 1;
+      this.moved = this.multi ? Infinity : 0;
+      if (pts.size === 2) {
+        const [a, b] = [...pts.values()];
+        pinch = Math.hypot(a[0] - b[0], a[1] - b[1]);
+      }
+    });
     d.addEventListener('pointermove', e => { const p = pts.get(e.pointerId); if (!p) return; const dx = e.clientX - p[0], dy = e.clientY - p[1]; pts.set(e.pointerId, [e.clientX, e.clientY]); this.moved += Math.abs(dx) + Math.abs(dy); if (!this.enabled || this.blockDrag) return; if (pts.size === 2) { const [a, b] = [...pts.values()], q = Math.hypot(a[0] - b[0], a[1] - b[1]); this.zoom((pinch - q) * .0034); pinch = q; return; } const k = this.cam.fov / innerHeight * Math.PI / 180 * 1.18; this.turn(-dx * k, dy * k); });
-    const up = e => { pts.delete(e.pointerId); this.held = pts.size > 0; }; d.addEventListener('pointerup', up); d.addEventListener('pointercancel', up); d.addEventListener('wheel', e => { e.preventDefault(); this.zoom(clamp(e.deltaY, -80, 80) * .00145); }, { passive: false });
+    const up = e => { pts.delete(e.pointerId); this.held = pts.size > 0; };
+    for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) d.addEventListener(event, up);
+    addEventListener('blur', () => { pts.clear(); this.held = false; this.moved = Infinity; });
+    d.addEventListener('wheel', e => { e.preventDefault(); this.zoom(clamp(e.deltaY, -80, 80) * .00145); }, { passive: false });
     const navCodes = new Set(['KeyW', 'ArrowUp', 'KeyS', 'ArrowDown', 'KeyA', 'ArrowLeft', 'KeyD', 'ArrowRight']);
     addEventListener('keydown', e => {
       if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') { this.shift = true; return; }
@@ -59,7 +75,7 @@ export class CameraRig {
     const k = this.keys;
     const f = (k.has('KeyW') || k.has('ArrowUp') ? 1 : 0) - (k.has('KeyS') || k.has('ArrowDown') ? 1 : 0);
     const s = (k.has('KeyD') || k.has('ArrowRight') ? 1 : 0) - (k.has('KeyA') || k.has('ArrowLeft') ? 1 : 0);
-    return [f, s];
+    return [clamp(f + this.touch.forward, -1, 1), clamp(s + this.touch.side, -1, 1)];
   }
   /** Мягко отпустить жёсткий якорь зоны, сохранив точную текущую позицию и взгляд (без рывка). */
   releaseZone() {
@@ -85,7 +101,48 @@ export class CameraRig {
   /** Взгляд тащат или камера летит: искать предмет под указателем незачем. */
   get busy() { return !!this.flight || (this.held && this.moved >= 7); }
   zoom(k) { this.goal.zoom = clamp(this.goal.zoom + k, -.42, .26); }
-  poseOf(z) { const eye = V(...z.eye), d = V(...z.look).sub(eye), dist = d.length(); return { eye, dist, ...angles(d.normalize()), fov: z.fov, focus: z.focus, aperture: z.aperture }; }
+  poseOf(z) {
+    const eye = V(...z.eye), d = V(...z.look).sub(eye);
+    const pose = { eye, dist: d.length(), ...angles(d.normalize()), fov: z.fov, focus: z.focus, aperture: z.aperture };
+    if (!this.compact.matches) return pose;
+    // Переносим взгляд вместе с рамкой кадра, сохраняя орбиту, зум и свободный шаг.
+    const portrait = smooth(1.1, .60, this.cam.aspect);
+    if (z.id === 'samovar') {
+      const short = smooth(390, 300, innerHeight);
+      pose.pitch -= lerp(.056 + .02 * short, .124, portrait);
+      pose.fov = lerp(53 + 4 * short, 40, portrait);
+      // Под блюдцем в портрете помещаются обе строки навигации и чайная лента.
+      if (innerWidth < 540) pose.fov = Math.max(pose.fov, Math.min(64, this.cam.aspect * 72));
+    } else if (z.id === 'nursery') {
+      pose.yaw += .245 * portrait;
+      pose.pitch -= .205;
+    } else if (z.id === 'dining') {
+      eye.x += .40 * portrait;
+      eye.z += .42 * portrait;
+      pose.yaw -= .17 * portrait;
+    }
+    return pose;
+  }
+  reframe() {
+    if (!this.zone || this.ride) return;
+    const pose = this.poseOf(this.zone);
+    if (this.flight) {
+      // Конец кривой и профиль поворота следуют за новой композицией кадра.
+      const { to, curve, yawTable } = this.flight;
+      if (!to.eye.equals(pose.eye)) {
+        to.eye.copy(pose.eye);
+        curve.updateArcLengths();
+      }
+      const delta = near(to.yaw, pose.yaw) - to.yaw;
+      if (yawTable) for (let i = 1; i < yawTable.length; i++) yawTable[i] += delta * smooth(0, 1, i / (yawTable.length - 1));
+      to.yaw += delta;
+      to.pitch = pose.pitch;
+      to.fov = pose.fov;
+      return;
+    }
+    this.base = pose;
+    this.lens.fov = pose.fov;
+  }
   /** Поставить камеру в зону немедленно (честно завершая незавершённый перелёт). */
   set(z) { if (this.ride) { const r = this.ride; this.ride = null; r.onExit?.(true); } const prev = this.flight; this.flight = null; prev?.done(false); const p = this.poseOf(z); this.zone = z; this.base = p; this.eye.copy(p.eye); this.off = { yaw: 0, pitch: 0, zoom: 0, lift: 0 }; this.goal = { yaw: 0, pitch: 0, zoom: 0, lift: 0 }; this.lens = { fov: p.fov, focus: p.focus, aperture: p.aperture }; this.place(0); }
   /** Сесть верхом на интерактивный объект (например, лошадку-качалку от первого лица). */
@@ -150,7 +207,7 @@ export class CameraRig {
   walk(dt, yaw) {
     const [f, s] = this.shift ? [0, 0] : this.dirAxes(); const want = V(Math.sin(yaw) * f + Math.cos(yaw) * s, 0, -Math.cos(yaw) * f + Math.sin(yaw) * s); if (want.lengthSq() > 1) want.normalize(); want.multiplyScalar(1.88 * this.speedScale); this.vel.x = damp(this.vel.x, want.x, 8.2, dt); this.vel.z = damp(this.vel.z, want.z, 8.2, dt); if (this.vel.lengthSq() < 1e-5) return false;
     if (this.zone) this.releaseZone();
-    const e = this.base.eye, nx = e.x + this.vel.x * dt, nz = e.z + this.vel.z * dt, here = canStand(e.x, e.z);
+    const e = this.base.eye, x = e.x, z = e.z, nx = e.x + this.vel.x * dt, nz = e.z + this.vel.z * dt, here = canStand(e.x, e.z);
     if (canStand(nx, nz) || (!here && Math.hypot(nx - T.x, nz - T.z) > .2)) { e.x = nx; e.z = nz; }
     else {
       // Если зритель идёт стрелками в дверной проём чуть сбоку от оси, мягко подправляем его к центру двери
@@ -162,7 +219,7 @@ export class CameraRig {
       else if (canStand(e.x, nz)) e.z = nz;
       else this.vel.multiplyScalar(.5);
     }
-    const y = (supportY(e.x, e.z) ?? 0) + 1.58; e.y = damp(e.y, y, 6.0, dt); this.stride = (this.stride ?? 0) + this.vel.length() * dt; return true;
+    const y = (supportY(e.x, e.z) ?? 0) + 1.58; e.y = damp(e.y, y, 6.0, dt); this.stride = (this.stride ?? 0) + Math.hypot(e.x - x, e.z - z); return true;
   }
   place(dt) {
     void dt;
@@ -174,7 +231,17 @@ export class CameraRig {
     this.eye.y = clamp(this.eye.y + o.lift, minY, maxY);
     // Неподвижная камера стоит ровно как на штативе (убирает микро-рябь воздуха, балясин и травы при покое)
     this.cam.position.copy(this.eye); this.cam.lookAt(_p.copy(this.cam.position).add(d));
-    const asp = this.cam.aspect, base = this.lens.fov * (1 + o.zoom * (pivot > .5 ? .55 : 1)), hmin = base * .98 * Math.PI / 180, v = Math.max(base, Math.min(76, 2 * Math.atan(Math.tan(hmin / 2) / asp) * 180 / Math.PI)); if (Math.abs(this.cam.fov - v) > .001) { this.cam.fov = v; this.cam.updateProjectionMatrix(); } this.cam.updateMatrixWorld();
+    const zoom = 1 + o.zoom * (pivot > .5 ? .55 : 1);
+    const compact = this.compact.matches;
+    const base = this.lens.fov * (compact ? 1 : zoom);
+    const hmin = base * .98 * Math.PI / 180;
+    let v = Math.max(base, Math.min(76, 2 * Math.atan(Math.tan(hmin / 2) / this.cam.aspect) * 180 / Math.PI));
+    if (compact) {
+      // Щипок меняет уже вписанный кадр, чтобы у предела 76° начало жеста тоже давало приближение.
+      v = Math.min(90, v * zoom);
+    }
+    if (Math.abs(this.cam.fov - v) > .001) { this.cam.fov = v; this.cam.updateProjectionMatrix(); }
+    this.cam.updateMatrixWorld();
   }
   /** По дому камера идёт лицом вперёд по предрасчитанной C¹-кривой направления без единого скачка угла на любой частоте кадров. */
   alongPath(f, e) {
@@ -195,7 +262,7 @@ export class CameraRig {
       for (const k of ['yaw', 'pitch', 'zoom']) this.off[k] = damp(this.off[k], this.goal[k], this.reduced ? 30 : 9.2, sdt);
       this.base.eye.copy(pose.eye);
       this.base.yaw = pose.yaw;
-      this.base.pitch = pose.pitch;
+      this.base.pitch = pose.pitch - (this.compact.matches ? .12 : 0);
       this.off.lift = 0; this.goal.lift = 0;
       this.place(sdt);
       return;

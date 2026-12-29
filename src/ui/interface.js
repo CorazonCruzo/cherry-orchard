@@ -1,5 +1,6 @@
 // Утончённая редакционная навигация в духе La Belle Époque: тонкие SVG-глифы для мест и погоды,
-// двуязычная локализация (RU / EN), ретро-подсказка клавиш и карточка катания на лошадке-качалке.
+// клавиатура, касания и карточка лошадки-качалки.
+import { TouchControls } from './touch.js';
 import { MOODS } from '../atmosphere/moods.js';
 import { PARTS } from '../zones/zones.js';
 import { i18n } from '../core/i18n.js';
@@ -22,7 +23,7 @@ export class Interface {
     this.langMenuOpen = false;
 
     // 1. Заголовок усадьбы слева сверху
-    const head = el('header', 'title');
+    const head = this.head = el('header', 'title');
     this.heading = el('h1', '', '');
     this.note = el('p');
     head.append(this.heading, this.note);
@@ -48,7 +49,9 @@ export class Interface {
     keysCard.append(this.keysTitle, this.keysList);
 
     // 4. Нижняя навигационная полоса: глифы мест + ветер + звук + клавиши + RU/EN + скрыть
-    const bar = el('div', 'bar slip');
+    const dock = this.dock = el('div', 'dock');
+    const bar = this.bar = el('div', 'bar slip');
+    const touch = this.touch = new TouchControls(this);
     const z = this.zones = el('nav', 'group zones');
     this.partEls = [];
     this.zoneBtns = [];
@@ -83,7 +86,7 @@ export class Interface {
     this.sound.append(this.soundIcon);
     this.sound.onclick = () => { this.sound.blur(); onSound(); };
 
-    this.keysBtn = el('button', 'pick icon-btn'); this.keysBtn.setAttribute('aria-pressed', 'false');
+    this.keysBtn = el('button', 'pick icon-btn keys-btn'); this.keysBtn.setAttribute('aria-pressed', 'false');
     const keysIc = el('span', 'g-wrap'); keysIc.innerHTML = TOOL_GLYPHS.keys;
     this.keysBtn.append(keysIc);
     this.keysBtn.onclick = () => {
@@ -134,7 +137,7 @@ export class Interface {
     this.hideBtn.append(hideIc);
     this.hideBtn.onclick = () => { this.hideBtn.blur(); this.toggle(true); };
 
-    tools.append(wind, this.sound, this.keysBtn, langWrap, this.hideBtn);
+    tools.append(touch.walk, wind, this.sound, this.keysBtn, langWrap, this.hideBtn);
     bar.append(z, tools);
 
     // Кнопка возврата скрытого меню
@@ -147,7 +150,16 @@ export class Interface {
     const th = el('div', 'therm'); this.therm = el('i'); th.append(this.therm);
     const acts = el('div', 'acts');
     this.bStoke = el('button'); this.bBrew = el('button'); this.bTap = el('button'); this.bLamp = el('button');
-    acts.append(this.bStoke, this.bBrew, this.bTap, this.bLamp);
+    for (const [button, glyph] of [[this.bStoke, 'embers'], [this.bBrew, 'pot'], [this.bTap, 'water'], [this.bLamp, 'wick']]) {
+      button.innerHTML = TOOL_GLYPHS[glyph];
+      button.append(el('span'));
+      button.addEventListener('pointerdown', e => {
+        if (e.pointerType === 'mouse') return;
+        this.hint(button.getAttribute('aria-label'));
+        director.stage.hintUntil = performance.now() + 1700;
+      });
+      acts.append(button);
+    }
     rite.append(row, th, acts);
     this.bStoke.onclick = () => director.samovar.toggleDraft();
     this.bBrew.onclick = () => director.stage.touchTeapot();
@@ -162,7 +174,7 @@ export class Interface {
     const hActs = el('div', 'acts');
     this.bHorseRock = el('button');
     this.bHorseRide = el('button', 'hc-primary');
-    hActs.append(this.bHorseRock, this.bHorseRide);
+    hActs.append(this.bHorseRock, touch.reins, this.bHorseRide);
     horseCard.append(hHead, hActs);
     this.bHorseRock.onclick = () => { this.bHorseRock.blur(); onRockHorse?.(); };
     this.bHorseRide.onclick = () => {
@@ -175,7 +187,14 @@ export class Interface {
     const colophon = this.colophon = el('a', 'colophon');
     colophon.target = '_blank';
     colophon.rel = 'noopener author';
-    root.append(head, moods, keysCard, rite, horseCard, this.remark, this.fragment, bar, colophon, show);
+    dock.append(rite, horseCard, this.remark, bar, colophon);
+    root.append(head, moods, keysCard, this.fragment, dock, show);
+    const align = () => this.centerZone(this.d.current.zone, 'instant');
+    const resize = new ResizeObserver(align);
+    resize.observe(z);
+    // При подгрузке другого алфавита меняется ширина самих разделов, а не рамки.
+    for (const { g } of this.partEls) resize.observe(g);
+    z.addEventListener('scroll', () => this.fadeEdges(), { passive: true });
 
     // Закрытие списка языков по клику снаружи или по Esc
     addEventListener('pointerdown', e => {
@@ -202,7 +221,10 @@ export class Interface {
 
     director.on('zone:start', e => {
       this.mark(this.zones, e.zone);
-      if (e.zone !== 'nursery' && !this.ridingHorse) this.setHorsePanel(false, false);
+      touch.stop();
+      this.setLangMenu(false);
+      this.rite.classList.remove('on');
+      if (e.zone !== 'nursery' || this.ridingHorse) this.setHorsePanel(false, false);
     });
     director.on('mood:start', e => {
       this.currentMood = e.mood;
@@ -215,16 +237,18 @@ export class Interface {
     i18n.onChange(() => this.applyLocale());
   }
 
-  /** Обновить все тексты интерфейса при смене языка RU ↔ EN. */
+  /** Обновить все тексты интерфейса при смене языка. */
   applyLocale() {
     const t = i18n.t;
+    this.touch.localize();
+    const coarse = this.touch.coarse.matches;
     this.heading.textContent = t.siteTitle;
     this.note.textContent = t.moods[this.currentMood]?.note ?? '';
     this.moods.setAttribute('aria-label', t.ui.navMoods);
     this.zones.setAttribute('aria-label', t.ui.navPlaces);
     this.wind.setAttribute('aria-label', t.wind.aria);
     this.windName.textContent = windWord(this.windVal, t);
-    this.sound.title = this.soundPending ? t.ui.soundPrompt : t.ui.soundTitle;
+    this.sound.title = this.soundPending ? t.ui.soundPrompt : coarse ? t.ui.sound : t.ui.soundTitle;
     this.sound.setAttribute('aria-label', t.ui.sound);
     this.keysBtn.title = t.ui.keysTitle;
     this.keysBtn.setAttribute('aria-label', t.ui.keysBtn);
@@ -233,10 +257,10 @@ export class Interface {
     this.langBtn.setAttribute('aria-label', t.ui.langLabel);
     this.langMenu.setAttribute('aria-label', t.ui.langLabel);
     for (const { code, opt } of this.langOpts) opt.setAttribute('aria-selected', String(code === i18n.lang));
-    this.hideBtn.title = t.ui.hideTitle;
+    this.hideBtn.title = coarse ? t.ui.hide : t.ui.hideTitle;
     this.hideBtn.setAttribute('aria-label', t.ui.hide);
     this.showBtn.textContent = t.ui.restore;
-    this.showBtn.title = t.ui.restoreTitle;
+    this.showBtn.title = coarse ? t.ui.restore : t.ui.restoreTitle;
     this.colophon.textContent = t.ui.author;
     this.colophon.href = i18n.lang === 'en' ? 'https://chestnykh.net/' : `https://chestnykh.net/?lang=${i18n.lang}`;
     this.colophon.title = t.ui.authorTitle;
@@ -253,20 +277,36 @@ export class Interface {
     for (const z of this.zoneBtns) {
       const loc = t.zones[z.id];
       z.tx.textContent = loc?.tab ?? z.id;
-      z.b.title = `${loc?.title ?? z.id} · ${t.ui.keyHint(z.idx)}`;
+      z.b.title = coarse ? loc?.title ?? z.id : `${loc?.title ?? z.id} · ${t.ui.keyHint(z.idx)}`;
     }
     for (const m of this.moodBtns) {
       const loc = t.moods[m.id];
       m.lbl.textContent = loc?.short ?? m.id;
       m.b.title = loc?.title ?? m.id;
+      m.b.setAttribute('aria-label', m.b.title);
     }
-    if (this.ridingHorse) this.hint(t.horseCard.hintRiding);
+    this.centerZone(this.d.current.zone, 'instant');
+    if (this.rite.classList.contains('on')) {
+      const { samovar, cups, lamp } = this.d.stage;
+      this.tick(samovar, cups.pour, lamp, true);
+    }
+    if (this.ridingHorse) {
+      this.hint(this.rideHint);
+      this.d.stage.hintUntil = performance.now() + 3400;
+    }
     else if (this.remark.classList.contains('on')) this.hint('');
     this.syncKeysCard();
   }
 
+  get rideHint() { return this.touch.coarse.matches ? i18n.t.touch.rockHint : i18n.t.horseCard.hintRiding; }
+
   /** Показать/обновить карточку лошадки-качалки и режим катания от первого лица. */
   setHorsePanel(visible, riding = false) {
+    if (this.ridingHorse !== riding) {
+      this.touch.stop();
+      if (!riding) this.hint('');
+    }
+    this.root.classList.toggle('riding', riding);
     this.horseCardVisible = visible;
     this.ridingHorse = riding;
     this.horseCard.classList.toggle('on', visible && !this.off);
@@ -278,7 +318,7 @@ export class Interface {
   /** Отрисовать полупрозрачную ретро-подсказку клавиш справа (верхом на лошадке или при прогулке). */
   syncKeysCard() {
     const t = i18n.t.keys;
-    const show = !this.off && (this.ridingHorse || this.keysDrawerOpen);
+    const show = !this.touch.coarse.matches && !this.off && (this.ridingHorse || this.keysDrawerOpen);
     this.keysCard.classList.toggle('on', show);
     this.keysCard.classList.toggle('riding', this.ridingHorse);
     if (!show) return;
@@ -317,15 +357,22 @@ export class Interface {
     });
   }
 
+  fadeEdges() {
+    const z = this.zones;
+    z.classList.toggle('fade-left', z.scrollLeft > 2);
+    z.classList.toggle('fade-right', z.scrollLeft < z.scrollWidth - z.clientWidth - 2);
+  }
+  centerZone(id, behavior) {
+    const nav = this.zones, b = this.zoneBtns.find(z => z.id === id)?.b;
+    if (b && nav.scrollWidth > nav.clientWidth + 2) {
+      const left = nav.scrollLeft + b.getBoundingClientRect().left - nav.getBoundingClientRect().left - (nav.clientWidth - b.offsetWidth) / 2;
+      nav.scrollTo({ left, behavior });
+    }
+    this.fadeEdges();
+  }
   mark(nav, id) {
-    nav.querySelectorAll('.pick').forEach(b => {
-      const on = b.dataset.id === id;
-      b.setAttribute('aria-pressed', String(on));
-      if (on && nav.scrollWidth > nav.clientWidth + 2) {
-        const left = Math.max(0, b.offsetLeft - (nav.clientWidth - b.offsetWidth) / 2);
-        nav.scrollTo({ left, behavior: 'smooth' });
-      }
-    });
+    nav.querySelectorAll('.pick').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.id === id)));
+    if (nav === this.zones) this.centerZone(id, this.d.stage.rig.reduced ? 'instant' : 'smooth');
   }
   setWind(v) { this.windVal = v; this.wind.value = v; this.windName.textContent = windWord(v, i18n.t); }
   setSound(on, pending = false) {
@@ -333,22 +380,28 @@ export class Interface {
     this.soundPending = !this.soundState && !!pending;
     this.sound.setAttribute('aria-pressed', String(this.soundState));
     this.sound.classList.toggle('sound-pending', this.soundPending);
-    this.sound.title = this.soundPending ? i18n.t.ui.soundPrompt : i18n.t.ui.soundTitle;
+    this.sound.title = this.soundPending ? i18n.t.ui.soundPrompt : this.touch.coarse.matches ? i18n.t.ui.sound : i18n.t.ui.soundTitle;
     this.soundIcon.innerHTML = this.soundState ? TOOL_GLYPHS.soundOn : TOOL_GLYPHS.soundOff;
   }
   /** Открыть / закрыть выпадающий список 9 языков. */
   setLangMenu(open) {
     this.langMenuOpen = !!open;
+    this.root.classList.toggle('choosing-lang', this.langMenuOpen);
+    if (open) this.touch.stop();
     this.langMenu.classList.toggle('on', this.langMenuOpen);
     this.langMenu.inert = !this.langMenuOpen;
     this.langBtn.setAttribute('aria-expanded', String(this.langMenuOpen));
   }
 
   toggle(v = !this.root.classList.contains('hidden')) {
-    if (v) this.setLangMenu(false);
+    if (v) { this.setLangMenu(false); this.touch.stop(); }
+    this.dock.inert = this.moods.inert = v;
     this.root.classList.toggle('hidden', v);
   }
-  hint(text) { if (text) this.remark.textContent = text; this.remark.classList.toggle('on', !!text); }
+  hint(text) {
+    if (text) this.remark.textContent = this.touch.coarse.matches ? text.replace(/\s*—\s*/g, ' · ') : text;
+    this.remark.classList.toggle('on', !!text);
+  }
   say(text, { html = false } = {}) { if (text) html ? this.fragment.innerHTML = text : this.fragment.textContent = text; this.fragment.classList.toggle('on', !!text); }
   /** Показания самовара: только у самовара или пока идёт дело. */
   tick(s, cup, lamp, show) {
@@ -358,9 +411,16 @@ export class Interface {
     const set = (e, v) => { if (e.textContent !== v) e.textContent = v; };
     set(this.riteState, name); set(this.riteTemp, `${t} °C`);
     this.therm.style.width = `${Math.max(0, (t - 20) / 80 * 100)}%`;
-    set(this.bStoke, s.draftOpen ? rt.closeDraft : s.fire > .12 ? rt.stoke : rt.kindle);
-    set(this.bBrew, s.isBrewing ? rt.putTeapot : cup.teaAmt > .14 ? rt.moreTea : rt.pourTea);
-    set(this.bTap, s.tapOpen ? rt.closeTap : cup.level > .9 ? rt.drinkTea : s.water <= .02 ? rt.refill : s.temp >= 82 ? rt.pourBoil : rt.pourWarm);
-    set(this.bLamp, lamp.target > .5 ? rt.dimLamp : rt.lightLamp);
+    const short = i18n.t.touch;
+    const action = (button, caption, active, full) => {
+      set(button.lastElementChild, full);
+      if (button.dataset.caption !== caption) button.dataset.caption = caption;
+      if (button.getAttribute('aria-label') !== full) button.setAttribute('aria-label', full);
+      button.classList.toggle('active', active);
+    };
+    action(this.bStoke, s.draftOpen ? short.close : short.embers, s.draftOpen, s.draftOpen ? rt.closeDraft : s.fire > .12 ? rt.stoke : rt.kindle);
+    action(this.bBrew, s.isBrewing ? short.replace : short.tea, s.isBrewing, s.isBrewing ? rt.putTeapot : cup.teaAmt > .14 ? rt.moreTea : rt.pourTea);
+    action(this.bTap, s.tapOpen ? short.close : cup.level > .9 ? short.drink : s.water <= .02 ? short.refill : short.water, s.tapOpen, s.tapOpen ? rt.closeTap : cup.level > .9 ? rt.drinkTea : s.water <= .02 ? rt.refill : s.temp >= 82 ? rt.pourBoil : rt.pourWarm);
+    action(this.bLamp, lamp.target > .5 ? short.dim : short.lamp, lamp.target > .5, lamp.target > .5 ? rt.dimLamp : rt.lightLamp);
   }
 }

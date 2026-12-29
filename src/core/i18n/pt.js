@@ -40,6 +40,15 @@ export const pt = {
     author: 'Site da autora',
     authorTitle: 'Anastasiia Chestnykh — chestnykh.net',
   },
+  touch: {
+    walk: 'Andar', walkHint: 'Deslize o dedo a partir das pegadas na direção desejada',
+    left: 'Virar à esquerda', right: 'Virar à direita',
+    brewHint: 'Junte o chá do bule',
+    chime: 'Ouvir as badaladas',
+    rockHint: 'Toque nas setas ao ritmo do baloiço',
+    embers: 'Brasas', tea: 'Chá', water: 'Água', lamp: 'Luz',
+    close: 'Fechar', replace: 'Pousar', drink: 'Beber', refill: 'Encher', dim: 'Baixar',
+  },
   keys: {
     strollTitle: 'Passeio pela casa',
     walk: 'caminhar',

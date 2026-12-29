@@ -40,6 +40,15 @@ export const en = {
     author: 'Creator’s site',
     authorTitle: 'Anastasiia Chestnykh — chestnykh.net',
   },
+  touch: {
+    walk: 'Walk', walkHint: 'Slide from the footprints in the direction you wish to go',
+    left: 'Turn left', right: 'Turn right',
+    brewHint: 'Now add tea from the little pot',
+    chime: 'Chime the hour',
+    rockHint: 'Tap the arrows in time with the rocking',
+    embers: 'Embers', tea: 'Tea', water: 'Water', lamp: 'Lamp',
+    close: 'Close', replace: 'Return', drink: 'Drink', refill: 'Refill', dim: 'Dim',
+  },
   keys: {
     strollTitle: 'Walking the estate',
     walk: 'walk',
