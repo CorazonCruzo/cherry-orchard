@@ -41,7 +41,7 @@ export const ja = {
     authorTitle: 'Anastasiia Chestnykh — chestnykh.net',
   },
   touch: {
-    walk: '歩く', walkHint: '足跡から進みたい方へ指を滑らせてください',
+    walk: '歩く', walkHint: '進みたい方向につまみを動かし、もう一本の指で画面をなぞると周囲を見回せます。',
     left: '左を向く', right: '右を向く',
     brewHint: '上の急須から紅茶を注いでください',
     chime: '時計の鐘を鳴らす',

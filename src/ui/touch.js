@@ -1,7 +1,6 @@
-// Тач-управление прогулкой и катанием на лошадке. Панель шагов открывается по кнопке «Идти»,
-// не мешает обзору вторым пальцем и не оставляет лишних меток поверх сцены.
+// Шпулька для прогулки и отдельные клавиши лошадки.
 import { i18n } from '../core/i18n.js';
-import { TOOL_GLYPHS } from './glyphs.js';
+import { TOOL_GLYPHS, ZONE_GLYPHS, WALK_DIAL } from './glyphs.js';
 
 const DIRS = [
   ['left', 0, -1],
@@ -31,28 +30,28 @@ export class TouchControls {
       this.setWalking(!this.walking);
     };
 
-    // Компактная пергаментная лента со стрелками шага над нижней панелью (появляется только в режиме прогулки).
     this.walkPad = document.createElement('div');
-    this.walkPad.className = 'walk-pad slip';
+    this.walkPad.className = 'walk-pad';
     this.walkPad.setAttribute('role', 'group');
-    this.walkBtns = [];
-    for (const [dir, f, s] of DIRS) {
-      const b = this.button(dir, 'arrow');
-      this.bind(b, f, s, true);
-      this.walkPad.append(b);
-      this.walkBtns.push(b);
-    }
+    this.walkPad.innerHTML = WALK_DIAL;
+    this.knob = document.createElement('span');
+    this.knob.className = 'walk-knob';
+    this.knob.innerHTML = ZONE_GLYPHS.orchard;
+    this.walkPad.append(this.knob);
+    this.stick = null;
+    this.bindStick();
 
     // Стрелки катания на лошадке-качалке (внутри карточки лошадки в режиме верхом).
     this.reins = document.createElement('div');
     this.reins.className = 'reins';
     for (const [dir, f, s] of DIRS) {
       const b = this.button(dir, 'arrow');
-      this.bind(b, f, s, false);
+      this.bindRein(b, f, s);
       this.reins.append(b);
     }
 
     addEventListener('blur', () => this.stop());
+    addEventListener('resize', () => this.releaseStick());
     document.addEventListener('visibilitychange', () => { if (document.hidden) this.stop(); });
     this.coarse.addEventListener('change', () => { this.setWalking(false); ui.applyLocale(); });
   }
@@ -66,7 +65,7 @@ export class TouchControls {
   }
 
   setWalking(open) {
-    const on = !!open && !this.ui.off && !this.ui.ridingHorse;
+    const on = !!open && this.coarse.matches && !this.ui.off && !this.ui.ridingHorse && !this.ui.d.stage.rig.flight;
     if (this.walking === on) return;
     this.walking = on;
     this.walk.setAttribute('aria-pressed', String(on));
@@ -79,17 +78,60 @@ export class TouchControls {
     const { touch, keys } = i18n.t;
     this.caption.textContent = touch.walk;
     this.walk.setAttribute('aria-label', touch.walk);
-    this.walkPad.setAttribute('aria-label', touch.walk);
-    const walkLabels = [touch.left, keys.walk, touch.back ?? keys.horseBack, touch.right];
-    this.walkBtns.forEach((b, i) => b.setAttribute('aria-label', walkLabels[i]));
+    this.walk.setAttribute('aria-description', touch.walkHint);
+    this.walkPad.setAttribute('aria-label', touch.walkHint);
     [touch.left, keys.horseForward, keys.horseBack, touch.right].forEach((label, i) =>
       this.reins.children[i].setAttribute('aria-label', label));
   }
 
-  bind(button, forward, side, forWalk) {
+  bindStick() {
+    const pad = this.walkPad, { rig } = this.ui.d.stage;
+    const move = e => {
+      const p = this.stick;
+      if (p?.id !== e.pointerId) return;
+      const dx = e.clientX - p.x, dy = e.clientY - p.y;
+      const length = Math.hypot(dx, dy), radius = Math.min(length / p.travel, 1);
+      const x = dx / (length || 1), y = dy / (length || 1);
+      this.knob.style.transform = `translate(${x * radius * p.travel}px, ${y * radius * p.travel}px)`;
+
+      // Одинаковый ход во всех направлениях. Лёгкий шаг у центра, полный у края.
+      const t = Math.max(0, (radius - .11) / .89);
+      const speed = t * (.35 + .65 * t);
+      rig.touch.forward = -y * speed;
+      rig.touch.side = x * speed;
+      if (speed > 0 && rig.zone) rig.releaseZone();
+    };
+    pad.addEventListener('pointerdown', e => {
+      if (!this.walking || this.stick || e.button !== 0 || rig.flight || rig.ride) return;
+      e.preventDefault();
+      // Не проверяем isPrimary: первым может коснуться холста палец обзора.
+      pad.setPointerCapture(e.pointerId);
+      const { left, top, width } = pad.getBoundingClientRect();
+      this.stick = { id: e.pointerId, x: left + width / 2, y: top + width / 2, travel: width / 4 };
+      pad.classList.add('held');
+      move(e);
+    });
+    pad.addEventListener('pointermove', move);
+    for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+      pad.addEventListener(event, e => { if (e.pointerId === this.stick?.id) this.releaseStick(); });
+    }
+    pad.addEventListener('contextmenu', e => e.preventDefault());
+  }
+
+  releaseStick() {
+    if (!this.stick) return;
+    const { id } = this.stick;
+    this.stick = null;
+    if (this.walkPad.hasPointerCapture(id)) this.walkPad.releasePointerCapture(id);
+    this.walkPad.classList.remove('held');
+    this.knob.style.transform = '';
+    this.sync();
+  }
+
+  bindRein(button, forward, side) {
     const press = e => {
       const { rig } = this.ui.d.stage;
-      if (rig.flight || this.ui.off || (forWalk ? !!rig.ride : !rig.ride)) return;
+      if (rig.flight || this.ui.off || !rig.ride) return;
       const old = this.held.get(button);
       if (old) clearTimeout(old.timer);
       this.held.set(button, { id: e.pointerId, start: performance.now(), forward, side });
@@ -99,8 +141,8 @@ export class TouchControls {
     const release = e => {
       const p = this.held.get(button);
       if (!p || p.id !== e.pointerId || p.timer) return;
-      // Даже короткий тап по стрелке делает ощутимый шаг или толчок качания.
-      const remaining = (forWalk ? 220 : 150) - (performance.now() - p.start);
+      // Даже короткий тап по стрелке даёт ощутимый толчок качания.
+      const remaining = 150 - (performance.now() - p.start);
       if (e.type === 'pointerup' && remaining > 0) p.timer = setTimeout(() => this.clear(button), remaining);
       else this.clear(button);
     };
@@ -124,7 +166,10 @@ export class TouchControls {
     this.sync();
   }
 
-  stop() { for (const b of [...this.held.keys()]) this.clear(b); }
+  stop() {
+    this.releaseStick();
+    for (const b of [...this.held.keys()]) this.clear(b);
+  }
 
   sync() {
     const { touch } = this.ui.d.stage.rig;

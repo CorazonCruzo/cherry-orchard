@@ -41,7 +41,7 @@ export const es = {
     authorTitle: 'Anastasiia Chestnykh — chestnykh.net',
   },
   touch: {
-    walk: 'Andar', walkHint: 'Desliza el dedo desde las huellas hacia donde quieras ir',
+    walk: 'Andar', walkHint: 'Arrastra el mando para caminar. Desliza otro dedo por la escena para mirar alrededor.',
     left: 'Girar a la izquierda', right: 'Girar a la derecha',
     brewHint: 'Añade té de la tetera',
     chime: 'Hacer sonar el reloj',

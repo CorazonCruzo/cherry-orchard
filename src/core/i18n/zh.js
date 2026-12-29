@@ -41,7 +41,7 @@ export const zh = {
     authorTitle: 'Anastasiia Chestnykh — chestnykh.net',
   },
   touch: {
-    walk: '漫步', walkHint: '从脚印向想去的方向滑动手指',
+    walk: '漫步', walkHint: '向想走的方向拖动摇杆，用另一根手指滑动画面环顾四周。',
     left: '向左转', right: '向右转',
     brewHint: '请从上方的茶壶添些茶汁',
     chime: '听钟声',

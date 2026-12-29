@@ -41,7 +41,7 @@ export const en = {
     authorTitle: 'Anastasiia Chestnykh — chestnykh.net',
   },
   touch: {
-    walk: 'Walk', walkHint: 'Slide from the footprints in the direction you wish to go',
+    walk: 'Walk', walkHint: 'Drag the knob to walk. Swipe the scene with a second finger to look around.',
     left: 'Turn left', right: 'Turn right',
     brewHint: 'Now add tea from the little pot',
     chime: 'Chime the hour',

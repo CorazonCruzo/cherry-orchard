@@ -86,18 +86,17 @@ const fragment = /* glsl */`
     vec4 a = texture2D(tTree, vUv, .23);
     float through = max(0., dot(normalize(vPos - cameraPosition), uSunDir));
     #ifdef FRINGE
-      // LessDepth пропускает только не закрытые первым проходом отсчёты.
+      // LessDepth оставляет прозрачные кончики вне плотной части кроны.
       if (a.a < .01) discard;
       float coverage = a.a;
     #else
-      // Глубина нужна стволу и плотным пучкам. Против солнца отделяем
-      // их от прозрачных кончиков с учётом соседней листвы, иначе луч
-      // пробивается сеткой между отдельными отсчётами MSAA.
+      // В глубине нужен сплошной силуэт. Alpha-to-coverage чередует
+      // глубину листвы и неба по сетке MSAA, которую проявляют лучи.
+      // Порог зависит только от листвы: блик солнца не вырезает полосу
+      // в кроне при повороте камеры. Полупрозрачность даёт FRINGE.
       float density = texture2D(tTree, vUv, 2.).a;
-      float glare = smoothstep(.92, .995, through);
-      float edge = mix(.75, .91, glare);
-      if (a.a <= edge || density < mix(.55, .75, glare)) discard;
-      float coverage = smoothstep(edge, edge + .035, a.a);
+      if (a.a <= .77 || density < .55) discard;
+      float coverage = 1.;
     #endif
     vec3 raw = pow(a.rgb, vec3(1.045));
     float lum = dot(raw, vec3(.2126, .7152, .0722));
@@ -120,7 +119,7 @@ function tree(map, h, x, y, frequency, tint) {
   const uniforms = { ...G, tTree: { value: map }, uFrequency: { value: frequency }, uTint: { value: new THREE.Vector3(...tint) } };
   const g = relief(map, h, x, y);
   const common = { uniforms, side: THREE.DoubleSide, vertexShader: vertex, fragmentShader: fragment };
-  const mat = new THREE.ShaderMaterial({ ...common, alphaToCoverage: true });
+  const mat = new THREE.ShaderMaterial(common);
   const fringe = new THREE.ShaderMaterial({
     ...common, defines: { FRINGE: 1 }, transparent: true, depthWrite: false,
     depthFunc: THREE.LessDepth, forceSinglePass: true,

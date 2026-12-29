@@ -54,7 +54,9 @@ export class CameraRig {
     d.addEventListener('pointermove', e => { const p = pts.get(e.pointerId); if (!p) return; const dx = e.clientX - p[0], dy = e.clientY - p[1]; pts.set(e.pointerId, [e.clientX, e.clientY]); this.moved += Math.abs(dx) + Math.abs(dy); if (!this.enabled || this.blockDrag) return; if (pts.size === 2) { const [a, b] = [...pts.values()], q = Math.hypot(a[0] - b[0], a[1] - b[1]); this.zoom((pinch - q) * .0034); pinch = q; return; } const k = this.cam.fov / innerHeight * Math.PI / 180 * 1.18; this.turn(-dx * k, dy * k); });
     const up = e => { pts.delete(e.pointerId); this.held = pts.size > 0; };
     for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) d.addEventListener(event, up);
-    addEventListener('blur', () => { pts.clear(); this.held = false; this.moved = Infinity; });
+    const reset = () => { pts.clear(); this.multi = this.held = false; this.moved = Infinity; };
+    addEventListener('blur', reset);
+    document.addEventListener('visibilitychange', () => { if (document.hidden) reset(); });
     d.addEventListener('wheel', e => { e.preventDefault(); this.zoom(clamp(e.deltaY, -80, 80) * .00145); }, { passive: false });
     const navCodes = new Set(['KeyW', 'ArrowUp', 'KeyS', 'ArrowDown', 'KeyA', 'ArrowLeft', 'KeyD', 'ArrowRight']);
     addEventListener('keydown', e => {
@@ -82,7 +84,17 @@ export class CameraRig {
     if (!this.zone) return;
     this.base = { ...this.base, eye: this.eye.clone(), yaw: this.base.yaw + this.off.yaw, pitch: this.base.pitch + this.off.pitch };
     this.base.eye.y -= this.off.lift;
-    this.goal.yaw = this.goal.pitch = this.off.yaw = this.off.pitch = 0;
+    // Палец на холсте мог начать поворот до первого шага. Сохраняем
+    // остаток поворота, который камера ещё не успела пройти за пальцем.
+    const walking = this.touch.forward || this.touch.side;
+    this.goal.yaw = walking ? this.goal.yaw - this.off.yaw : 0;
+    this.goal.pitch = walking ? this.goal.pitch - this.off.pitch : 0;
+    this.off.yaw = this.off.pitch = 0;
+    if (walking && this.zone.orbit > .5) {
+      // На орбите часть зума уже учтена в положении глаза.
+      this.off.zoom *= .55;
+      this.goal.zoom *= .55;
+    }
     this.zone = null; this.strolling = true; this.onChange?.(null);
   }
   turn(dy, dp, { free = false } = {}) {
@@ -159,9 +171,10 @@ export class CameraRig {
   /** Перелёт в зону или к произвольной позе {eye, look, fov, focus, aperture}. */
   fly(z, { seconds } = {}) {
     if (this.ride) { const r = this.ride; this.ride = null; r.onExit?.(true); }
+    this.vel.set(0, 0, 0);
     if (this.reduced || seconds === 0) { this.set(z); return Promise.resolve(); }
     const from = { eye: this.eye.clone(), yaw: this.base.yaw + this.off.yaw, pitch: this.base.pitch + this.off.pitch, ...this.lens }, to = this.poseOf(z), way = [from.eye]; const A = areaOf(from.eye), B = areaOf(to.eye), home = !['garden', 'veranda'].includes(A) || !['garden', 'veranda'].includes(B); for (const p of wayBetween(A, B)) { const q = V(...p); if (q.distanceTo(way[way.length - 1]) > .35 && q.distanceTo(to.eye) > .25) way.push(q); } way.push(to.eye);
-    const curve = new THREE.CatmullRomCurve3(way, false, 'centripetal', .5), len = curve.getLength(); to.yaw = near(from.yaw, to.yaw); const prev = this.flight; this.flight = null; prev?.done(false); this.vel.set(0, 0, 0);
+    const curve = new THREE.CatmullRomCurve3(way, false, 'centripetal', .5), len = curve.getLength(); to.yaw = near(from.yaw, to.yaw); const prev = this.flight; this.flight = null; prev?.done(false);
     const along = home && way.length > 3;
     // Заранее строим гладкий (C¹) развёрнутый профиль угла yaw: без 360°-раскруток, без рывков на поворотах и независимо от FPS
     let yawTable = null;

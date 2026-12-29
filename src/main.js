@@ -371,6 +371,7 @@ async function open() {
     ui.hint('');
   };
   addEventListener('blur', cancelGrab);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) cancelGrab(); });
   director.on('zone:leave', cancelGrab);
   // Направление оттяга волчка проецируем на пол детской.
   const topFloorVec = (dx, dy) => {
@@ -401,6 +402,9 @@ async function open() {
     if (rig.flight) return;
     const mobile = e.pointerType !== 'mouse';
     if (mobile) mouse.in = false;
+    // При открытой шпульке свайп даже поверх волчка принадлежит камере.
+    // Одиночный тап по предмету по-прежнему проверяется на pointerup.
+    if (mobile && ui.touch.walking) return;
     const it = mobile ? hitTouch(mouse.x, mouse.y) : rooms.area === 'nursery' && hit();
     if (it?.id === 'top') {
       topGrab = { id: e.pointerId, t0: performance.now(), x0: e.clientX, y0: e.clientY };
@@ -430,7 +434,7 @@ async function open() {
     }
     const it = touched;
     touched = null;
-    if (rig.moved > 7) return;
+    if (rig.moved > 7 || ui.touch.stick) return;
     mouse.x = e.clientX; mouse.y = e.clientY;
     const mobile = e.pointerType !== 'mouse';
     activate(it ?? (mobile ? hitTouch(mouse.x, mouse.y) : hit()), mobile);

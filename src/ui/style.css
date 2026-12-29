@@ -247,7 +247,7 @@ input[type=range]::-moz-range-thumb { width: 10px; height: 10px; border: 0; bord
     transition: opacity .3s; bottom: calc(100% + 14px); font-size: 16px; line-height: 1.25; max-width: 98%; text-wrap: balance;
     text-shadow: 0 1px 4px #1b1109, 0 0 12px #1b1109, 0 0 22px #1b1109;
   }
-  .rite, .horse-card, .walk-pad { display: none; padding: 0; margin-bottom: 7px; width: min(100%, 410px); }
+  .rite, .horse-card { display: none; padding: 0; margin-bottom: 7px; width: min(100%, 410px); }
   .rite.on {
     display: grid; grid-template-columns: 22% 1fr; grid-template-rows: 1fr auto; align-items: center;
     padding: 3px; min-height: 60px;
@@ -274,20 +274,46 @@ input[type=range]::-moz-range-thumb { width: 10px; height: 10px; border: 0; bord
 @media (pointer: coarse) {
   .keys-btn, .retro-keys, .riding .hc-head, .riding .touch-walk, .riding .walk-pad { display: none; }
   #ui.walking :is(.rite, .horse-card) { display: none; }
-  .walk-pad button, .reins button { touch-action: none; -webkit-touch-callout: none; }
+  .touch-walk, .walk-pad, .reins button, #scene { touch-action: none; -webkit-touch-callout: none; }
   .touch-walk { display: inline-flex; gap: 4px; align-items: center; padding: 0 7px; font-size: 14px; }
   .touch-walk .glyph { width: 19px; height: 19px; }
-  #ui.walking .walk-pad { display: grid; grid-template-columns: repeat(4, 1fr); width: min(100%, 300px); }
-  .walk-pad button { display: grid; place-items: center; min-height: 48px; border-left: 1px solid var(--rule); }
-  .walk-pad button:first-child { border-left: 0; }
-  .walk-pad .glyph, .reins .glyph { width: 21px; height: 21px; }
+  /* Вокруг латунного ободка ещё 10px для захвата большим пальцем. */
+  #ui.walking .walk-pad {
+    --brass: conic-gradient(from 18deg, #926032, #ecd098 12%, #7e552f 23%, #b58549 33%,
+      #f1d494 43%, #9b6c37 58%, #725230 67%, #e0ba77 79%, #fff0be 85%, #926032);
+    position: absolute; bottom: calc(100% + 4px); left: 0;
+    display: grid; place-items: center; width: clamp(124px, 34vw, 136px); aspect-ratio: 1;
+    pointer-events: auto; border-radius: 50%;
+  }
+  #ui.walking .remark { bottom: calc(100% + 144px); }
+  .walk-pad > * { grid-area: 1 / 1; border-radius: 50%; pointer-events: none; }
+  .walk-dial {
+    width: calc(100% - 20px);
+    background: radial-gradient(closest-side, #9e7849 4%, #e4cc9e 32%, #fff5dc 67%, #ebd8af 84%, #aa8350 87%, transparent 88%), var(--brass);
+    box-shadow: inset 0 0 0 1px #563f29, inset 0 0 0 2px #fff3bb77, inset 0 0 0 3px #65421c88,
+      0 2px 0 #50341f, 0 5px 14px #25170c66;
+  }
+  .walk-knob {
+    width: 32%; aspect-ratio: 1; display: grid; place-items: center;
+    background: var(--brass);
+    box-shadow: 0 0 0 1px #53321e, inset 0 0 0 1px #fff3bcaa, 0 3px 0 #79512d, 0 4px 0 #57361d, 0 6px 8px #46270b80;
+    transition: transform .32s cubic-bezier(.25, 1.56, .5, 1);
+  }
+  .walk-knob .glyph {
+    width: 78%; height: 78%; border-radius: 50%; padding: 6%;
+    background: radial-gradient(ellipse at 33% 18%, #b3554e, var(--accent) 52%, #480f18);
+    color: #f6d89b; stroke-width: 1.05;
+    box-shadow: 0 0 0 1px #583416, 0 0 0 2px #fff0b466, inset 0 1px 3px #310d0caa, inset 0 -1px 1px #ffd39e77;
+  }
+  .walk-pad.held .walk-knob { transition: none; }
+  .reins .glyph { width: 21px; height: 21px; }
   .riding .reins { display: flex; flex: 0 0 56%; }
   .reins button { display: grid; place-items: center; }
   .touch-left .glyph { transform: rotate(-90deg); }
   .touch-right .glyph { transform: rotate(90deg); }
   .touch-back .glyph { transform: rotate(180deg); }
-  .walk-pad .down, .reins .down { box-shadow: inset 0 1px 4px #38291f24; }
-  .walk-pad .down .glyph, .reins .down .glyph { translate: 0 1.5px; }
+  .reins .down { box-shadow: inset 0 1px 4px #38291f24; }
+  .reins .down .glyph { translate: 0 1.5px; }
 }
 @media (max-width: 359px) {
   .lang-globe, .wind-g { display: none; }
@@ -312,7 +338,7 @@ input[type=range]::-moz-range-thumb { width: 10px; height: 10px; border: 0; bord
   .remark { font-size: 14px; bottom: calc(100% + 8px); }
   .rite.on { width: min(35%, 296px); align-self: flex-start; }
   .horse-card.on { width: min(44%, 340px); align-self: flex-start; }
-  #ui.walking .walk-pad { width: min(40%, 260px); align-self: flex-start; }
+  #ui.walking .walk-pad { width: 128px; }
   .riding .reins { flex-basis: 62%; }
   .horse-card.on ~ .remark { max-width: 40%; left: 0; transform: none; }
   .rite button, .rite p em { font-size: 11px; }

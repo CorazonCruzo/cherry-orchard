@@ -30,7 +30,7 @@ White cherry blossom and ripe summer cherries share the same table deliberately 
 | Action | Input |
 | --- | --- |
 | Look around | Drag with mouse or touch, or `Shift` + Arrows |
-| Walk through the house and garden | `WASD` or arrow keys. On a phone, tap Walk to show the four step arrows; look around with a second finger |
+| Walk through the house and garden | `WASD` or arrow keys. On a phone, tap **Walk** and drag the knob at the lower left. Pull farther to walk faster. Swipe the scene with another finger to look around and steer. Release to slow to a stop |
 | Interact with an object | Tap or click it directly. Pull back and release the spinning top to launch it |
 | Ride the rocking horse | Tap the horse, then Mount & rock. Use the up and down arrows to rock, left and right to turn. Tap Dismount or press `Esc` to get off |
 | Zoom | Mouse wheel or pinch |

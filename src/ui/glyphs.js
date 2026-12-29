@@ -3,6 +3,32 @@
 
 const svg = body => `<svg class="glyph" viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.22" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
 
+// Гравировка под шпулькой. Один румб повторяется через четверть оборота.
+export const WALK_DIAL = `<svg class="walk-dial" viewBox="-56 -56 112 112" fill="none" aria-hidden="true">
+  <circle r="49" stroke="#563d24" stroke-width=".9"/>
+  <circle r="46" stroke="#69492c" stroke-width="3.4" pathLength="72" stroke-dasharray=".16 .84"/>
+  <circle r="43" stroke="#8b693f" stroke-width=".65"/>
+  <circle r="30" stroke="#987543" stroke-width=".6"/>
+  <circle r="23" stroke="#76552b" stroke-width=".8" stroke-dasharray="1 2"/>
+  <g stroke="#805a33" stroke-width=".7">
+    <circle r="17"/>
+    <circle r="13" stroke-width="5" pathLength="32" stroke-dasharray=".15 .85"/>
+    <circle r="8.5" fill="#c19b61"/>
+    <circle r="6.5" fill="#f0d498"/>
+    <path d="M-4 2 4 -2" stroke-width="1.6"/>
+  </g>
+  ${[0, 90, 180, 270].map(angle => `
+    <g transform="rotate(${angle})" stroke="${angle ? '#563d24' : '#7a1a26'}" stroke-width=".85">
+      <path d="M0 -48V-43 M-5 -29 0 -42 5 -29 0 -31Z" fill="#f7ecd2"/>
+      <path d="M0 -42 5 -29 0 -31Z" fill="${angle ? '#684523' : '#7a1a26'}"/>
+      <path d="M0 -31V-19M-2 -26H2"/>
+      <g transform="rotate(45)" stroke="#88633b">
+        <path d="M0 -48V-43M0 -32V-20"/>
+        <path d="M0 -40 2 -35 0 -31 -2 -35Z" fill="#a27c46"/>
+      </g>
+    </g>`).join('')}
+</svg>`;
+
 export const ZONE_GLYPHS = {
   // Веранда: резная арка и балюстрада
   overview: svg('<path d="M2.5 16.5h15M4 16.5V7.5C4 4.8 6.8 3 10 3s6 1.8 6 4.5v9"/><path d="M4 11.5h12M7 11.5v5M10 11.5v5M13 11.5v5"/>'),
