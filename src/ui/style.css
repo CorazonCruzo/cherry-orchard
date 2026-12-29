@@ -177,7 +177,7 @@ input[type=range]::-moz-range-thumb { width: 10px; height: 10px; border: 0; bord
 @media (max-height: 520px) { .moods { flex-direction: row; gap: .6rem; } .mood-pick .m-label { display: none; } .retro-keys { top: 4.2rem; } .bar { bottom: 1.45rem; } .colophon { bottom: .22rem; font-size: .68rem; } .group { padding: .4rem .8rem; } .rite, .horse-card { bottom: 4.8rem; } }
 
 .dock { position: absolute; inset: 0; }
-.touch-walk, .reins, .rite button .glyph { display: none; }
+.touch-walk, .walk-pad, .reins, .rite button .glyph { display: none; }
 
 /* На узком листе карточка, навигация и выходные сведения набираются в один столбец.
    Высоту задаёт содержимое, в том числе при смене языка. */
@@ -228,7 +228,7 @@ input[type=range]::-moz-range-thumb { width: 10px; height: 10px; border: 0; bord
   .part + .part { border-left: 1px solid var(--rule); padding-left: 6px; }
   .part-row { gap: 0; }
   .zone-pick { height: 42px; padding: 0 9px; gap: 5px; font-size: 15px; }
-  .zone-pick::after, .icon-btn::after { left: 8px; right: 8px; bottom: 3px; }
+  .zone-pick::after, .icon-btn::after, .touch-walk::after { left: 8px; right: 8px; bottom: 3px; }
   .group.tools { flex: 1 0 100%; justify-content: space-evenly; border: 0; border-top: 1px solid var(--rule); }
   .tools > *, .lang-btn, .wind input[type=range] { height: 42px; }
   .tools > button { justify-content: center; }
@@ -242,12 +242,12 @@ input[type=range]::-moz-range-thumb { width: 10px; height: 10px; border: 0; bord
     overflow-y: auto; overscroll-behavior: contain; gap: 0; min-width: 172px;
   }
   .lang-opt { flex: none; min-height: 42px; align-items: center; font-size: 15px; }
-  #ui.choosing-lang :is(.horse-card, .rite, .moods, .remark) { visibility: hidden; }
+  #ui.choosing-lang :is(.horse-card, .rite, .walk-pad, .moods, .remark) { visibility: hidden; }
   .remark {
     transition: opacity .3s; bottom: calc(100% + 14px); font-size: 16px; line-height: 1.25; max-width: 98%; text-wrap: balance;
     text-shadow: 0 1px 4px #1b1109, 0 0 12px #1b1109, 0 0 22px #1b1109;
   }
-  .rite, .horse-card { display: none; padding: 0; margin-bottom: 7px; width: min(100%, 410px); }
+  .rite, .horse-card, .walk-pad { display: none; padding: 0; margin-bottom: 7px; width: min(100%, 410px); }
   .rite.on {
     display: grid; grid-template-columns: 22% 1fr; grid-template-rows: 1fr auto; align-items: center;
     padding: 3px; min-height: 60px;
@@ -272,19 +272,22 @@ input[type=range]::-moz-range-thumb { width: 10px; height: 10px; border: 0; bord
   .horse-card .hc-primary { border-left: 1px solid var(--rule); }
 }
 @media (pointer: coarse) {
-  .keys-btn, .retro-keys, .riding .hc-head, .riding .touch-walk { display: none; }
-  .touch-walk, .reins button { touch-action: none; -webkit-touch-callout: none; }
-  .touch-walk { display: inline-flex; gap: 4px; align-items: center; padding: 0 5px; font-size: 14px; color: var(--accent); }
-  .touch-walk .glyph { width: 21px; height: 21px; transition: transform .1s; }
-  .touch-walk.down .glyph { transform: rotate(var(--bearing)); }
+  .keys-btn, .retro-keys, .riding .hc-head, .riding .touch-walk, .riding .walk-pad { display: none; }
+  #ui.walking :is(.rite, .horse-card) { display: none; }
+  .walk-pad button, .reins button { touch-action: none; -webkit-touch-callout: none; }
+  .touch-walk { display: inline-flex; gap: 4px; align-items: center; padding: 0 7px; font-size: 14px; }
+  .touch-walk .glyph { width: 19px; height: 19px; }
+  #ui.walking .walk-pad { display: grid; grid-template-columns: repeat(4, 1fr); width: min(100%, 300px); }
+  .walk-pad button { display: grid; place-items: center; min-height: 48px; border-left: 1px solid var(--rule); }
+  .walk-pad button:first-child { border-left: 0; }
+  .walk-pad .glyph, .reins .glyph { width: 21px; height: 21px; }
   .riding .reins { display: flex; flex: 0 0 56%; }
   .reins button { display: grid; place-items: center; }
-  .reins .glyph { width: 21px; height: 21px; }
   .touch-left .glyph { transform: rotate(-90deg); }
   .touch-right .glyph { transform: rotate(90deg); }
   .touch-back .glyph { transform: rotate(180deg); }
-  .reins .down { box-shadow: inset 0 1px 4px #38291f24; }
-  .reins .down .glyph { translate: 0 1.5px; }
+  .walk-pad .down, .reins .down { box-shadow: inset 0 1px 4px #38291f24; }
+  .walk-pad .down .glyph, .reins .down .glyph { translate: 0 1.5px; }
 }
 @media (max-width: 359px) {
   .lang-globe, .wind-g { display: none; }
@@ -309,6 +312,7 @@ input[type=range]::-moz-range-thumb { width: 10px; height: 10px; border: 0; bord
   .remark { font-size: 14px; bottom: calc(100% + 8px); }
   .rite.on { width: min(35%, 296px); align-self: flex-start; }
   .horse-card.on { width: min(44%, 340px); align-self: flex-start; }
+  #ui.walking .walk-pad { width: min(40%, 260px); align-self: flex-start; }
   .riding .reins { flex-basis: 62%; }
   .horse-card.on ~ .remark { max-width: 40%; left: 0; transform: none; }
   .rite button, .rite p em { font-size: 11px; }
@@ -325,19 +329,3 @@ input[type=range]::-moz-range-thumb { width: 10px; height: 10px; border: 0; bord
   .lang-menu { grid-template-columns: repeat(3, minmax(125px, 1fr)); }
 }
 @media (prefers-reduced-motion: reduce) { * { transition-duration: .01s !important; } .icon-btn.sound-pending { animation: none; } }
-
-.sparks { position: absolute; inset: 0; pointer-events: none; }
-.spark {
-  color: #ffefd1; position: absolute; width: 44px; height: 44px; translate: -50% -50%;
-  filter: drop-shadow(0 1px 2px #2d170ebf) drop-shadow(0 0 1px #39210e99); pointer-events: none;
-}
-.spark::before {
-  content: ""; position: absolute; top: 50%; left: 50%; width: 22px; height: 1px;
-  transform-origin: left; transform: rotate(var(--angle)); background: linear-gradient(to right, transparent 9px, currentColor 10px, #ffeecd8c);
-}
-.spark .glyph { width: 19px; height: 19px; margin: auto; }
-@media (prefers-reduced-motion: no-preference) {
-  .spark .glyph { animation: glimmer 4.8s ease-in-out infinite; }
-  .spark:nth-child(even) .glyph { animation-delay: -2s; }
-  @keyframes glimmer { 0%, 100% { opacity: .78; transform: scale(.88); } 50% { opacity: 1; transform: scale(1.05); } }
-}

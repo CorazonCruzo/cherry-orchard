@@ -187,7 +187,7 @@ export class Interface {
     const colophon = this.colophon = el('a', 'colophon');
     colophon.target = '_blank';
     colophon.rel = 'noopener author';
-    dock.append(rite, horseCard, this.remark, bar, colophon);
+    dock.append(rite, horseCard, touch.walkPad, this.remark, bar, colophon);
     root.append(head, moods, keysCard, this.fragment, dock, show);
     const align = () => this.centerZone(this.d.current.zone, 'instant');
     const resize = new ResizeObserver(align);
@@ -221,7 +221,7 @@ export class Interface {
 
     director.on('zone:start', e => {
       this.mark(this.zones, e.zone);
-      touch.stop();
+      touch.setWalking(false);
       this.setLangMenu(false);
       this.rite.classList.remove('on');
       if (e.zone !== 'nursery' || this.ridingHorse) this.setHorsePanel(false, false);
@@ -304,6 +304,7 @@ export class Interface {
   setHorsePanel(visible, riding = false) {
     if (this.ridingHorse !== riding) {
       this.touch.stop();
+      if (riding) this.touch.setWalking(false);
       if (!riding) this.hint('');
     }
     this.root.classList.toggle('riding', riding);
@@ -394,7 +395,7 @@ export class Interface {
   }
 
   toggle(v = !this.root.classList.contains('hidden')) {
-    if (v) { this.setLangMenu(false); this.touch.stop(); }
+    if (v) { this.setLangMenu(false); this.touch.setWalking(false); }
     this.dock.inert = this.moods.inert = v;
     this.root.classList.toggle('hidden', v);
   }

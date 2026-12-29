@@ -26,7 +26,6 @@ import { CameraRig, setTreeObstacles } from './zones/camera-rig.js';
 import { Soundscape } from './audio/soundscape.js';
 import { SceneDirector } from './narrative/SceneDirector.js';
 import { Interface } from './ui/interface.js';
-import { TouchMarks } from './ui/touch-marks.js';
 import { veil } from './ui/veil.js';
 import { U as ROOM } from './rooms/light.js';
 import { Rooms } from './rooms/index.js';
@@ -340,7 +339,10 @@ async function open() {
     for (const ev of ['pointerdown', 'keydown', 'touchstart', 'click']) addEventListener(ev, unlockSound, { capture: true, passive: true });
   }
   ui.wind.addEventListener('pointerdown', () => stage.windTouched = true); ui.wind.addEventListener('keydown', () => stage.windTouched = true);
-  rig.onChange = () => { director.current.zone = null; ui.mark(ui.zones, null); }; const ndc = new THREE.Vector2(), mouse = { x: 0, y: 0, in: false }; const hit = () => { ndc.set(mouse.x / innerWidth * 2 - 1, 1 - mouse.y / innerHeight * 2); return registry.pick(ndc, camera); };
+  rig.onChange = () => { director.current.zone = null; ui.mark(ui.zones, null); }; const ndc = new THREE.Vector2(), mouse = { x: 0, y: 0, in: false };
+  const hit = (x = mouse.x, y = mouse.y) => { ndc.set(x / innerWidth * 2 - 1, 1 - y / innerHeight * 2); return registry.pick(ndc, camera); };
+  // Для пальца даём мягкий радиус касания (±14 px), чтобы мелкие предметы ловились без меток на экране.
+  const hitTouch = (x, y) => hit(x, y) ?? hit(x + 14, y) ?? hit(x - 14, y) ?? hit(x, y - 14) ?? hit(x, y + 14);
   let topGrab = null, touched = null;
   const label = item => {
     if (item.id === 'horse') return i18n.t.horseCard.title;
@@ -360,7 +362,6 @@ async function open() {
       stage.hintUntil = performance.now() + 1800;
     }
   };
-  const marks = new TouchMarks(ui, activate, label);
   const cancelGrab = () => {
     touched = null;
     if (!topGrab) return;
@@ -383,7 +384,6 @@ async function open() {
     if (rig.busy && e.pointerType !== 'mouse') {
       if (touched) ui.hint('');
       touched = null;
-      marks.hide();
     }
     if (topGrab && topGrab.id === e.pointerId) {
       topGrab.x = e.clientX; topGrab.y = e.clientY;
@@ -397,11 +397,11 @@ async function open() {
   canvas.addEventListener('pointerleave', () => mouse.in = false);
   canvas.addEventListener('pointerdown', e => {
     mouse.x = e.clientX; mouse.y = e.clientY;
-    if (rig.multi) { cancelGrab(); marks.hide(); return; }
+    if (rig.multi) { cancelGrab(); return; }
     if (rig.flight) return;
     const mobile = e.pointerType !== 'mouse';
     if (mobile) mouse.in = false;
-    const it = mobile ? marks.pick(mouse.x, mouse.y) ?? hit() : rooms.area === 'nursery' && hit();
+    const it = mobile ? hitTouch(mouse.x, mouse.y) : rooms.area === 'nursery' && hit();
     if (it?.id === 'top') {
       topGrab = { id: e.pointerId, t0: performance.now(), x0: e.clientX, y0: e.clientY };
       rig.blockDrag = true;
@@ -432,7 +432,8 @@ async function open() {
     touched = null;
     if (rig.moved > 7) return;
     mouse.x = e.clientX; mouse.y = e.clientY;
-    activate(it ?? hit(), e.pointerType !== 'mouse');
+    const mobile = e.pointerType !== 'mouse';
+    activate(it ?? (mobile ? hitTouch(mouse.x, mouse.y) : hit()), mobile);
   });
 
   // ── Начальное состояние ──
@@ -516,7 +517,6 @@ async function open() {
     const showRite = director.current.zone === 'samovar' && !rig.flight && !ui.off;
     if (frames % 6 === 0 || ui.rite.classList.contains('on') !== showRite) ui.tick(samovar, c, lamp, showRite);
     if (ui.horseCardVisible && rooms.area !== 'nursery' && !rig.ride) ui.setHorsePanel(false);
-    marks.update(now);
     audio.update(dt, { camera, wind, samovar, cup: c, samPos, pourPos, mix: stage.mix, area: rooms.area, clock: { at: CLOCK_AT, t: G.uTime.value }, stove: rooms.stove }); if (rig.stride > .72) { rig.stride = 0; camera.position.z > HOUSE.front - 1.4 ? audio.wood(rooms.inside) : audio.grassStep(); }
     if (rooms.outdoors) stand.see(camera); pipeline.render(scene, camera, atmosphere.sun, inFlight); frames++; void focusV;
   };
