@@ -64,35 +64,45 @@ void main(){
     T *= 1. - a; if (T < .014) break;
   }
   float A = 1. - T; float far = smoothstep(.008, .085, d.y);
-  gl_FragColor = vec4(A > 0. ? lit/A*.5 : 0., A > 0. ? amb/A : 0., clamp(t0*.045, 0., 1.), A*far);
+  // Свет уже накоплен с весом плотности. Делим после билинейной выборки,
+  // чтобы пустой сосед в текстуре не затемнял полупрозрачный край.
+  gl_FragColor = vec4(lit*.5, amb, clamp(t0*.045, 0., 1.)*A, A)*far;
 }`;
 
 const SKY_FN = /* glsl */`
 uniform vec3 uZen, uMid, uHor, uMie, uGroundCol, uCloudLit, uCloudAmb, uSkyDir, uMoonDir;
 uniform vec4 uSkyK; uniform float uCloudMix, uDrift, uStars, uEnv;
 uniform sampler2D tCA, tCB; uniform float uTime;
-float h21(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
+// У общей вершины соседних ячеек должно быть ровно одно значение.
+// У синусного хеша ошибка округления аргумента усиливалась в 43758 раз.
+float h21(vec2 p){
+  uvec2 i = uvec2(ivec2(p));
+  uint h = i.x * 0x9e3779b9u + i.y * 0x85ebca6bu;
+  h = (h ^ (h >> 16u)) * 0x7feb352du;
+  h = (h ^ (h >> 15u)) * 0x846ca68bu;
+  return float(h ^ (h >> 16u)) * (1. / 4294967296.);
+}
 float vn2(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f); return mix(mix(h21(i), h21(i+vec2(1.,0.)), f.x), mix(h21(i+vec2(0.,1.)), h21(i+vec2(1.,1.)), f.x), f.y); }
 float fbm2Sky(vec2 p){
   float s = 0., a = .5;
   mat2 rot = mat2(.8, -.6, .6, .8);
-  for (int i = 0; i < 4; i++) { s += a * vn2(p); p = rot * p * 2.13 + vec2(4.7, -3.1); a *= .5; }
+  // Когда в пиксель попадает целая ячейка, оставляем среднее октавы.
+  float span = max(length(dFdx(p)), length(dFdy(p)));
+  for (int i = 0; i < 4; i++) {
+    s += a * mix(vn2(p), .5, smoothstep(.28, .95, span));
+    p = rot * p * 2.13 + vec2(4.7, -3.1);
+    a *= .5; span *= 2.13;
+  }
   return s;
 }
-vec2 cloudDiskUV(vec3 d){
-  float ca = cos(uDrift * 6.2831853), sa = sin(uDrift * 6.2831853);
-  vec2 xz = vec2(d.x * ca - d.z * sa, d.x * sa + d.z * ca);
-  float r = length(xz), th = atan(r, max(d.y, 0.));
-  return vec2(.5) + xz * (th / (3.14159265 * max(r, 1e-5)));
+// Угловые координаты в радианах на диске запекания. В зените θ/sin(θ) → 1.
+vec2 skyPlane(vec3 d){
+  float r = length(d.xz);
+  return d.xz * (r < 1e-4 ? 1. : atan(r, max(d.y, 1e-6)) / r);
 }
-vec4 sampleCloud(sampler2D tex, vec2 uv, vec3 d){
+vec4 sampleCloud(sampler2D tex, vec2 uv, float fine, float wisp){
   vec4 k = texture2D(tex, uv);
-  // Живая многомасштабная ветровая растрёпанность кромок и тонких просветов облаков на экране
-  vec2 proj = d.xz / max(d.y + .20, .20);
-  vec2 p = proj * vec2(2.6, 4.2) + vec2(uDrift * 12., -uDrift * 8.);
-  vec2 warp = vec2(vn2(p * .65 + 1.4), vn2(p * .65 - 5.2)) - .5;
-  float fine = fbm2Sky(p + warp * 1.35);
-  float wisp = fbm2Sky(p * 2.7 - warp * 1.1 + vec2(3.8, -6.1));
+  k.rgb /= max(k.a, 1e-5);
   float rim = smoothstep(.02, .48, k.a) * (1. - smoothstep(.56, .98, k.a));
   // Проедаем тонкие рваные языки на краях и смягчаем плотную середину
   float carved = k.a + (fine - .52) * .72 * rim + (wisp - .54) * .36 * smoothstep(.04, .88, k.a);
@@ -102,40 +112,46 @@ vec4 sampleCloud(sampler2D tex, vec2 uv, vec3 d){
   k.g = clamp(k.g * (.84 + .30 * fine), 0., 1.2);
   return k;
 }
-vec4 clouds(vec3 d){
-  vec2 uv = cloudDiskUV(d);
-  if (uCloudMix < .001) return sampleCloud(tCA, uv, d);
-  if (uCloudMix > .999) return sampleCloud(tCB, uv, d);
-  vec4 a = sampleCloud(tCA, uv, d), b = sampleCloud(tCB, uv, d);
+vec4 clouds(vec2 plane){
+  float angle = uDrift * 6.2831853, ca = cos(angle), sa = sin(angle);
+  // Одинаковая детализация обеих карт при переходе между состояниями.
+  vec2 p = plane * vec2(3.8, 5.9) + vec2(uDrift * 12., -uDrift * 8.);
+  vec2 warp = vec2(vn2(p * .65 + 1.4), vn2(p * .65 - 5.2)) - .5;
+  float fine = fbm2Sky(p + warp * 1.35);
+  float wisp = fbm2Sky(p * 2.7 - warp * 1.1 + vec2(3.8, -6.1));
+  // Мягкий сдвиг края облака гаснет до границы диска.
+  vec2 curl = warp * .062 + (vec2(fine, wisp) - .47) * .042;
+  vec2 q = plane + curl * (1. - smoothstep(1.28, 1.52, length(plane)));
+  vec2 uv = .5 + mat2(ca, sa, -sa, ca) * q / 3.14159265;
+  if (uCloudMix <= 0.) return sampleCloud(tCA, uv, fine, wisp);
+  if (uCloudMix >= 1.) return sampleCloud(tCB, uv, fine, wisp);
+  vec4 a = sampleCloud(tCA, uv, fine, wisp), b = sampleCloud(tCB, uv, fine, wisp);
   float aa = a.a * (1. - uCloudMix), ba = b.a * uCloudMix, tot = max(aa + ba, 1e-4);
   return vec4((a.rgb * aa + b.rgb * ba) / tot, mix(a.a, b.a, uCloudMix));
 }
 // Высокий полупрозрачный слой перистых облаков (cirrus): лёгкие ветровые мазки кисти в чистом небе
-float cirrusAt(vec3 d){
-  if (d.y < .03) return 0.;
-  vec2 q = d.xz / (d.y + .14) * vec2(.85, 2.35) + vec2(uDrift * 6., -uDrift * 3.5);
-  vec2 w = vec2(fbm2Sky(q * .55 + 2.1), fbm2Sky(q * .55 - 4.8)) - .5;
-  float band = fbm2Sky(q + w * 1.45);
-  float fibers = fbm2Sky(q * vec2(1.6, 5.2) + w * 2.2);
-  float veil = smoothstep(.52, .80, band) * smoothstep(.34, .76, fibers);
-  return veil * smoothstep(.03, .22, d.y) * .34;
+float cirrusAt(vec2 plane){
+  vec2 q = plane * vec2(1.65, 3.15) + vec2(uDrift * 6., -uDrift * 3.5);
+  vec2 w = vec2(fbm2Sky(q * .48 + 2.1), fbm2Sky(q * .48 - 4.8)) - .5;
+  float band = fbm2Sky(q + w * 1.32);
+  float fibers = fbm2Sky((q + w * .72) * vec2(1.85, 4.1));
+  return smoothstep(.47, .81, band) * (.16 + .84 * smoothstep(.28, .78, fibers)) * .33;
 }
 vec3 estateSky(vec3 d){
-  float y = max(d.y, 0.), c = dot(d, uSkyDir), path = 1./(y + .085);
+  vec2 plane = skyPlane(d);
+  float y = max(d.y, 0.), c = clamp(dot(d, uSkyDir), -1., 1.), path = 1./(y + .085);
   vec3 col = mix(uMid, uZen, smoothstep(.03, .72, pow(y, .76)));
   col = mix(uHor, col, 1. - exp(-y*uSkyK.x));
   col *= .92 + .13*c*c;
   float g = .74, hg = (1.-g*g)/pow(1. + g*g - 2.*g*c, 1.5), wide = pow(c*.5 + .5, 5.);
   col += uMie*(hg*.045 + wide*.28)*(.32 + .68*exp(-y*3.4)) * min(path*.30, 1.5);
-  if (uStars > .001) { vec2 q = vec2(atan(d.x, d.z)*90., d.y*140.), i = floor(q); float s = h21(i); vec2 f = fract(q) - .5 - (vec2(h21(i+3.), h21(i+7.)) - .5)*.6; col += uStars*step(.982, s)*(1. - smoothstep(.0, .09, length(f)))*(s - .98)*42.*(.7 + .3*sin(uTime*2. + s*900.))*smoothstep(.1,.5,y);
+  if (uStars > .001) { vec2 q = plane * 105., i = floor(q); float s = h21(i); vec2 f = fract(q) - .5 - (vec2(h21(i+3.), h21(i+7.)) - .5)*.6; col += uStars*step(.982, s)*(1. - smoothstep(.0, .09, length(f)))*(s - .98)*42.*(.7 + .3*sin(uTime*2. + s*900.))*smoothstep(.1,.5,y);
     float m = dot(d, uMoonDir); vec3 e = d - uMoonDir*m; float r = length(e)/.0085; if (m > 0. && r < 1.) { float x = dot(e, normalize(vec3(-.6,.45,.4)))/.0085, z = dot(e, normalize(vec3(.3,.9,-.1)))/.0085; float lim = sqrt(max(0., 1. - z*z)); col += uStars*vec3(1.6,1.5,1.25)*smoothstep(-.1,.12, x + lim*.52)*(1. - smoothstep(.92, 1.,r)); } col += uStars*vec3(.10,.12,.17)*exp(-r*.16)*step(0.,m); }
   // Сначала лёгкие высокие перистые облака, поверх них — объёмные кучевые
-  float ci = cirrusAt(d) * uSkyK.z * (1. - uStars * .65);
-  if (ci > .002) {
-    vec3 ciCol = mix(uCloudAmb * 1.18, uCloudLit * .92, .45 + .55 * pow(max(c*.5 + .5, 0.), 2.));
-    col = mix(col, ciCol, ci);
-  }
-  vec4 k = clouds(d);
+  float ci = cirrusAt(plane) * smoothstep(.03, .22, y) * uSkyK.z * (1. - uStars * .65);
+  vec3 ciCol = mix(uCloudAmb * 1.18, uCloudLit * .92, .45 + .55 * pow(c*.5 + .5, 2.));
+  col = mix(col, ciCol, ci);
+  vec4 k = clouds(plane);
   float silver = pow(max(c * .5 + .5, 0.), 6.) * (1. - k.a * .55) * .42;
   vec3 cc = uCloudLit * (k.r * 2.0 + silver) + uCloudAmb * (.30 + .70 * k.g);
   cc = mix(cc, uHor * 1.0 + uMie * wide * .26, clamp(k.b * .52 - .06, 0., .68));

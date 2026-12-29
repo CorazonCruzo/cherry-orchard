@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { rng, TAU } from '../core/util.js';
 import { phys, std } from '../render/shading.js';
 import { ANISO, canvas, tex } from '../world/textures.js';
+import { centroidMaterial } from './kit.js';
 import { R } from './materials.js';
 import { AT, sheet_ } from './textures.js';
 
@@ -262,7 +263,9 @@ export function createBedMaterials() {
     return material;
   }
   return {
-    wood_bed: wood,
+    // Вдали тонкие пояски точёных стоек уже пикселя. У MSAA берём
+    // цвет и нормаль внутри резьбы, чтобы не вспыхивали края бликов.
+    wood_bed: centroidMaterial('wood_bed', wood),
     nurseryArt2: std({ map: birds, roughness: .84 }, { room: true }),
     matryoshka: phys({
       map: dolls, vertexColors: true, roughness: .58,

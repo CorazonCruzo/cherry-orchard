@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { centroidMaterial, C, bar, run, frame, fielded, plane, onSheet, book, leg, V, put, beam, lathe as latheGrid, latheHard, tube, sheet, sawn, lerp, clamp, TAU } from './kit.js';
 import { AT, CLOTH_AT } from './textures.js';
 import { std } from '../render/shading.js';
-import { rng } from '../core/util.js';
+import { rng, smooth } from '../core/util.js';
 
 const PI = Math.PI;
 
@@ -384,7 +384,24 @@ export function cup(kit, p, { tea = 0, spoon = false } = {}) {
 export function teapot(kit, p, ry, k = 1) { kit.at(p, ry, () => { const q = [lathe([[0, 0], [.040, 0], [.042, .006], [.064, .030], [.074, .062], [.062, .096], [.036, .112], [.032, .116]], 24, { smoothPts: 12 }), tube([[.062, .040, 0], [.098, .056, 0], [.112, .092, 0], [.132, .112, 0]], t => .0145 - .008 * t, 6, { steps: 8 }), tube([[-.056, .092, 0], [-.106, .096, 0], [-.112, .052, 0], [-.062, .034, 0]], .0052, 5, { steps: 8, caps: false }), lathe([[.036, .114], [.030, .124], [.010, .132], [.006, .138], [.011, .147], [0, .153]], 18)]; q.forEach(g => g.scale(k, k, k)); kit.add('china', q, CHINA); const b = lathe([[.0745, .056], [.0735, .070]], 24); b.scale(k, k, k); kit.add('china', b, COBALT); }); }
 export const decanter = (kit, p) => kit.at(p, 0, () => { kit.add('crystal', [lathe([[0, .002], [.044, .002], [.050, .010], [.052, .080], [.046, .112], [.020, .150], [.016, .205], [.024, .216]], 12), lathe([[.012, .212], [.016, .222], [.026, .238], [.022, .262], [0, .276]], 8)], C('#eef0ee')); kit.add('crystal', lathe([[0, .010], [.045, .012], [.047, .060], [0, .061]], 12), C('#6a2412')); });
 export const glassware = (kit, p) => kit.at(p, 0, () => kit.add('crystal', lathe([[.026, 0], [.026, .003], [.005, .008], [.0045, .052], [.020, .072], [.027, .100], [.026, .128]], 12), C('#eef0ee')));
-export const jar = (kit, p, h, r, fill, lid) => kit.at(p, 0, () => { kit.add('crystal', lathe([[0, .002], [r, .002], [r, h * .82], [r * .82, h * .90], [r * .84, h]], 20), C('#e6eee8')); if (fill) kit.add('china', lathe([[0, .006], [r * .93, .006], [r * .93, h * fill], [0, h * fill]], 18), lid.c); kit.add('cloth', lathe([[r * 1.12, h * .84], [r * .92, h * .92], [r * .94, h * 1.02], [r * .4, h * 1.05], [0, h * 1.05]], 20, { shape: (a, t) => 1 + .06 * (1 - t) * Math.cos(a * 11) }), C(lid.top)); kit.add('cloth', put(new THREE.TorusGeometry(r * .93, .003, 5, 18), [0, h * .91, 0], [PI / 2, 0, 0]), C('#7a5a34')); });
+// Банки с припасами. Стеклянная стенка одна, варенье отступает от неё на 5 мм.
+// Пергамент перетянут у горловины, наружу выступают неровные складки.
+export function jar(kit, p, h, r, fill, lid, glass = 'glass', pottery = 'china') {
+  kit.at(p, 0, () => {
+    const y = h * fill, neck = h * .91;
+    kit.add(glass, lathe([[r * .81, 0], [r * .94, .002], [r, .009], [r, h * .78],
+      [r * .97, h * .82], [r * .79, h * .89], [r * .79, h * .95]], 24));
+    const inside = r - .005;
+    kit.add(pottery, lathe([[0, .007], [inside - .003, .007], [inside, .013],
+      [inside, y], [inside - .004, y - .002], [0, y - .002]], 24), lid.c);
+    kit.add('cloth', lathe([[r * 1.15, h * .81], [r, neck - .005], [r * .88, neck],
+      [r * .96, h], [r * .87, h * 1.03], [0, h * 1.03]], 28, {
+      shape: (a, t) => 1 + .085 * (1 - smooth(0, .27, t)) * Math.cos(a * 9),
+      uvScale: [TAU * r, .10],
+    }), C(lid.top));
+    kit.add(pottery, put(new THREE.TorusGeometry(r * .93, .003, 5, 24), [0, neck, 0], [PI / 2, 0, 0]), C('#7a5a34'));
+  });
+}
 export const jug = (kit, p, k, tone, ry = 0) => kit.at(p, ry, () => { const g = [lathe([[0, 0], [.050, 0], [.056, .010], [.086, .070], [.090, .115], [.066, .170], [.044, .200], [.046, .232], [.054, .244], [.050, .242], [.040, .202], [.03, .19]], 22, { smoothPts: 16 }), tube([[-.046, .226, 0], [-.092, .220, 0], [-.108, .160, 0], [-.084, .100, 0]], .0085, 6, { steps: 10, caps: false })]; g.forEach(q => q.scale(k, k, k)); kit.add('china', g, C(tone)); });
 // Один цветок в локальной плоскости XZ. Каждый лепесток загнут по краям,
 // с выемкой на конце и переходом от розового зева к светлой кайме.
@@ -720,7 +737,7 @@ export function wildflowerBouquet(kit, p, seed) {
 }
 
 /** Низкое глиняное блюдце стоит на p, стекло со стороны −Z. */
-export function pottedMint(kit, p, seed) {
+export function pottedMint(kit, p, seed, pottery = 'cloth', leaves = 'cloth') {
   const r = rng(seed);
   function clay(profile) {
     const g = lathe(profile, 32, { uvScale: [1.14, .48] }), colors = [];
@@ -729,7 +746,7 @@ export function pottedMint(kit, p, seed) {
       colors.push(...C(tint, 1.76).map(v => v * k));
     }
     g.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-    kit.add('cloth', g);
+    kit.add(pottery, g);
   }
   // Лист приподнят у черешка и свешивается на конце. Косые складки
   // от светлой жилки к зубчатым краям чередуются по всей пластинке.
@@ -753,18 +770,18 @@ export function pottedMint(kit, p, seed) {
       return V(x + sweep * v * v, height, len * z);
     }, { uv: (u, v) => [u * 8 * width, v * len * 4] }), 4, true, true);
     g.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-    kit.add('cloth', g.rotateY(a).translate(base.x, base.y, base.z));
+    kit.add(leaves, g.rotateY(a).translate(base.x, base.y, base.z));
   }
   kit.at(p, 0, () => {
-    clay([[0, 0, '#833f2d'], [.054, 0, '#863f2d'], [.057, .002, '#a25333'], [.070, .016, '#c8744e'],
+    clay([[.054, 0, '#863f2d'], [.057, .002, '#a25333'], [.070, .016, '#c8744e'],
       [.071, .019, '#d48257'], [.069, .021, '#dd9063'], [.066, .020, '#bc6948'],
-      [.055, .008, '#924730'], [.052, .007, '#763e2e'], [0, .007, '#6c3422']]);
-    clay([[0, .007, '#793b2f'], [.039, .007, '#843d29'], [.042, .009, '#964930'],
+      [.055, .008, '#924730'], [.052, .007, '#763e2e'], [.035, .007, '#6c3422']]);
+    clay([[.039, .007, '#843d29'], [.042, .009, '#964930'],
       [.043, .016, '#ad5837'], [.055, .084, '#bf6845'], [.056, .087, '#91482e'],
       [.060, .088, '#994932'], [.062, .090, '#d07c51'], [.064, .109, '#c96c44'],
       [.063, .112, '#e08d5b'], [.061, .113, '#e59967'], [.058, .112, '#c77c50'], [.056, .109, '#a35435'],
-      [.054, .097, '#763822']]);
-    kit.add('cloth', lathe([[.055, .101], [.042, .104], [0, .106]], 24, { uvScale: [.18, .05] }), C('#4a3329'));
+      [.055, .101, '#763822']]);
+    kit.add(leaves, lathe([[.055, .101], [.042, .104], [0, .106]], 32, { uvScale: [.18, .05] }), C('#4a3329'));
     for (let i = 0; i < 8; i++) {
       const a = i * 2.4, center = i < 2;
       const base = radial(a, center ? .011 : .031, .101);
@@ -772,7 +789,7 @@ export function pottedMint(kit, p, seed) {
       top.z *= .75;
       const middle = base.clone().lerp(top, .55).add(radial(a + .58, .013, -.007));
       const path = new THREE.QuadraticBezierCurve3(base, middle, top).getPoints(center ? 6 : 5);
-      kit.add('cloth', tube(path, t => .0021 - .0012 * t, 4, { uvScale: [.01, 1] }), C('#78a545'));
+      kit.add(leaves, tube(path, t => .0021 - .0012 * t, 4, { uvScale: [.01, 1] }), C('#78a545'));
       for (let j = 1; j < path.length; j++) {
         const young = j === path.length - 1, len = young ? .021 : r.range(.045, .061) * (j === path.length - 2 ? .72 : 1);
         const angle = a + j * PI / 2 + r.range(-.32, .32);

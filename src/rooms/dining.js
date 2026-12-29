@@ -2,11 +2,11 @@
 import * as THREE from 'three';
 import { occupy, room, opening } from './plan.js';
 import { C, bar, run, frame, fielded, plane, onSheet, leg, V, put, tube, sheet, sawn, TAU, Kit, merge, mesh } from './kit.js';
-import { AT, CLOTH_AT } from './textures.js';
-import { lathe, joinery, turnedWood, GILT, BRASS, TARNISH, COPPER, ball, diningChair, plainChair, table, tableRunner, picture, plate, plateStack, ovalPlatter, cup, teapot, decanter, glassware, jar, jug, blossomBranch, wildflowerBouquet, pottedMint, naturalCurtain, manorPortiere, manorRod, chain, flameGeo, rug } from './furnish.js';
+import { AT } from './textures.js';
+import { lathe, joinery, turnedWood, GILT, BRASS, TARNISH, ball, diningChair, table, tableRunner, picture, plate, plateStack, ovalPlatter, cup, teapot, decanter, glassware, jug, blossomBranch, wildflowerBouquet, naturalCurtain, manorPortiere, manorRod, chain, flameGeo, rug } from './furnish.js';
 import { rng, damp, smooth, tint } from '../core/util.js';
 
-const PI = Math.PI, r = rng(811);
+const PI = Math.PI;
 export const TABLE_AT = [2.62, 5.02], LAMP_AT = [2.35, 1.86, 5.05];
 export const STOVE_AT = [4.46, 7.66];
 export const FIREWOOD_AT = [4.37, .28, 6.935];
@@ -807,129 +807,4 @@ export function kitchenGlow(_R) {
   return group;
 }
 
-// Узкая полутень у донышка. Используем уже имеющийся материал с мягким краем.
-function footShadow(kit, x, y, z, radius) {
-  kit.add('rugShadow', sheet(20, 1, (u, v) => {
-    const r = radius * (.80 + .84 * v);
-    return V(x + r * Math.sin(u * TAU), y + .0004, z + r * Math.cos(u * TAU));
-  }, { up: true, uv: (u, v) => [u, .18 + .82 * v] }));
-}
-
-// Низкая занавеска-кафе в глубине откоса. Над штангой остаётся верх
-// окна, между свободными кромками — просвет за мятой.
-function kitchenWindow(kit) {
-  const o = opening('kitchen'), sill = o.y0 + .050;
-  kit.at([o.c, 0, room('kitchen').z1], PI, () => {
-    const y = o.y0 + .565, z = -.067, half = o.w / 2 + .045;
-    kit.add('metal', [
-      tube([[-half, y, z], [half, y, z]], .0055, 8, { caps: false }),
-      ...[-1, 1].map(s => put(lathe([[.008, 0], [.011, .012], [.017, .015], [.017, .021]], 12),
-        [s * half, y, z], [0, 0, -s * PI / 2])),
-    ], TARNISH);
-    const flax = C('#fff1d9', 1.62), madder = C('#b56d55');
-    for (const s of [-1, 1]) {
-      const folds = 5, n = folds * 8;
-      // Верх стянут в сборки на полотняных петлях. У низа меняются
-      // шаг складок и длина фалд, один край чуть больше отведён вбок.
-      const point = (u, v) => {
-        const a = TAU * folds * u, fall = 1 - v;
-        const phase = a + fall * (.72 * Math.sin(4 * u + s) + .24 * Math.sin(a * .53));
-        const x = .446 - u * (.39 - (.091 + .02 * s) * fall * fall)
-          + .004 * Math.sin(phase) * fall;
-        const drop = .410 + .010 * s - .032 * u ** 3 + .005 * Math.sin(a + .4);
-        const billow = .017 * fall + .006 * Math.sin(5 * u + 2 * v + s);
-        return V(s * x, y - .015 - fall * drop, z + billow + (.010 + .008 * fall) * Math.sin(phase));
-      };
-      const strip = (bin, lo, hi, rows, tone, repeats) => kit.add(bin,
-        sheet(n, rows, (u, v) => point(u, lo + v * (hi - lo)),
-          { uv: (u, v) => [u * (repeats ?? .44), repeats ? v : v * .41 * (hi - lo)] }), tone);
-      strip('cloth', .934, 1, 1, flax);
-      strip('cloth', .208, .934, 7, C('#fff7e8', 2.25));
-      strip('cloth', .197, .208, 1, madder);
-      strip('cloth', .167, .197, 1, flax);
-      strip('cloth', .161, .167, 1, madder);
-      strip('cloth', .148, .161, 1, flax);
-      strip('pillowLace', 0, .148, 2, flax, 1.5);
-      for (let i = 0; i <= folds; i++) {
-        const p = point(i / folds, 1);
-        kit.add('cloth', sheet(1, 8, (u, v) => {
-          const a = PI * (v - .5), foot = (2 * v - 1) ** 6;
-          return V(p.x + (u - .5) * .013, y + .009 * Math.cos(a) - .019 * foot,
-            z + .009 * Math.sin(a) * (1 - foot) + (p.z - z) * foot);
-        }, { uv: (u, v) => [u * .013, v * .055] }), flax);
-      }
-    }
-    // Накладная доска опирается на старый крашеный подоконник.
-    kit.add('wood', bar(o.w + .19, .029, .205, [0, sill - .0145, .026], [0, 0, 0], .005), C('#aa835c'));
-    footShadow(kit, .084, sill, .025, .054);
-    pottedMint(kit, [.084, sill, .025], 83);
-    // Толстое дно, плечики и завёрнутый венчик выдувной баночки.
-    kit.at([-.103, sill, .047], 0, () => {
-      footShadow(kit, 0, 0, 0, .032);
-      kit.add('glass', lathe([[0, .003], [.027, .002], [.032, 0], [.037, .003], [.039, .010],
-        [.039, .083], [.038, .092], [.036, .097], [.031, .103], [.030, .108], [.030, .112],
-        [.034, .114], [.034, .118], [.032, .120], [.028, .119], [.027, .116], [.027, .104],
-        [.035, .092], [.036, .013], [.031, .008], [0, .008]], 28,
-        { shape: (a, t) => 1 + .009 * Math.sin(5 * a + 3 * t) + .005 * Math.sin(8 * a) }));
-      kit.add('glass', lathe([[.0355, .010], [.0355, .052], [.032, .050], [0, .050]], 24));
-    });
-  });
-}
-
-/** Деревянные поварские ложки на кованых крючках. Лицевая сторона обращена в кухню. */
-function spoonRack(kit, wall) {
-  kit.at([2.44, 2.33, wall], PI, () => {
-    kit.add('iron', [
-      bar(.374, .018, .017, [0, 0, .027]),
-      ...[-.165, .165].map(x => bar(.022, .038, .029, [x, 0, .014], [0, 0, 0], .003)),
-    ]);
-    for (const [x, length, w, depth, turn, tilt, tone] of [
-      [-.103, .205, .035, .016, .16, -.039, '#ac7545'],
-      [0, .237, .041, .025, .42, .012, '#ce9e65'],
-      [.103, .184, .032, .016, -.18, .049, '#b8824a'],
-    ]) {
-      kit.add('iron', tube([[x, -.007, .027], [x, -.026, .033], [x, -.034, .054], [x, -.034, .066], [x, -.030, .078], [x, -.019, .084]], .0035, 6, { steps: 9 }));
-      kit.tilt([x, -.038, .064], [0, turn, tilt], () => {
-        const eye = new THREE.TorusGeometry(.012, .0045, 5, 12);
-        const handle = tube([[0, -.012, 0], [0, -.042, .001], [0, -.57 * length, 0], [0, -.94 * length, -.005], [0, -length, -.003]],
-          t => .006 + .005 * (1 - t) ** 2 + .004 * t ** 6, 8, { steps: 8, flat: .77 });
-        // Выдолбленная чаша с закруглённым бортиком, плавно суженная к черенку.
-        const bowl = lathe([[0, -depth], [w * .45, -depth * .90], [w * .82, -depth * .55], [w, -.003], [w, 0],
-          [w - .004, .001], [w * .76, -.33 * depth], [w * .46, -.62 * depth], [0, .005 - depth]], 16,
-          { shape: (a, t, p) => 1 + .19 * p.x / w * Math.cos(a) * Math.sin(a) ** 2 });
-        put(bowl, [0, -length - 1.23 * w, .001], [PI / 2, 0, 0], [1, 1, 1.36]);
-        for (const g of [eye, handle, bowl]) {
-          const { position, uv } = g.attributes;
-          for (let i = 0; i < uv.count; i++) uv.setXY(i, position.getY(i) + x, position.getX(i) + 2 * x);
-        }
-        kit.add('raw', [eye, handle, bowl], C(tone));
-      });
-    }
-  });
-}
-
-export function buildKitchen(kit) {
-  kitchenWindow(kit);
-  const R = room('kitchen'); // печной угол: плита, козырёк, заслонка
-  { const x0 = 3.84, z0 = 9.78, X = R.x1, Z = R.z1; occupy((x0 + X) / 2, (z0 + Z) / 2, X - x0, Z - z0, { y1: 2.9 }); const w = X - x0, d = Z - z0, cx = (x0 + X) / 2, cz = (z0 + Z) / 2; kit.add('plaster', [bar(w, .80, d, [cx, .40, cz], [0, 0, 0], .025), bar(w * .50, 1.30, d - .30, [X - w * .25, 1.47, cz + .15], [0, 0, 0], .03), bar(w + .04, .16, d + .04, [cx - .01, 2.10, cz - .01], [0, 0, 0], .03), bar(w - .06, .80, d - .06, [cx + .02, 2.56, cz + .02], [0, 0, 0], .03)], C('#ece8dc')); kit.add('iron', [bar(w + .02, .030, d + .02, [cx - .01, .812, cz - .01], [0, 0, 0], .006), bar(.014, .24, .30, [x0 - .004, .42, z0 + .36]), bar(.02, .02, .12, [x0 - .022, .44, z0 + .36])]); for (const q of [z0 + .32, z0 + .82]) kit.add('iron', lathe([[0, 0], [.12, 0], [.125, .004], [.10, .006], [.098, .003], [0, .004]], 20).translate(x0 + .20, .828, q)); kit.add('china', [...Array(4)].flatMap((_, i) => [bar(w + .006, .004, .006, [cx, .2 * i + .1, z0 - .001])]), C('#cfc9b8'));
-    // таз для варенья и медная кастрюля
-    const basin = lathe([[0, .004], [.135, .004], [.160, .018], [.190, .095], [.196, .100], [.205, .104], [.205, .108], [.193, .106], [.184, .098], [.156, .022], [.13, .010], [0, .010]], 32); kit.add('metal', put(basin, [x0 + .22, .846, z0 + .84]), COPPER); kit.add('metal', [put(tube([[-.05, .10, .198], [-.05, .135, .216], [.05, .135, .216], [.05, .10, .198]], .006, 5, { steps: 8 }), [x0 + .22, .846, z0 + .84], [0, -PI / 2, 0]), tube([[x0 + .20, .90, z0 + .66], [x0 + .10, .99, z0 + .46], [x0 + .02, 1.03, z0 + .30]], .0055, 7)], BRASS); kit.add('china', lathe([[0, 0], [.180, 0]], 36).translate(x0 + .22, .912, z0 + .84), C('#4a0a10'));
-    // Ковш висит за ушко на крюке под козырьком, в стороне от занавески.
-    kit.at([x0 + .229, 1.64, Z - .205], PI - .19, () => {
-      kit.add('metal', [
-        put(lathe([[0, 0], [.104, 0], [.112, .006], [.116, .085], [.122, .090],
-          [.118, .092], [.110, .086], [.106, .010], [0, .006]], 32), [0, 0, 0], [PI / 2, 0, 0]),
-        bar(.022, .207, .006, [0, .208, .030], [0, 0, 0], .002),
-        put(new THREE.TorusGeometry(.013, .004, 5, 12), [0, .321, .030]),
-      ], COPPER);
-      kit.add('iron', tube([[0, .383, .007], [0, .346, .007], [0, .331, .017],
-        [0, .330, .032], [0, .337, .044], [0, .348, .045]], .0035, 6, { steps: 10 }));
-    });
-  }
-  // полка: банки, глиняный кувшин
-  { const y = 2.26, x0 = 2.86, x1 = 4.06; kit.add('raw', [bar(x1 - x0, .026, .21, [(x0 + x1) / 2, y, R.z1 - .105], [0, 0, 0], .004), ...[x0 + .16, x1 - .16].map(x => bar(.024, .16, .15, [x, y - .09, R.z1 - .08], [0, 0, 0], .005))], C('#9a7a54')); jar(kit, [3.02, y + .013, R.z1 - .11], .19, .055, .72, { c: C('#5a1018'), top: '#d8cdb0' }); jar(kit, [3.17, y + .013, R.z1 - .10], .16, .048, .66, { c: C('#8a4a14'), top: '#c9c2ac' }); jar(kit, [3.31, y + .013, R.z1 - .12], .21, .057, .76, { c: C('#4a0c14'), top: '#d8cdb0' }); jug(kit, [3.62, y + .013, R.z1 - .11], .92, '#8a5232', 2.6); jar(kit, [3.86, y + .013, R.z1 - .11], .15, .050, .3, { c: C('#cdbd94'), top: '#bfae88' }); }
-  // скоблёный стол у окошка, полотенце, хлеб, миска вишни
-  table(kit, 3.04, 10.62, 1.30, .72, { h: .80, tone: C('#c2a67c'), bin: 'raw', r: .015, legR: .040, apron: .12 }); occupy(3.04, 10.62, 1.30, .72, { y0: .66, y1: .80 }); kit.at([3.04, .802, 10.62], 0, () => { kit.add('weave', onSheet(sheet(8, 12, (u, v) => { const s = v * .74, a = s - .30; const y = a < 0 ? .0035 + .002 * Math.sin(u * 9) : -a + .012, z = a < 0 ? -.06 - s : -.366 - .010 * Math.sin(u * 12) * Math.min(1, a * 6); return V(-.30 + (u - .5) * .30, y, z); }, { up: true }), CLOTH_AT.hand, { turn: true })); kit.add('china', put(lathe([[0, 0], [.055, 0], [.10, .030], [.128, .070], [.132, .072], [.124, .070], [.096, .034], [.05, .010], [0, .010]], 32), [.30, 0, .02]), C('#9a6a42')); const b = []; for (let i = 0; i < 34; i++) { const a = r() * TAU, q = Math.sqrt(r()) * .088; b.push(ball(.0115, [.30 + Math.cos(a) * q, .052 + .024 * (1 - q / .09) + r() * .008, .02 + Math.sin(a) * q], 5)); } kit.add('china', b, C('#5a0a12')); kit.add('raw', put(new THREE.SphereGeometry(.115, 16, 9), [-.02, .050, .12], [0, .4, 0], [1.25, .58, .86]), C('#8a5426')); jug(kit, [.52, 0, .16], .80, '#cfc6b2', .4); });
-  plainChair(kit, 2.16, 10.30, 2.1, 1, C('#8a6a48')); occupy(2.16, 10.30, .40, .40, { y0: .4, y1: .46 });
-  spoonRack(kit, R.z1);
-}
+export { buildKitchen } from './kitchen.js';

@@ -10,7 +10,10 @@ export const C = (hex, k = 1) => { const key = hex + k; if (!hexMemo.has(key)) {
 export function centroidMaterial(name, mat) {
   // На кромке MSAA центр пикселя бывает за пределами крошечного треугольника.
   // Интерполируем цвет и нормаль внутри его фактического покрытия.
-  const compile = mat.onBeforeCompile;
+  // enliven() формирует ключ до этой замены. Иначе three может повторно
+  // взять программу однотипной посуды с обычной интерполяцией.
+  const compile = mat.onBeforeCompile, key = mat.customProgramCacheKey();
+  mat.customProgramCacheKey = () => key + ':centroid';
   mat.onBeforeCompile = shader => {
     compile(shader);
     for (const stage of ['vertexShader', 'fragmentShader'])

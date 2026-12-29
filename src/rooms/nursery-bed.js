@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { smooth } from '../core/util.js';
 import { occupy } from './plan.js';
-import { Kit, C, bar, fielded, clamp, onSheet, lathe, put, tube, sheet, sawn, V, TAU, lerp } from './kit.js';
+import { Kit, C, bar, frame, clamp, onSheet, lathe, put, tube, sheet, sawn, V, TAU, lerp } from './kit.js';
 import { AT } from './textures.js';
 import { BED_MAPS, withBedMaterials } from './bed-materials.js';
 import { tuft } from './quilt.js';
@@ -136,10 +136,13 @@ function spindle(kit, x, z, y0, y1) {
 }
 
 // Две половины шпона от одного среза, положенные в разворот.
-// У калёвки сохраняем продольную развёртку frame(), затеняем паз.
+// Калёвка непрерывна от кромки шпона до основания. Внешняя губа
+// уходит в доску, чтобы при взгляде вдоль спинки не просвечивал зазор.
 function bedPanel(k, width, height, y, z, scale) {
-  const [rim, bevel] = fielded(width, height, 0, y, 0, scale);
   const w = width - .15 * scale, h = height - .15 * scale;
+  const profile = points => frame(points.map(([r, d]) => [r * scale, d * scale]), w, h, { y, smooth: true });
+  const bevel = profile([[0, .010], [.030, .002]]);
+  const rim = profile([[.030, .002], [.045, .002], [.064, .013], [.071, .014], [.075, .010], [.075, -.002]]);
   const panel = sheet(8, 4, (u, v) => V((.5 - u) * w, y + (v - .5) * h, .01 * scale), {
     uv: (u, v) => [.075 + abs(u - .5) * w, .328 + h * (v - .5) + .016 * abs(u - .5)],
   });
@@ -175,21 +178,28 @@ function carvedArch(k, z, base, height, thickness, radius) {
     const y = base + height * (cos(u * PI * .5) ** 1.45 + .14 * bell((abs(u) - .78) / .16));
     contour.push([u * .435, y]);
     crest.push([u * .432, y + .002, z]);
-    inset.push([u * .406, y - .019, front]);
+    if (y > base + .027) inset.push([u * .435, y - .019]);
   }
   const board = sawnPts([...contour, [.435, base - .036], [-.435, base - .036]], thickness);
   k.add('wood_bed', put(board, [0, 0, z]), WOOD_MAIN);
-  function bead(points, r, color) {
-    const g = tube(points, r, r === radius ? 8 : 5);
-    shaded(g, color, (i, p, uv) => {
-      uv.setXY(i, uv.getY(i), .28 + p.getZ(i) - z);
-      return .58 + .57 * smooth(-.6, .76, g.attributes.normal.getY(i));
-    });
-    k.add('wood_bed', g);
-  }
-  bead(crest, radius, WOOD_CARVE);
-  bead(inset, .0042, WOOD_PANEL);
-  bead(inset.map(([x, y]) => [x, y + .004, front + .002]), .003, WOOD_CARVE);
+  const bead = tube(crest, radius, 8);
+  shaded(bead, WOOD_CARVE, (i, p, uv) => {
+    uv.setXY(i, uv.getY(i), .28 + p.getZ(i) - z);
+    return .58 + .57 * smooth(-.6, .76, bead.attributes.normal.getY(i));
+  });
+  k.add('wood_bed', bead);
+
+  // Два валика вырезаны единым профилем. На плечиках резец выходит
+  // из дерева чуть выше поперечины. Координаты профиля в миллиметрах.
+  const cut = [[8, -1], [6, 4], [4, 5], [2, 3], [0, 4], [-3, 3], [-5, -1]];
+  const n = inset.length - 1;
+  const relief = sheet(n, cut.length - 1, (u, v, i, j) => {
+    const [x, y] = inset[i], [dy, d] = cut[j];
+    const taper = smooth(0, 2, Math.min(i, n - i));
+    return V(x, y + dy * .001, front + lerp(-1, d, taper) * .001);
+  }, { uv: (u, v) => [u * .85, .28 + v * .018] });
+  shaded(relief, WOOD_CARVE, i => [.52, 1.12, 1.08, .39, .80, .58, .38][Math.floor(i / (n + 1))]);
+  k.add('wood_bed', relief);
 }
 
 // Овальная розетка. Три профиля резца дают ободок, ложбинку и сердцевину.
@@ -1229,7 +1239,7 @@ function assembleBed(part) {
       carvedMedallion(k, 0, 1.011, zz);
       // Центральная филёнчатая панель изголовья (с обеих сторон, чтобы красиво смотрелась и сзади!)
       k.add('wood_bed', bar(.50, .43, .022, [0, .595, zz], [0, 0, 0], .002), WOOD_PANEL);
-      bedPanel(k, .48, .40, .595, zz, .75);
+      bedPanel(k, .464, .399, .5845, zz, .75);
       // Вертикальные бруски по бокам филёнки + по 2 точёные балясины в ажурных просветах
       for (const s of [-1, 1]) {
         k.add('wood_bed', bar(.038, .44, .036, [s * .255, .595, zz], [0, 0, 0], .003), WOOD_MAIN);
@@ -1248,7 +1258,8 @@ function assembleBed(part) {
       carvedArch(k, zz, .692, .148, .032, .010);
       // Центральная филёнка изножья
       k.add('wood_bed', bar(.52, .30, .022, [0, .515, zz], [0, 0, 0], .002), WOOD_PANEL);
-      bedPanel(k, .50, .28, .515, zz, .68);
+      // В проёме 496 × 273 мм оставляем 4 мм до брусков с каждой стороны.
+      bedPanel(k, .488, .265, .5075, zz, .60);
       for (const s of [-1, 1]) {
         k.add('wood_bed', bar(.034, .30, .034, [s * .265, .515, zz], [0, 0, 0], .003), WOOD_MAIN);
         spindle(k, s * .334, zz, .365, .648);

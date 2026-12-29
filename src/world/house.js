@@ -33,10 +33,31 @@ export function buildHouse() {
   const floor = [], W = .1415, gap = .0065, n = Math.floor((wall - front + .05) / (W + gap));
   for (let i = 0; i <= n; i++) { const z = front - .05 + (W + gap) * (i + .5); let x = x0; const cuts = i % 3 === 0 ? [.38, .77] : i % 3 === 1 ? [.55] : [.24, .66]; for (const c of [...cuts, 1]) { const e = lerp(x0, x1, c === 1 ? 1 : c + r.range(-.03, .03)), l = e - x - .003; floor.push(plank(l, .036, W, [x + l / 2, -.018 + r.range(-.0014, .0008), z], [r.range(-.006, .006), 0, r.range(-.0004, .0004)], .005)); x = e; } }
   add(floor, M.floor, 'настил');
-  add([put(new THREE.PlaneGeometry(9.7, 4.6), [0, -.11, .1], [-Math.PI / 2, 0, 0])], M.void, 'подпол', { cast: false });
-  const skirt = [plank(x1 - x0 + .1, .15, .04, [0, -.115, front - .02])]; for (let x = x0 + .06; x < x1; x += .125) if (x < H.steps.x0 - .02 || x > H.steps.x1 + .02) skirt.push(plank(.105, .55, .022, [x, -.44, front + .03])); for (const s of [x0, x1]) { skirt.push(plank(.04, .15, wall - front, [s, -.115, (wall + front) / 2])); for (let z = front + .08; z < wall; z += .125) skirt.push(plank(.022, .55, .105, [s, -.44, z])); } add(skirt, M.trim, 'обшивка цоколя');
+  // Тёмная подложка заканчивается внутри обвязки, не пересекая её лицо.
+  add([put(new THREE.PlaneGeometry(x1 - x0, wall - front + .02), [0, -.11, (wall + front - .02) / 2], [-Math.PI / 2, 0, 0])], M.void, 'подпол', { cast: false });
+  const fascia = [plank(x1 - x0 + .1, .15, .04, [0, -.115, front - .02])], skirt = [];
+  for (let x = x0 + .06; x < x1; x += .125) {
+    if (x < H.steps.x0 - .02 || x > H.steps.x1 + .02) skirt.push(plank(.105, .55, .022, [x, -.44, front + .03]));
+  }
+  for (const s of [x0, x1]) {
+    fascia.push(plank(.04, .15, wall - front, [s, -.115, (wall + front) / 2]));
+    for (let z = front + .08; z < wall; z += .125) skirt.push(plank(.022, .55, .105, [s, -.44, z]));
+  }
+  // За щелями — утопленная доска. У земли побелка темнеет в тени травы.
+  skirt.push(put(new THREE.PlaneGeometry(x1 - x0, .53), [0, -.435, front + .055], [0, Math.PI, 0]));
+  for (const s of [x0, x1]) {
+    skirt.push(put(new THREE.PlaneGeometry(wall - front, .53), [s - Math.sign(s) * .025, -.435, (wall + front) / 2], [0, Math.sign(s) * Math.PI / 2, 0]));
+  }
+  add(skirt, std({ map: M.trim.map, roughness: .78 }, {
+    fColor: `{
+      float foot = smoothstep(-.63, -.18, vWPos.y);
+      float recess = smoothstep(.012, .022, min(vWPos.z - (${front + .019}), ${x1 + .011} - abs(vWPos.x)));
+      diffuseColor.rgb = vec3(.71, .64, .50) * (.91 + .24 * diffuseColor.g)
+        * mix(.14, .94, foot) * mix(1., .46, recess);
+    }`,
+  }), 'обшивка цоколя');
   // ── Столбы, перила, кронштейны ──
-  const posts = [], carved = [], zP = front + .1, bracket = sawn(bracketShape(), .034, 4, .003);
+  const posts = fascia, carved = [], zP = front + .1, bracket = sawn(bracketShape(), .034, 4, .003);
   const post = (x, z) => { posts.push(plank(.15, .155, .15, [x, .0775, z], undefined, .006), plank(.125, .80, .125, [x, .555, z], undefined, .008), plank(.146, .03, .146, [x, .955, z], undefined, .006), put(turned(POST, 16, .38), [x, .97, z]), plank(.125, .56, .125, [x, 2.44, z], undefined, .008), plank(.155, .03, .155, [x, 2.17, z], undefined, .006)); };
   for (const x of H.posts) { post(x, zP); for (const s of [-1, 1]) { if (x + s * .5 < x0 || x + s * .5 > x1) continue; carved.push(put(bracket.clone(), [x + s * .0625, BEAM, zP], [0, s < 0 ? Math.PI : 0, 0])); } }
   for (const x of [x0 + .12, x1 - .12]) { post(x, wall - .1); post(x, .1); for (const [z, s] of [[zP, 1], [.1, 1], [.1, -1], [wall - .1, -1]]) carved.push(put(bracket.clone(), [x, BEAM, z + s * .0625], [0, s > 0 ? -Math.PI / 2 : Math.PI / 2, 0])); }
@@ -72,8 +93,23 @@ export function buildHouse() {
   add(trim, M.trim, 'обвязка'); add(fine, M.trimFine, 'наличники');
   add(glassy, M.glass({ min: .12, max: .56, pow: 2.4, shade: true, env: .85, side: THREE.FrontSide, depth: false }), 'стёкла', { cast: false, receive: false });
   // ── Ступени ──
-  const st = H.steps, steps = [], sw = st.x1 - st.x0, sx = (st.x0 + st.x1) / 2; for (let i = 0; i < st.n; i++) { const y = -st.rise * (i + 1) + (i === st.n - 1 ? 0 : 0), z = front - .06 - st.run * (i + .5); if (i < st.n - 1 || true) for (let k = 0; k < 2; k++) steps.push(plank(sw, .04, .158, [sx, y - .02 + r.range(-.002, .001), z + .155 - .075 - k * .163], [r.range(-.008, .008), 0, r.range(-.0025, .0025)], .009)); steps.push(plank(sw - .06, st.rise - .04, .022, [sx, y - .04 - (st.rise - .04) / 2 + .0, z - .13], undefined, .003)); steps.push(plank(sw - .06, st.rise - .04, .022, [sx, y + (st.rise - .04) / 2, z + .165], undefined, .003)); }
-  for (const s of [st.x0 + .03, st.x1 - .03]) steps.push(plank(.05, .22, Math.hypot(st.n * st.run, st.n * st.rise) + .1, [s, -.42, front - .06 - st.n * st.run / 2], [-Math.atan2(st.rise, st.run), 0, 0])); add(steps, M.grey, 'ступени');
+  const st = H.steps, steps = [], sw = st.x1 - st.x0, sx = (st.x0 + st.x1) / 2;
+  for (let i = 0; i < st.n; i++) {
+    const y = -st.rise * (i + 1), z = front - .06 - st.run * (i + .5);
+    // Торцы проступей и подступенков входят в тетивы, не пробивая их снаружи.
+    for (let k = 0; k < 2; k++) steps.push(plank(sw - .06, .04, .158, [sx, y - .02 + r.range(-.002, .001), z + .08 - k * .163], [r.range(-.008, .008), 0, r.range(-.0025, .0025)], .009));
+    steps.push(plank(sw - .06, st.rise - .04, .022, [sx, y - .04 - (st.rise - .04) / 2, z - .13], undefined, .003));
+    steps.push(plank(sw - .06, st.rise - .04, .022, [sx, y + (st.rise - .04) / 2, z + .165], undefined, .003));
+  }
+  for (const s of [st.x0 + .03, st.x1 - .03]) {
+    steps.push(plank(.05, .22, Math.hypot(st.n * st.run, st.n * st.rise) + .1, [s, -.42, front - .06 - st.n * st.run / 2], [-Math.atan2(st.rise, st.run), 0, 0]));
+    // Боковой щит в тени тетивы закрывает просвет под лестницей.
+    steps.push(sheet(1, 1, (u, v) => {
+      const d = (s < sx ? u : 1 - u) * (st.run * (st.n - 1) + .12) - .10;
+      return V(s, lerp(H.ground - .04, -.16 - d * st.rise / st.run, v), front - .06 - d);
+    }));
+  }
+  add(steps, M.grey, 'ступени');
   // ── Крыша, верх дома, мезонин (усадебная фальцевая кровля «ярь-медянка», подшивные свесы с кобылками, водосточные трубы с воронками и русские кирпичные трубы с выдрой, распушкой и просечным дымником) ──
   const roofM = std({ color: 0x3b5346, roughness: .64, metalness: .22, side: THREE.DoubleSide }, {
     fPars: 'float rh(vec2 p){ return fract(sin(dot(p, vec2(41.3,289.1)))*43758.5); } float rn(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f); return mix(mix(rh(i),rh(i+vec2(1,0)),f.x),mix(rh(i+vec2(0,1)),rh(i+vec2(1,1)),f.x),f.y); }',

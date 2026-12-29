@@ -174,7 +174,7 @@ export class Interface {
     const hActs = el('div', 'acts');
     this.bHorseRock = el('button');
     this.bHorseRide = el('button', 'hc-primary');
-    hActs.append(this.bHorseRock, touch.reins, this.bHorseRide);
+    hActs.append(this.bHorseRock, this.bHorseRide);
     horseCard.append(hHead, hActs);
     this.bHorseRock.onclick = () => { this.bHorseRock.blur(); onRockHorse?.(); };
     this.bHorseRide.onclick = () => {
@@ -303,13 +303,13 @@ export class Interface {
   /** Показать/обновить карточку лошадки-качалки и режим катания от первого лица. */
   setHorsePanel(visible, riding = false) {
     if (this.ridingHorse !== riding) {
-      this.touch.stop();
-      if (riding) this.touch.setWalking(false);
+      this.touch.setWalking(false);
       if (!riding) this.hint('');
     }
     this.root.classList.toggle('riding', riding);
     this.horseCardVisible = visible;
     this.ridingHorse = riding;
+    this.touch.localize();
     this.horseCard.classList.toggle('on', visible && !this.off);
     this.bHorseRock.style.display = riding ? 'none' : '';
     this.bHorseRide.textContent = riding ? i18n.t.horseCard.dismount : i18n.t.horseCard.ride;

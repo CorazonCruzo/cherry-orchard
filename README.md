@@ -20,7 +20,7 @@ White cherry blossom and ripe summer cherries share the same table deliberately 
   - **Samovar tea ceremony:** fan the glowing embers, listen to the brass body sing as the water rises to a boil, pour tea concentrate from the porcelain teapot, open the brass tap to fill the cup (with cavity-resonance water physics), and drink.
   - **Orchard:** shake a blossoming cherry bough to send a flurry of petals drifting in the breeze.
   - **Dining room:** open the Dutch tiled stove door and toss birch logs onto the embers (4-log cycling fire).
-  - **Nursery:** rock the dapple-grey rocking horse — or mount it and rock in first person with the arrow keys; wind and aim-launch the wooden spinning top; pump the singing tin *yula*.
+  - **Nursery:** rock the dapple-grey rocking horse — or mount it and rock in first person with the arrow keys or the on-screen bead; wind and aim-launch the wooden spinning top; pump the singing tin *yula*.
   - **Study:** chime the grandfather clock, toggle oil lamps across all rooms, and open windows to let the breeze in.
 - **Procedural Web Audio:** stereo wind fields coupled to grass sway, birdsong, cuckoo, nightingale, samovar singing/boiling/pouring, footsteps with creaking floorboards, grandfather clock ticks behind closed walls, stove crackle, and Chekhov’s distant snapping string.
 - **Nine languages:** English · Русский · Español · Deutsch · Français · Português · 日本語 · 中文 · Ελληνικά (auto-detected or selectable via the bottom bar / `?lang=en`).
@@ -30,9 +30,9 @@ White cherry blossom and ripe summer cherries share the same table deliberately 
 | Action | Input |
 | --- | --- |
 | Look around | Drag with mouse or touch, or `Shift` + Arrows |
-| Walk through the house and garden | `WASD` or arrow keys. On a phone, tap **Walk** and drag the knob at the lower left. Pull farther to walk faster. Swipe the scene with another finger to look around and steer. Release to slow to a stop |
+| Walk through the house and garden | `WASD` or arrow keys. On a phone, tap **Walk** and drag the bead at the lower left. Pull farther to walk faster. Swipe the scene with another finger to look around and steer. Release to slow to a stop |
 | Interact with an object | Tap or click it directly. Pull back and release the spinning top to launch it |
-| Ride the rocking horse | Tap the horse, then Mount & rock. Use the up and down arrows to rock, left and right to turn. Tap Dismount or press `Esc` to get off |
+| Ride the rocking horse | Tap the horse, then Mount & rock. Drag the bead up and down to rock, left and right to turn. Swipe the scene with a second finger to look around. On a keyboard, use the corresponding arrow keys. Tap Dismount or press `Esc` to get off |
 | Zoom | Mouse wheel or pinch |
 | Jump to a place | Keys `1`–`9` or the bottom bar |
 | Toggle sound | `M` or speaker button |

@@ -41,11 +41,10 @@ export const ja = {
     authorTitle: 'Anastasiia Chestnykh — chestnykh.net',
   },
   touch: {
-    walk: '歩く', walkHint: '進みたい方向につまみを動かし、もう一本の指で画面をなぞると周囲を見回せます。',
-    left: '左を向く', right: '右を向く',
+    walk: '歩く', walkHint: '進みたい方向に玉を動かし、もう一本の指で画面をなぞると周囲を見回せます。',
     brewHint: '上の急須から紅茶を注いでください',
     chime: '時計の鐘を鳴らす',
-    rockHint: '揺れに合わせて矢印をタップしてください',
+    rockHint: '玉を上下に動かすと揺れ、左右に動かすと向きが変わります。',
     embers: '炭火', tea: '紅茶', water: 'お湯', lamp: 'ランプ',
     close: '閉じる', replace: '戻す', drink: '飲む', refill: '足す', dim: '弱める',
   },

@@ -177,7 +177,7 @@ input[type=range]::-moz-range-thumb { width: 10px; height: 10px; border: 0; bord
 @media (max-height: 520px) { .moods { flex-direction: row; gap: .6rem; } .mood-pick .m-label { display: none; } .retro-keys { top: 4.2rem; } .bar { bottom: 1.45rem; } .colophon { bottom: .22rem; font-size: .68rem; } .group { padding: .4rem .8rem; } .rite, .horse-card { bottom: 4.8rem; } }
 
 .dock { position: absolute; inset: 0; }
-.touch-walk, .walk-pad, .reins, .rite button .glyph { display: none; }
+.touch-walk, .walk-pad, .rite button .glyph { display: none; }
 
 /* На узком листе карточка, навигация и выходные сведения набираются в один столбец.
    Высоту задаёт содержимое, в том числе при смене языка. */
@@ -272,13 +272,13 @@ input[type=range]::-moz-range-thumb { width: 10px; height: 10px; border: 0; bord
   .horse-card .hc-primary { border-left: 1px solid var(--rule); }
 }
 @media (pointer: coarse) {
-  .keys-btn, .retro-keys, .riding .hc-head, .riding .touch-walk, .riding .walk-pad { display: none; }
+  .keys-btn, .retro-keys, .riding .touch-walk { display: none; }
   #ui.walking :is(.rite, .horse-card) { display: none; }
-  .touch-walk, .walk-pad, .reins button, #scene { touch-action: none; -webkit-touch-callout: none; }
+  .touch-walk, .walk-pad, #scene { touch-action: none; -webkit-touch-callout: none; }
   .touch-walk { display: inline-flex; gap: 4px; align-items: center; padding: 0 7px; font-size: 14px; }
   .touch-walk .glyph { width: 19px; height: 19px; }
   /* Вокруг 86px шёлковой нити ещё 13px свободного поля для захвата большим пальцем. */
-  #ui.walking .walk-pad {
+  #ui:is(.walking, .riding) .walk-pad {
     position: absolute; bottom: calc(100% + 4px); left: 0;
     display: grid; place-items: center; width: 112px; aspect-ratio: 1;
     pointer-events: auto; border-radius: 50%;
@@ -307,14 +307,23 @@ input[type=range]::-moz-range-thumb { width: 10px; height: 10px; border: 0; bord
     transition: none;
     box-shadow: 0 0 0 1px #37201670, 0 0 0 5px #fff3da38, 0 2px 6px #24140c70;
   }
-  .reins .glyph { width: 21px; height: 21px; }
-  .riding .reins { display: flex; flex: 0 0 56%; }
-  .reins button { display: grid; place-items: center; }
-  .touch-left .glyph { transform: rotate(-90deg); }
-  .touch-right .glyph { transform: rotate(90deg); }
-  .touch-back .glyph { transform: rotate(180deg); }
-  .reins .down { box-shadow: inset 0 1px 4px #38291f24; }
-  .reins .down .glyph { translate: 0 1.5px; }
+  /* Карточка вне потока, чтобы при посадке центр нити не сдвигался.
+     Вся плашка вместе с силуэтом лошадки служит кнопкой. */
+  #ui.riding .horse-card.on {
+    position: absolute; inset: auto 0 calc(100% + 8px) auto; margin: 0;
+    width: max-content; max-width: min(46%, calc(100% - 120px));
+  }
+  #ui.riding .hc-head { position: absolute; pointer-events: none; }
+  #ui.riding .hc-primary { border: 0; padding-inline: 42px 12px; }
+}
+@media (pointer: coarse) and (min-height: 541px) {
+  #ui.riding .remark {
+    position: fixed; inset: calc(var(--top) + 68px) auto auto calc(var(--left) + 6px);
+    transform: none; text-align: left; max-width: min(19rem, calc(100% - var(--left) - var(--right) - 65px));
+  }
+}
+@media (pointer: coarse) and (max-height: 540px) {
+  #ui.riding .remark { left: auto; right: 0; max-width: 32%; bottom: calc(100% + 72px); }
 }
 @media (max-width: 359px) {
   .lang-globe, .wind-g { display: none; }
@@ -339,7 +348,6 @@ input[type=range]::-moz-range-thumb { width: 10px; height: 10px; border: 0; bord
   .remark { font-size: 14px; bottom: calc(100% + 8px); }
   .rite.on { width: min(35%, 296px); align-self: flex-start; }
   .horse-card.on { width: min(44%, 340px); align-self: flex-start; }
-  .riding .reins { flex-basis: 62%; }
   .horse-card.on ~ .remark { max-width: 40%; left: 0; transform: none; }
   .rite button, .rite p em { font-size: 11px; }
   .rite p { font-size: 13px; }

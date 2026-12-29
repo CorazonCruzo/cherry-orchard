@@ -227,7 +227,7 @@ async function open() {
   // ── Катание на лошадке-качалке от первого лица (↑/↓ качают, ←/→ мягко поворачивают саму лошадку на полозьях!) ──
   const rockHorse = () => { rooms.horse?.kick(.42); audio.wood(true); ui.setHorsePanel(true, !!rig.ride); director.emit('item', { id: 'horse' }); };
   const dismountHorse = (viaFly = false) => {
-    if (!rig.ride) return;
+    if (!rig.ride && !ui.ridingHorse) return;
     rig.dismount();
     ui.setHorsePanel(rooms.area === 'nursery', false);
     if (!viaFly) director.goTo('nursery', { seconds: .85 });

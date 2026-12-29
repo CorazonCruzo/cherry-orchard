@@ -41,11 +41,10 @@ export const es = {
     authorTitle: 'Anastasiia Chestnykh — chestnykh.net',
   },
   touch: {
-    walk: 'Andar', walkHint: 'Arrastra el mando para caminar. Desliza otro dedo por la escena para mirar alrededor.',
-    left: 'Girar a la izquierda', right: 'Girar a la derecha',
+    walk: 'Andar', walkHint: 'Arrastra la cuenta para caminar. Desliza otro dedo por la escena para mirar alrededor.',
     brewHint: 'Añade té de la tetera',
     chime: 'Hacer sonar el reloj',
-    rockHint: 'Toca las flechas al ritmo del balanceo',
+    rockHint: 'Mueve la cuenta arriba y abajo para mecerte, a los lados para girar.',
     embers: 'Brasas', tea: 'Té', water: 'Agua', lamp: 'Lámpara',
     close: 'Cerrar', replace: 'Devolver', drink: 'Beber', refill: 'Llenar', dim: 'Atenuar',
   },

@@ -154,8 +154,20 @@ export const R = {
   get damask() { return once('damask', () => paper(damask(), .54, { top: 3.2, age: [.80, .68, .48] })); },
   get floral() { return once('floral', () => paper(ASSETS.wallpaperNursery ?? nurseryPaper(), ASSETS.wallpaperNursery ? .68 : .48, { top: 3.1, age: [.86, .78, .64] })); },
   get stripes() { return once('stripes', () => paper(stripes(), .44, { top: 3.2, age: [.84, .78, .66], ghost: [-3.10, 2.20, .31, .25] })); },
-  // Побелка и штукатурка: высокочастотный шум и трещины затухают по fwidth и дистанции — без зернистой ряби в сенях
-  get plaster() { return once('plaster', () => std({ color: 0xffffff, roughness: .95, vertexColors: true }, { room: true, fColor: '{ float dist = length(vWPos - cameraPosition), near = 1. - smoothstep(2.2, 7.5, dist); float a = rn(vWPos.xz*1.1 + vWPos.y*1.7)*.55 + rn(vWPos.xy*4.3 + vWPos.z*3.1)*.45; float brush = rn(vec2(vWPos.x*12. + vWPos.z*12., vWPos.y*5.5)), b = rn(vWPos.xy*24. + vWPos.zz*22.); diffuseColor.rgb *= (.90 + .14*a) * mix(1., (.97 + .055*brush)*(.985 + .03*b), near); float cr = abs(rn(vWPos.xz*.9 + vWPos.y*.8 + 7.) - .5 + (rn(vWPos.xz*6. + vWPos.y*5.) - .5)*.08); float cfw = max(.012, fwidth(cr)*2.2); diffuseColor.rgb *= 1. - .15*(1. - smoothstep(.0, cfw, cr))*smoothstep(.50, .74, a)*near; }' })); },
+  // Матовая побелка. Оставляем пятна извести и следы кисти. Узкая изолиния
+  // мирового шума давала одну длинную «трещину» сразу на стене и на печи.
+  get plaster() {
+    return once('plaster', () => std({ color: 0xffffff, roughness: .95, vertexColors: true }, {
+      room: true,
+      fColor: /* glsl */`{
+        float near = 1. - smoothstep(2.2, 7.5, length(vWPos - cameraPosition));
+        float lime = rn(vWPos.xz*1.1 + vWPos.y*1.7)*.55 + rn(vWPos.xy*4.3 + vWPos.z*3.1)*.45;
+        float brush = rn(vec2((vWPos.x + vWPos.z)*12., vWPos.y*5.5));
+        float grain = rn(vWPos.xy*24. + vWPos.zz*22.);
+        diffuseColor.rgb *= (.90 + .14*lime) * mix(1., (.97 + .055*brush)*(.985 + .03*grain), near);
+      }`,
+    }));
+  },
   // Масляная краска на панелях, дверях и рамах: спокойный матово-атласный финиш без микро-нормалей и блеска-ряби на косяках и полотнах дверей
   get paint() { return once('paint', () => { const w = W(); return std({ map: w.map, normalMap: w.normalMap, roughnessMap: w.roughnessMap, normalScale: v2(.04, .04), vertexColors: true }, { room: true, fPars: 'float gPaint;', fColor: `{ vec4 k = texture2D(map, vMapUv); float big = rn(vWPos.xz*1.7 + vWPos.y*2.3)*.6 + rn(vWPos.xy*4.8 + vWPos.z*3.8)*.4, th = .055 + (big - .5)*.14 + .035*(1. - smoothstep(.02, .35, vWPos.y)); float pfw = max(.16, fwidth(k.a)*2.2); gPaint = smoothstep(th - pfw, th + pfw, k.a); vec3 g = k.rgb/${GRAIN}; diffuseColor.rgb = mix(g*mix(vec3(.24,.165,.10)/max(vColor, vec3(.03)), vec3(.66), .58), (.91 + .07*k.a + .05*big)*mix(vec3(1.), g, .04), gPaint); }`, fRough: 'roughnessFactor = mix(.90, .76 + .10*rn(vWPos.xy*2. + vWPos.z), gPaint);' }); }); },
   // Зелёная крашеная вагонка сеней: ровная матовая окраска без тёмных трещин и без ряби — вертикальные V-швы мягко фильтруются по fwidth()

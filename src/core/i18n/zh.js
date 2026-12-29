@@ -41,11 +41,10 @@ export const zh = {
     authorTitle: 'Anastasiia Chestnykh — chestnykh.net',
   },
   touch: {
-    walk: '漫步', walkHint: '向想走的方向拖动摇杆，用另一根手指滑动画面环顾四周。',
-    left: '向左转', right: '向右转',
+    walk: '漫步', walkHint: '向想走的方向拖动小珠子，用另一根手指滑动画面环顾四周。',
     brewHint: '请从上方的茶壶添些茶汁',
     chime: '听钟声',
-    rockHint: '随着摇摆的节奏轻触箭头',
+    rockHint: '上下拖动小珠子摇动木马，左右拖动转向。',
     embers: '炭火', tea: '茶汁', water: '热水', lamp: '油灯',
     close: '关上', replace: '放回', drink: '品茶', refill: '添水', dim: '调暗',
   },

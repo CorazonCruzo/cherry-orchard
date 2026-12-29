@@ -12,6 +12,13 @@ import { ASSETS } from './assets.js';
 const REG = { x: -26, z: -46, w: 52, h: 58 };           // область маски на плане
 const inHouse = (x, z, m = 0) => (x > HOUSE.x0 - .15 - m && x < HOUSE.x1 + .15 + m && z > HOUSE.front - .1 - m) || (Math.abs(x) < 7.6 + m && z > HOUSE.wall - m);
 const onSteps = (x, z, m = 0) => x > HOUSE.steps.x0 - .1 - m && x < HOUSE.steps.x1 + .1 + m && z > HOUSE.front - HOUSE.steps.n * HOUSE.steps.run - .1 - m && z < HOUSE.front + .2;
+// Свободное место для всего пучка с учётом выноса обвязки и первой проступи.
+function porchClearance(x, z) {
+  const { x0, x1, front, wall, steps } = HOUSE;
+  const skirt = Math.max(x0 - .02 - x, x - x1 - .02, front - .04 - z, z - wall);
+  const stair = Math.max(steps.x0 - x, x - steps.x1, front - .06 - steps.n * steps.run - z, z - front);
+  return Math.min(skirt, stair) - .012;
+}
 /** −: на дорожке, +: в траве (метры до кромки). */
 export const pathEdge = (x, z) => z > -3 && z < 0 ? Math.max(Math.abs(x - 3.5) - 1.15, 0) - (z > -3.4 ? 0 : 0) : Math.abs(x - pathX(z)) - pathHalf(z) + (fbm2(x * 1.7, z * 1.7, 3) - .5) * .55;
 
@@ -127,6 +134,8 @@ function meadowClumpGeo(planes = 3, w = .58, h = .45, lean = .055) {
   g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3));
   g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2));
   g.setIndex(I);
+  g.userData.radius = Math.hypot(w * .54, lean);
+  g.userData.height = h;
   return g;
 }
 function meadowClumpMaterial(map, { lowForb = false, far = false } = {}) {
@@ -137,13 +146,15 @@ function meadowClumpMaterial(map, { lowForb = false, far = false } = {}) {
     vPars: 'attribute vec4 aG; varying vec3 vG, vBlade;',
     vMain: /* glsl */`
       { vec3 ip = instanceMatrix[3].xyz; float t = uv.y, s = swayAt(ip.xz), th = uWind.z, ph = aG.w * 6.283185;
-        vBlade = vec3(uv, floor(aG.y * 4.));
+        // Целая часть — номер рисунка, дробная — защита от ветра у дома.
+        vBlade = vec3(uv, floor(aG.y));
+        float exposure = 1. - fract(aG.y);
         float wave = sin(dot(ip.xz, uWind.xy) * 1.45 - uWind.w * 2.15 + ph * .45);
         float ang = clamp((s * ${lowForb ? '.32' : '.56'} + th * ${lowForb ? '.08' : '.14'} * wave) * (.76 + .44 * aG.z), 0., ${lowForb ? '.44' : '.80'}) * t * t;
         float h = max(position.y, 0.);
         // Спокойное плавное колыхание без высокочастотной «дрожи» кончиков травинок (убирает рябь травы у веранды и дорожек!)
         vec2 flutter = vec2(sin(uTime * 1.35 + ph + position.x * 3.2), cos(uTime * 1.15 + ph * 1.4)) * (${lowForb ? '.010' : '.018'} * th * t);
-        vec3 o = vec3(uWind.x * sin(ang) + flutter.x, -(1. - cos(ang)) * .85, uWind.y * sin(ang) + flutter.y) * h;
+        vec3 o = vec3(uWind.x * sin(ang) + flutter.x, -(1. - cos(ang)) * .85, uWind.y * sin(ang) + flutter.y) * (h * exposure);
         mat3 im = mat3(instanceMatrix);
         vec3 invScale2 = vec3(dot(im[0], im[0]), dot(im[1], im[1]), dot(im[2], im[2]));
         transformed += transpose(im) * (o * length(im[1])) / invScale2;
@@ -272,10 +283,17 @@ export function buildGrass(treesNear) {
         const blanketEdge = smooth(.60, 1.05, dBlanket);
         const sy = r.range(...hs) * (.52 + .68 * tall) * (.70 + .30 * blanketEdge) * (.32 + .68 * trailTaper) * (.48 + .52 * benchEdge), sx = r.range(...ws) * (.85 + .34 * tall), sz = sx * r.range(.84, 1.20);
         q.setFromAxisAngle(up, r() * TAU);
-        m.compose(V(x, groundY(x, z) - .026, z), q, V(sx, sy, sz));
+        // Ветер сдвигает верхушки максимум на sin(.80) высоты плюс трепет листьев.
+        // Мельчают только примыкающие к дереву куртины, без пересева остального сада.
+        const room = porchClearance(x, z);
+        const shelter = .90 * (1 - smooth(.08, 1.12, room));
+        const radius = geo.userData.radius * Math.max(sx, sz);
+        const sway = geo.userData.height * sy * (useMat === cloverMat ? .45 : .75) * (1 - shelter);
+        const k = clamp(room / (radius + sway), .02, 1);
+        m.compose(V(x, groundY(x, z) - .026, z), q, V(sx * k, sy * k, sz * k));
         const key = `${Math.floor(x / cell)}_${Math.floor(z / cell)}`;
         if (!plots.has(key)) plots.set(key, { m: [], a: [] });
-        const P = plots.get(key); P.m.push(...m.elements); P.a.push(clamp(meadow * 1.25 - .15 + r.range(-.20, .20)), r(), r(), r()); n++;
+        const P = plots.get(key); P.m.push(...m.elements); P.a.push(clamp(meadow * 1.25 - .15 + r.range(-.20, .20)), Math.floor(r() * 4) + shelter, r(), r()); n++;
       };
       if (stratified) {
         // Равномерно-случайная сетка с живым сдвигом (jittered grid): убирает случайные проплешины без роста числа кустов
@@ -303,6 +321,14 @@ export function buildGrass(treesNear) {
     scatterCards(2350, -12.0, 12.0, -18.5, 2.4, cloverClump, [.94, 1.44], [.82, 1.28], 14.5, { stratified: true, useMat: cloverMat, pathClear: .09 });
     scatterCards(1050, 7.8, 29.0, -6.5, 22.5, cloverClump, [.96, 1.46], [.82, 1.30], 14.5, { stratified: true, useMat: cloverMat, pathClear: .09 });
     scatterCards(950, -18.5, 18.5, -38.0, -18.0, cloverMid, [1.02, 1.54], [.86, 1.34], 28.0, { stratified: true, useMat: cloverMat, pathClear: .09 });
+    // Низкий клевер заполняет просвет вдоль цоколя, заметный с верхней ступени.
+    const { x0, x1, front, wall, steps } = HOUSE;
+    const fringe = (count, xa, xb, za, zb) => scatterCards(count, xa, xb, za, zb, cloverClump, [.36, .54], [.54, .84], 14.5, { stratified: true, useMat: cloverMat });
+    fringe(76, x0, x1, front - .40, front - .115);
+    fringe(36, x0 - .42, x0 - .16, front, wall);
+    fringe(36, x1 + .16, x1 + .42, front, wall);
+    fringe(10, steps.x0 - .42, steps.x0 - .12, front - .93, front - .35);
+    fringe(10, steps.x1 + .12, steps.x1 + .42, front - .93, front - .35);
     for (const b of buckets) flushBucket(b.plots, b.geo, b.useMat, b.recvShadow);
   } else {
     const mat = grassMaterial();
